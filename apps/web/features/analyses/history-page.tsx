@@ -4,8 +4,8 @@ import { analysisListSchema, type AnalysisSummary, type Image } from "@vie/contr
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, getJson } from "../../lib/api";
-import { OUTLINE_BUTTON, SOLID_BUTTON } from "./buttons";
-import { AI_NAMES, isFinished } from "./describe-analysis";
+import { OUTLINE_BUTTON, SOLID_BUTTON } from "../../lib/buttons";
+import { isFinished } from "./describe-analysis";
 import { getImage } from "./follow-analysis";
 
 export const REFRESH_AFTER_MS = 4_000;
@@ -152,7 +152,7 @@ function Row({ item }: { item: AnalysisSummary }) {
           <span className="block text-lead font-semibold">{describeSummary(item)}</span>
           <span className="block text-small text-ink-soft">
             <time dateTime={item.created_at}>{clock.format(new Date(item.created_at))}</time>,{" "}
-            {AI_NAMES[item.ai]}
+            {item.ai_name}
           </span>
         </span>
       </Link>

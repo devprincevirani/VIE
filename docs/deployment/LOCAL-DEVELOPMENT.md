@@ -29,8 +29,9 @@ The Renovation Intelligence containers start with Docker Desktop and use port 30
 ### AI models on this Mac
 
 - LFM3-VL 2B runs in Docker with llama.cpp, on the processor. It looks at one photo at a time.
-- Any server with the OpenAI format can take its place, such as Ollama. Set `LOCAL_AI_URL` and `LOCAL_AI_MODEL`.
-- Gemini and Groq run on their own servers, so this Mac's speed does not matter.
+- Another server with the OpenAI format can take its place. Set `LOCAL_AI_URL` and `LOCAL_AI_MODEL`.
+- Other AIs are added on the page **AI models**. For Ollama on this Mac, VIE uses `OLLAMA_URL`, which is `http://127.0.0.1:11434`.
+- Groq, Gemini and OpenAI run on their own servers, so this Mac's speed does not matter.
 - PyTorch no longer publishes new versions for Intel Macs, so the Vision service runs in a Linux container.
 
 ## How it runs
@@ -78,4 +79,6 @@ The first time you run the browser tests, run `pnpm exec playwright install chro
 
 ## Keys
 
-Put AI keys in `.env.local`, which git ignores. For Gemini, write your key after `GEMINI_API_KEY=`, save the file and restart `pnpm dev`. Never put them in chat, screenshots or `.env.example`.
+Add the keys of AI platforms at <http://localhost:3001/ai-models>, not in a file. How it works is in the [README](../../README.md#choose-the-ai). `GEMINI_API_KEY` in `.env.local` is not used anymore, so you can delete that line. Never put keys in chat, screenshots or `.env.example`.
+
+VIE encrypts them with `AI_KEYS_SECRET`. `pnpm env:init` creates it in `.env.local`, which git ignores. Do not change or lose it: the saved keys could not be opened, and you would have to add each one again.

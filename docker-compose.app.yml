@@ -35,9 +35,8 @@ x-ai-environment: &ai-environment
   <<: *environment
   LOCAL_AI_URL: http://local-ai:8080
   LOCAL_AI_MODEL: LFM3-VL-2B
-  # Your own key, from your terminal or from a file named .env next to this one.
-  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+  # Ollama runs outside Docker, on this computer.
+  OLLAMA_URL: http://host.docker.internal:11434
 
 x-healthcheck: &healthcheck
   interval: 5s
@@ -187,8 +186,10 @@ services:
         target: /settings
         read_only: true
         volume: { subpath: ai }
-    # "default" has the internet, for Gemini.
+    # "default" has the internet, for the online AIs, and reaches this computer, for Ollama.
     networks: &ai-networks [data, services, local-ai, default]
+    # Docker Desktop knows this name already. Docker on Linux does not.
+    extra_hosts: &ai-hosts ["host.docker.internal:host-gateway"]
     healthcheck:
       <<: *healthcheck
       test:
@@ -205,6 +206,7 @@ services:
     environment: *ai-environment
     volumes: [*ai-settings]
     networks: *ai-networks
+    extra_hosts: *ai-hosts
 
   web:
     image: vie-app/web

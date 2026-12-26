@@ -1,4 +1,4 @@
-import type { TaskDefinition } from "@vie/contracts";
+import type { AttributeDefinition, TaskDefinition } from "@vie/contracts";
 
 /**
  * For the small local model. It gets the names without their descriptions: with them, it missed
@@ -29,21 +29,52 @@ export function createLocalSchema({ labels, attributes }: TaskDefinition): objec
       minItems: 4,
       maxItems: 4,
     },
-    ...Object.fromEntries(
-      attributes.map(({ name, allowed_values }) => [
-        name,
-        { type: "string", enum: allowed_values },
-      ]),
-    ),
+    ...describeAttributes(attributes),
   };
-  return {
-    type: "array",
-    maxItems: MAX_OBJECTS,
-    items: {
-      type: "object",
-      properties,
-      required: Object.keys(properties),
-      additionalProperties: false,
-    },
-  };
+  return { type: "array", maxItems: MAX_OBJECTS, items: strictObject(properties) };
 }
+
+/** For a larger model, which understands the descriptions of the labels. */
+export function createPrompt({ labels, attributes }: TaskDefinition): string {
+  const example = ['"label": "..."', '"bbox_2d": [xmin, ymin, xmax, ymax]'];
+  for (const { name } of attributes) example.push(`"${name}": "..."`);
+  return [
+    "Find every object in this photo that matches one of these labels:",
+    ...labels.map(({ name, description }) => `- ${name}: ${description}`),
+    "",
+    "Return one item for each separate object, with a box that fits tightly around the visible part.",
+    "bbox_2d is [xmin, ymin, xmax, ymax], with whole numbers from 0 to 1000 for the whole width and height of the photo.",
+    ...attributes.map(
+      ({ name, allowed_values }) => `${name} is one of: ${allowed_values.join(", ")}.`,
+    ),
+    "Do not guess, and do not return the same object twice. Return an empty list if there are none.",
+    // Some models get no schema, because their platform refuses it.
+    `Answer only with JSON in this format: {"objects": [{${example.join(", ")}}]}`,
+  ].join("\n");
+}
+
+/** Follows the rules that OpenAI and Groq have for "strict": an object around everything. */
+export function createSchema({ labels, attributes }: TaskDefinition): object {
+  return strictObject({
+    objects: {
+      type: "array",
+      items: strictObject({
+        label: { type: "string", enum: labels.map(({ name }) => name) },
+        bbox_2d: { type: "array", items: { type: "integer" }, minItems: 4, maxItems: 4 },
+        ...describeAttributes(attributes),
+      }),
+    },
+  });
+}
+
+const describeAttributes = (attributes: AttributeDefinition[]): Record<string, object> =>
+  Object.fromEntries(
+    attributes.map(({ name, allowed_values }) => [name, { type: "string", enum: allowed_values }]),
+  );
+
+const strictObject = (properties: Record<string, object>): object => ({
+  type: "object",
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});

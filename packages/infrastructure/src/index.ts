@@ -21,4 +21,5 @@ export {
   OutboxSender,
   saveMessage,
 } from "./messages.js";
+export { ProblemLog } from "./problem-log.js";
 export { type Attempt, RetryLater, WorkQueue, type WorkQueueOptions } from "./work-queue.js";

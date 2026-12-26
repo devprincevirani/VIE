@@ -1,11 +1,7 @@
-import {
-  type AiChoice,
-  analysisSchema,
-  createImageResponseSchema,
-  imageSchema,
-} from "@vie/contracts";
+import { createImageResponseSchema, imageSchema } from "@vie/contracts";
 import { ApiError, sendJson } from "../../lib/api";
 import { uploadFile } from "../../lib/upload-file";
+import { createAnalysis, isAiGone } from "../analyses/create-analysis";
 
 export type Step =
   { name: "preparing" } | { name: "uploading"; share: number } | { name: "starting" };
@@ -23,18 +19,16 @@ export interface SentPhoto {
  */
 export async function startAnalysis(
   photo: SentPhoto,
-  ai: AiChoice,
+  aiModelId: string,
   options: { onStep: (step: Step) => void; signal: AbortSignal },
 ): Promise<string> {
   const { onStep, signal } = options;
   if (photo.imageId === null) {
     onStep({ name: "preparing" });
-    const { image, upload } = await sendJson(
-      "/api/v1/images",
-      createImageResponseSchema,
-      { file_name: photo.file.name, size_bytes: photo.file.size },
+    const { image, upload } = await sendJson("/api/v1/images", createImageResponseSchema, {
+      body: { file_name: photo.file.name, size_bytes: photo.file.size },
       signal,
-    );
+    });
     onStep({ name: "uploading", share: 0 });
     await uploadFile(photo.file, upload, {
       signal,
@@ -48,20 +42,16 @@ export async function startAnalysis(
   onStep({ name: "starting" });
   try {
     if (!photo.completed) {
-      await sendJson(`/api/v1/images/${photo.imageId}/complete`, imageSchema, undefined, signal);
+      await sendJson(`/api/v1/images/${photo.imageId}/complete`, imageSchema, { signal });
       photo.completed = true;
     }
-    const analysis = await sendJson(
-      "/api/v1/analyses",
-      analysisSchema,
-      { image_ids: [photo.imageId], ai },
-      signal,
-    );
+    const analysis = await createAnalysis(photo.imageId, aiModelId, signal);
     return analysis.id;
   } catch (error) {
     // VIE does not accept this upload, so the next try must send the photo again.
     if (
       error instanceof ApiError &&
+      !isAiGone(error) &&
       ["not_found", "conflict", "invalid_request"].includes(error.code)
     ) {
       photo.imageId = null;

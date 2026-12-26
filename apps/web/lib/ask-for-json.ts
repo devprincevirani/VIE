@@ -18,7 +18,7 @@ export async function askForJson(
   options: {
     timeLimitMs: number;
     signal?: AbortSignal | undefined;
-    method?: "GET" | "POST" | "DELETE";
+    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     body?: unknown;
   },
 ): Promise<JsonAnswer> {

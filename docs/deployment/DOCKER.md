@@ -16,17 +16,21 @@ The first start takes several minutes. It builds the images, creates random pass
 
 Later, leave out `--build` to start faster and without internet. VIE also starts by itself together with Docker Desktop, until you stop it.
 
-Port 3001 must be free, so stop `pnpm dev` first. To use another port, put `VIE_PORT=3002` before the command or in the file `.env` below.
+Port 3001 must be free, so stop `pnpm dev` first. To use another port, put `VIE_PORT=3002` before the command or in a file named `.env` next to `docker-compose.app.yml`.
 
-## Online AI (optional)
+## Another AI (optional)
 
-The local AI works without a key. To use Gemini as well, make a file named `.env` next to `docker-compose.app.yml`:
+The local AI works without a key. To use another one, open <http://localhost:3001/ai-models>:
 
-```bash
-GEMINI_API_KEY=your-key
-```
+1. Press **Add AI** and choose the platform: Groq, Google Gemini, OpenAI, Ollama on this computer, or another one with the OpenAI format.
+2. Paste the key and choose a model that can read photos. VIE checks the key at once.
+3. Press **Use this**. Every new photo now goes to that AI, without a restart. Exactly one AI is active.
 
-Run the start command again. Git ignores this file, and it never becomes part of an image. With the online AI, photos are sent to Google. With the local AI, they stay on this computer.
+With an AI of a company, photos are sent to that company. With the local AI, they stay on this computer.
+
+`GEMINI_API_KEY` in `.env` is not used anymore. Add the key on the page, then delete it in the file.
+
+**Ollama** runs outside Docker, and VIE looks for it on port 11434. On Mac and Windows this works at once. On Linux, Ollama must also accept connections from Docker, which its setting `OLLAMA_HOST` allows. Do not open it to your whole network. Use a model that runs on this computer: Ollama's cloud models send the photo to Ollama.
 
 ## Stop, update and delete
 
@@ -39,6 +43,13 @@ Run the start command again. Git ignores this file, and it never becomes part of
 | Delete everything, also the model | `docker compose -f docker-compose.app.yml down --volumes` |
 
 `pnpm dev` uses the same model, in the volume `vie-models`. After the last command, both download it again.
+
+## Backup
+
+Stop VIE, then copy these volumes together: `vie-app_admin`, `vie-app_settings`, `vie-app_postgres-data`, `vie-app_redis-data` and `vie-app_photos`.
+
+- The keys of AI platforms are encrypted in the database, and the secret that opens them is in `vie-app_settings`. A copy of the database alone cannot open them. If that volume is lost, add each key again.
+- Someone with both volumes can open the keys, so keep a full backup as safe as the keys themselves.
 
 ## Give VIE to another person
 
@@ -58,8 +69,8 @@ This makes one file, `share/vie-amd64.tar.gz` or `share/vie-arm64.tar.gz`. The o
 ## How it is set up
 
 - Only the web app can be opened, and only from this computer.
-- The local AI has no internet connection. Only the AI service can reach it. PostgreSQL, Redis, Core and Image have no internet either: only the AI service (for Gemini), the web app and the model download do.
-- Passwords and secrets are made on the first start and saved in the Docker volumes `vie-app_admin` and `vie-app_settings`. They are not in the repository or in an image. Each service can read only its own.
+- The local AI has no internet connection. Only the AI service can reach it. PostgreSQL, Redis, Core and Image have no internet either: only the AI service (for online AIs), the web app and the model download do. The AI service also reaches this computer, for Ollama.
+- Passwords and secrets are made on the first start and saved in the Docker volumes `vie-app_admin` and `vie-app_settings`. They are not in the repository or in an image. Each service can read only its own. An update adds a new secret when it is missing, and never changes one that is there.
 - `secrets`, `databases` and `local-ai-model` run at each start and then stop. "Exited (0)" is normal for them.
 - In each database, the running service has another user and password than the setup, which may change tables.
 - The photos are in the volume `vie-app_photos`, and the results in `vie-app_postgres-data`.

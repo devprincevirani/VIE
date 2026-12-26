@@ -60,8 +60,8 @@ test("checks again by itself", async ({ page }) => {
 
 test("can check now with only the keyboard", async ({ page }) => {
   await openWorkingPage(page);
-  // The header comes first: VIE, Analyze, History and Status.
-  for (let link = 0; link < 4; link += 1) await page.keyboard.press("Tab");
+  // The header comes first: VIE, Analyze, History, AI models and Status.
+  for (let link = 0; link < 5; link += 1) await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Status" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Check now" })).toBeFocused();

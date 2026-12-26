@@ -116,10 +116,12 @@ export interface InternalClientOptions {
 }
 
 export interface InternalRequestOptions {
-  method?: "GET" | "POST" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   organizationId: string;
   requestId: string;
   body?: unknown;
+  /** For a call that takes longer than others. */
+  timeoutMs?: number;
 }
 
 /** Calls another VIE service, for one organization. */
@@ -130,9 +132,15 @@ export class InternalClient {
   async request<T>(
     schema: z.ZodType<T>,
     path: string,
-    { method = "GET", organizationId, requestId, body }: InternalRequestOptions,
+    {
+      method = "GET",
+      organizationId,
+      requestId,
+      body,
+      timeoutMs = this.options.timeoutMs ?? 5_000,
+    }: InternalRequestOptions,
   ): Promise<T> {
-    const { from, to, baseUrl, secret, timeoutMs = 5_000 } = this.options;
+    const { from, to, baseUrl, secret } = this.options;
     let response: Response;
     let text: string;
     try {

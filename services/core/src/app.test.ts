@@ -185,7 +185,7 @@ describe("with a dependency down", () => {
 
   it("tells the local AI apart from the AI service", async () => {
     const { url } = await start();
-    const [local] = services.deployments;
+    const [local] = services.aiModels;
     if (!local) throw new Error("There is no local AI");
     Object.assign(local, { available: false, unavailable_reason: "starting" });
     try {
@@ -403,15 +403,21 @@ describe("documentation", () => {
       Object.keys(methods).map((method) => `${method} ${path.replace("/api/v1", "")}`),
     );
     expect(routes.sort()).toEqual([
+      "delete /ai-models/{id}",
       "delete /images/{id}",
-      "get /ai-options",
+      "get /ai-models",
+      "get /ai-models/{id}/available",
       "get /analyses",
       "get /analyses/{id}",
       "get /images/{id}",
       "get /status",
+      "patch /ai-models/{id}",
+      "post /ai-models",
+      "post /ai-models/available",
       "post /analyses",
       "post /images",
       "post /images/{id}/complete",
+      "put /ai-models/active",
     ]);
   });
 

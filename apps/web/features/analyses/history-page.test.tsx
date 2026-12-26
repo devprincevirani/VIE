@@ -7,6 +7,7 @@ const summary = (changes: Partial<AnalysisSummary> = {}): AnalysisSummary => ({
   id: crypto.randomUUID(),
   status: "completed",
   ai: "local",
+  ai_name: "Local AI",
   created_at: "2026-12-26T10:00:00.000Z",
   finished_at: "2026-12-26T10:01:00.000Z",
   error: null,
@@ -34,14 +35,14 @@ const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 const rows = () => screen.queryAllByRole("link").map(({ textContent }) => textContent);
 
 it("shows each analysis with its result, also when the pictures do not load", async () => {
-  const running = summary({ status: "running", ai: "online", object_count: 0 });
+  const running = summary({ status: "running", ai: "online", ai_name: "Groq", object_count: 0 });
   list = () =>
     Response.json({ items: [running, summary(), summary({ object_count: 0 })], next_cursor: null });
   render(<HistoryPage />);
   await settle();
 
   expect(rows()).toEqual([
-    expect.stringMatching(/^Still working.*Google Gemini$/),
+    expect.stringMatching(/^Still working.*Groq$/),
     expect.stringMatching(/^3 objects found.*Local AI$/),
     expect.stringMatching(/^Nothing found/),
   ]);

@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import AxeBuilder from "@axe-core/playwright";
+import type { ActivateAiModelRequest, AiModel } from "@vie/contracts";
 import { expect, type Page, type Route, test } from "@playwright/test";
 
 // Core and Image are faked here, so these tests need only the web app.
@@ -9,14 +10,36 @@ const ANALYSIS_ID = "0199a000-0000-7000-8000-0000000000b1";
 const UPLOAD_URL = "/files/photo.jpg?signature=test";
 const CREATED_AT = "2026-12-26T10:00:00.000Z";
 
-const LOCAL_READY = {
+const LOCAL: AiModel = {
+  id: "0199a000-0000-7000-8000-0000000000c1",
+  platform: "local",
+  platform_name: "Local AI",
   ai: "local",
-  model: "LFM3-VL 2B",
+  model: "LFM3-VL-2B",
+  model_name: "LFM3-VL 2B",
+  address: null,
+  has_key: false,
+  is_active: true,
   available: true,
   unavailable_reason: null,
 };
-const ONLINE_READY = { ai: "online", model: "Gemini", available: true, unavailable_reason: null };
-const ONLINE_NO_KEY = { ...ONLINE_READY, available: false, unavailable_reason: "no_key" };
+const GROQ: AiModel = {
+  ...LOCAL,
+  id: "0199a000-0000-7000-8000-0000000000c2",
+  platform: "groq",
+  platform_name: "Groq",
+  ai: "online",
+  model: "qwen/qwen3.8-27b",
+  model_name: "qwen/qwen3.8-27b",
+  has_key: true,
+  is_active: false,
+};
+const GROQ_NO_KEY: AiModel = {
+  ...GROQ,
+  has_key: false,
+  available: false,
+  unavailable_reason: "no_key",
+};
 
 const image = {
   id: IMAGE_ID,
@@ -34,6 +57,7 @@ const analysis = {
   id: ANALYSIS_ID,
   status: "queued",
   ai: "local",
+  ai_name: "Local AI",
   profile: { id: IMAGE_ID, version: 1 },
   images: [{ id: IMAGE_ID, classifications: [], objects: [], texts: [] }],
   data: null,
@@ -80,10 +104,10 @@ const fails = (detail: string): Answer => {
     });
 };
 
-/** Fakes the services. Change `answers` or `options` during a test to change what they say. */
+/** Fakes the services. Change `answers` or `ais` during a test to change what they say. */
 async function fakeServices(page: Page) {
   const services = {
-    options: [LOCAL_READY, ONLINE_NO_KEY] as object[],
+    ais: [LOCAL, GROQ_NO_KEY],
     answers: { ...works },
     requests: [] as StepName[],
     sentAnalysis: null as unknown,
@@ -95,9 +119,14 @@ async function fakeServices(page: Page) {
       await services.answers[name](route);
     });
 
-  await page.route("**/api/v1/ai-options", (route) =>
-    route.fulfill({ json: { options: services.options } }),
+  await page.route("**/api/v1/ai-models", (route) =>
+    route.fulfill({ json: { items: services.ais, platforms: [] } }),
   );
+  await page.route("**/api/v1/ai-models/active", (route) => {
+    const { id } = route.request().postDataJSON() as ActivateAiModelRequest;
+    services.ais = services.ais.map((ai) => ({ ...ai, is_active: ai.id === id }));
+    return route.fulfill({ json: services.ais.find(({ is_active }) => is_active) });
+  });
   await handle("**/api/v1/images", "create");
   await handle("**/files/**", "upload");
   await handle("**/api/v1/images/*/complete", "complete");
@@ -123,6 +152,8 @@ const expectResultPage = (page: Page) =>
   expect(page).toHaveURL(`/analyses/${ANALYSIS_ID}`, { timeout: 20_000 });
 
 const analyzeButton = (page: Page) => page.getByRole("button", { name: "Analyze" });
+const localAi = (page: Page) => page.getByRole("radio", { name: /^Local AI/ });
+const groq = (page: Page) => page.getByRole("radio", { name: /^Groq/ });
 
 async function expectNoSidewaysScroll(page: Page) {
   const extraWidth = await page.evaluate(
@@ -146,7 +177,7 @@ test("sends a photo to the local AI and opens the result", async ({ page }) => {
   await analyzeButton(page).dblclick();
   await expectResultPage(page);
   expect(services.requests).toEqual(["create", "upload", "complete", "analyze"]);
-  expect(services.sentAnalysis).toEqual({ image_ids: [IMAGE_ID], ai: "local" });
+  expect(services.sentAnalysis).toEqual({ image_ids: [IMAGE_ID], ai_model_id: LOCAL.id });
 });
 
 test("shows how much of a slow upload is done", async ({ page, browserName }) => {
@@ -179,7 +210,7 @@ test("shows how much of a slow upload is done", async ({ page, browserName }) =>
   await expect
     .poll(async () => Number(await progress.getAttribute("value")), { intervals: [100] })
     .toBeGreaterThan(10);
-  await expect(page.getByRole("switch")).toBeDisabled();
+  await expect(localAi(page)).toBeDisabled();
   await page.close();
   server.close();
 });
@@ -195,7 +226,7 @@ for (const step of STEPS) {
     const alert = page.getByRole("alert").filter({ hasText: "cannot be saved now" });
     await expect(alert).toBeVisible();
     await expect(page.getByRole("img", { name: "The photo you chose" })).toBeVisible();
-    await expect(page.getByRole("switch", { name: "Local AI" })).toBeChecked();
+    await expect(localAi(page)).toBeChecked();
 
     services.answers[step] = works[step];
     services.requests.length = 0;
@@ -217,31 +248,47 @@ test("says that VIE cannot be reached when the connection breaks", async ({ page
   await expect(analyzeButton(page)).toBeEnabled();
 });
 
-test("explains why the online AI cannot work, and notices when it can", async ({ page }) => {
+test("explains why another AI cannot work, and notices when it can", async ({ page }) => {
   const services = await fakeServices(page);
   await page.goto("/");
   await choosePhoto(page);
-  const localAi = page.getByRole("switch", { name: "Local AI" });
+  await expect(localAi(page)).toBeChecked();
   await expect(page.getByText("The photo is not sent to anyone.")).toBeVisible();
 
-  await localAi.click();
-  await expect(localAi).not.toBeChecked();
-  await expect(page.getByText("Sends the photo to Google Gemini.")).toBeVisible();
-  await expect(page.getByText("Add GEMINI_API_KEY to .env.local and restart VIE.")).toBeVisible();
+  await groq(page).check();
+  await expect(page.getByText("Sends the photo to Groq.")).toBeVisible();
+  await expect(page.getByText("Groq has no key.")).toBeVisible();
   await expect(analyzeButton(page)).toBeDisabled();
+  await expect(page.getByRole("link", { name: "Add or change AI" })).toHaveAttribute(
+    "href",
+    "/ai-models",
+  );
 
-  services.options = [LOCAL_READY, ONLINE_READY];
+  services.ais = [
+    { ...LOCAL, is_active: false },
+    { ...GROQ, is_active: true },
+  ];
   await expect(analyzeButton(page)).toBeEnabled({ timeout: 10_000 });
-  await expect(localAi).not.toBeChecked();
+  await expect(groq(page)).toBeChecked();
+  await analyzeButton(page).click();
+  await expectResultPage(page);
+  expect(services.sentAnalysis).toEqual({ image_ids: [IMAGE_ID], ai_model_id: GROQ.id });
+});
 
+test("remembers the choice, and shows it again", async ({ page }) => {
+  await fakeServices(page);
+  await page.goto("/");
+  const saved = page.waitForResponse("**/api/v1/ai-models/active");
+  await groq(page).check();
+  await saved;
   await page.reload();
-  await expect(localAi).not.toBeChecked();
+  await expect(groq(page)).toBeChecked();
 });
 
 test("takes a dropped and a pasted photo, and refuses other files", async ({ page }) => {
   await fakeServices(page);
   await page.goto("/");
-  await expect(page.getByRole("switch")).toBeEnabled();
+  await expect(localAi(page)).toBeEnabled();
 
   const send = (kind: "drop" | "paste", name: string, type: string) =>
     page.evaluate(
@@ -274,14 +321,16 @@ test("works with only the keyboard", async ({ page }) => {
   await expect(analyzeButton(page)).toBeEnabled();
 
   await page.getByLabel("Change photo").focus();
-  const localAi = page.getByRole("switch", { name: "Local AI" });
   // A phone also has the button for its camera on the way.
   if (await page.getByLabel("Take photo").isVisible()) await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
-  await expect(localAi).toBeFocused();
-  await page.keyboard.press("Space");
-  await expect(localAi).not.toBeChecked();
-  await page.keyboard.press("Space");
+  await expect(localAi(page)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(groq(page)).toBeChecked();
+  await page.keyboard.press("ArrowUp");
+  await expect(localAi(page)).toBeChecked();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Add or change AI" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(analyzeButton(page)).toBeFocused();
   await page.keyboard.press("Enter");
@@ -294,15 +343,15 @@ for (const colorScheme of ["light", "dark"] as const) {
     services.answers.create = fails("The photo cannot be saved now. Try again in a minute.");
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.goto("/");
-    await expect(page.getByRole("switch")).toBeEnabled();
+    await expect(localAi(page)).toBeEnabled();
     await expectAccessible(page);
 
     await page.setViewportSize({ width: 320, height: 640 });
     await choosePhoto(page);
     await analyzeButton(page).click();
     await expect(page.getByText("cannot be saved now")).toBeVisible();
-    await page.getByRole("switch").click();
-    await expect(page.getByText("Google Gemini has no key.")).toBeVisible();
+    await groq(page).check();
+    await expect(page.getByText("Groq has no key.")).toBeVisible();
     await expectAccessible(page);
     await expectNoSidewaysScroll(page);
     await page.addStyleTag({ content: "html { font-size: 200% }" });

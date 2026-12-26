@@ -1,9 +1,10 @@
-import { type AiOption, MAX_IMAGE_BYTES } from "@vie/contracts";
+import { type AiModel, MAX_IMAGE_BYTES } from "@vie/contracts";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STALLED_AFTER_MS } from "../../lib/upload-file";
+import { GROQ, LOCAL, notReady, savedAis } from "../ai-models/fake-ai-models";
+import { REPEAT_AFTER_MS } from "../ai-models/use-ai-models";
 import { Playground } from "./playground";
-import { REPEAT_AFTER_MS } from "./use-ai-state";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -12,8 +13,8 @@ const IMAGE_ID = "0199a000-0000-7000-8000-0000000000a1";
 const ANALYSIS_ID = "0199a000-0000-7000-8000-0000000000b1";
 const CREATED_AT = "2026-12-26T10:00:00.000Z";
 
-let options: Record<"local" | "online", AiOption["unavailable_reason"]>;
-/** Answers for each POST address, with a status when it is not 200. */
+let ais: AiModel[];
+/** Answers for each address that gets data, with a status when it is not 200. */
 let answers: Record<string, () => Promise<Response>>;
 let requests: { path: string; body: unknown }[];
 
@@ -56,16 +57,16 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("XMLHttpRequest", FakeUpload);
   vi.stubGlobal("fetch", (path: string, init: RequestInit) => {
-    if (path === "/api/v1/ai-options") {
+    if (path === "/api/v1/ai-models") {
       requests.push({ path, body: null });
-      return Promise.resolve(Response.json({ options: listOptions() }));
+      return Promise.resolve(Response.json(savedAis(...ais)));
     }
     requests.push({ path, body: init.body ? JSON.parse(init.body as string) : null });
     return answers[path]?.() ?? Promise.reject(new Error(`Nothing answers ${path}`));
   });
   URL.createObjectURL = vi.fn(() => "blob:photo");
   URL.revokeObjectURL = vi.fn();
-  options = { local: null, online: null };
+  ais = [LOCAL, GROQ];
   answers = {
     "/api/v1/images": json({
       image: image("waiting_for_upload"),
@@ -78,11 +79,11 @@ beforeEach(() => {
     }),
     [`/api/v1/images/${IMAGE_ID}/complete`]: json(image("processing")),
     "/api/v1/analyses": json(analysis()),
+    "/api/v1/ai-models/active": json({ ...GROQ, is_active: true }),
   };
   requests = [];
   FakeUpload.all = [];
   push.mockClear();
-  localStorage.clear();
 });
 
 afterEach(() => {
@@ -137,47 +138,101 @@ describe("choosing a photo", () => {
   });
 });
 
-describe("the switch", () => {
-  it("starts with the local AI, and remembers another choice", async () => {
-    const { unmount } = await open();
-    expectSwitch(true);
+describe("the choice of AI", () => {
+  it("shows the active AI and where the photo goes, and saves another choice", async () => {
+    await open();
+    expectChosen("Local AI");
     expect(screen.getByText(/The photo is not sent to anyone\./)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("switch"));
-    expectSwitch(false);
-    expect(screen.getByText("Sends the photo to Google Gemini.")).toBeTruthy();
-
-    unmount();
-    await open();
-    expectSwitch(false);
+    fireEvent.click(radio("Groq"));
+    expectChosen("Groq");
+    expect(screen.getByText("Sends the photo to Groq.")).toBeTruthy();
+    await wait(0);
+    expect(sent()).toEqual([["/api/v1/ai-models/active", { id: GROQ.id }]]);
   });
 
-  it("keeps the local AI when the saved choice is unknown", async () => {
-    localStorage.setItem("vie.ai", "something else");
+  it("sends the photo to the AI on the screen, also when another tab changed the active one", async () => {
     await open();
-    expectSwitch(true);
+    choose(file("room.jpg", "image/jpeg"));
+    ais = [
+      { ...LOCAL, is_active: false },
+      { ...GROQ, is_active: true },
+    ];
+    fireEvent(document, new Event("visibilitychange"));
+    await wait(0);
+    expectChosen("Local AI");
+
+    await press();
+    await finishUpload(204);
+    expect(sent().at(-1)?.[1]).toEqual({ image_ids: [IMAGE_ID], ai_model_id: LOCAL.id });
   });
 
-  it.each<[AiOption["unavailable_reason"], string]>([
+  it("saves the last of several quick choices", async () => {
+    await open();
+    fireEvent.click(radio("Groq"));
+    fireEvent.click(radio("Local AI"));
+    fireEvent.click(radio("Groq"));
+    fireEvent.click(radio("Local AI"));
+    await wait(0);
+    expect(sent().map(([, body]) => body)).toEqual([{ id: GROQ.id }, { id: LOCAL.id }]);
+    expectChosen("Local AI");
+  });
+
+  it("keeps the choice for this photo when it cannot be saved", async () => {
+    answers["/api/v1/ai-models/active"] = problem("service_unavailable", "Try again in a minute.");
+    await open();
+    choose(file("room.jpg", "image/jpeg"));
+    fireEvent.click(radio("Groq"));
+    await wait(0);
+    expectFailure("VIE did not save this choice for the next photos. Try again in a minute.");
+    expectChosen("Groq");
+  });
+
+  it("asks for another choice when the AI was deleted in another tab", async () => {
+    answers["/api/v1/analyses"] = problem("invalid_request", "Some fields are not valid.", [
+      { path: "ai_model_id", message: "There is no AI with this ID." },
+    ]);
+    ais = [
+      { ...LOCAL, is_active: false },
+      { ...GROQ, is_active: true },
+    ];
+    await open();
+    choose(file("room.jpg", "image/jpeg"));
+    ais = [LOCAL];
+    await press();
+    await finishUpload(204);
+    expect(screen.getByText("This AI was deleted. Choose another one.")).toBeTruthy();
+    expect(screen.queryByRole("radio", { checked: true })).toBeNull();
+    expectAnalyze("disabled");
+
+    // The photo is already there, so it is not sent again.
+    answers["/api/v1/analyses"] = json(analysis());
+    fireEvent.click(radio("Local AI"));
+    await press();
+    expect(FakeUpload.all).toHaveLength(1);
+    expect(push).toHaveBeenCalledOnce();
+  });
+
+  it.each<[AiModel["unavailable_reason"], string]>([
     ["not_running", "The local AI is not running."],
     ["starting", "The local AI is starting."],
   ])("waits while the local AI is %s, and never moves by itself", async (reason, title) => {
-    options.local = reason;
+    ais = [notReady(LOCAL, reason), GROQ];
     await open();
     choose(file("room.jpg", "image/jpeg"));
     expect(screen.getByText(title)).toBeTruthy();
     expectAnalyze("disabled");
-    expectSwitch(true);
+    expectChosen("Local AI");
 
     fireEvent.click(analyzeButton());
     await wait(REPEAT_AFTER_MS);
-    expect(requests.map(({ path }) => path)).toEqual(["/api/v1/ai-options", "/api/v1/ai-options"]);
+    expect(requests.map(({ path }) => path)).toEqual(["/api/v1/ai-models", "/api/v1/ai-models"]);
 
-    options.local = null;
+    ais = [LOCAL, GROQ];
     await wait(REPEAT_AFTER_MS);
     expect(screen.queryByText(title)).toBeNull();
     expectAnalyze("enabled");
-    expectSwitch(true);
+    expectChosen("Local AI");
 
     // It works now, so there is nothing left to ask.
     const asked = requests.length;
@@ -185,14 +240,16 @@ describe("the switch", () => {
     expect(requests).toHaveLength(asked);
   });
 
-  it("says how to add the missing key", async () => {
-    options.online = "no_key";
+  it("says where to add a missing key", async () => {
+    ais = [LOCAL, notReady({ ...GROQ, has_key: false }, "no_key")];
     await open();
-    expect(screen.queryByText(/GEMINI_API_KEY/)).toBeNull();
+    expect(screen.queryByText("Groq has no key.")).toBeNull();
 
-    fireEvent.click(screen.getByRole("switch"));
-    await wait(0);
-    expect(screen.getByText(/Add GEMINI_API_KEY to \.env\.local and restart VIE\./)).toBeTruthy();
+    fireEvent.click(radio("Groq"));
+    expect(screen.getByText("Groq has no key.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Add or change AI" }).getAttribute("href")).toBe(
+      "/ai-models",
+    );
   });
 });
 
@@ -210,13 +267,16 @@ describe("sending the photo", () => {
     act(() => upload?.progress(45, 100));
     expect(screen.getByRole("progressbar").getAttribute("value")).toBe("45");
     expect(screen.getByText("Uploading the photo").getAttribute("role")).toBe("status");
-    expect(screen.getByRole("switch").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("group", { name: "AI for your photos" })).toHaveProperty(
+      "disabled",
+      true,
+    );
 
     await finishUpload(204);
     expect(sent()).toEqual([
       ["/api/v1/images", { file_name: "room.jpg", size_bytes: 10 }],
       [`/api/v1/images/${IMAGE_ID}/complete`, null],
-      ["/api/v1/analyses", { image_ids: [IMAGE_ID], ai: "local" }],
+      ["/api/v1/analyses", { image_ids: [IMAGE_ID], ai_model_id: LOCAL.id }],
     ]);
     expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${ANALYSIS_ID}`);
   });
@@ -317,7 +377,7 @@ describe("sending the photo", () => {
 
     requests = [];
     await press();
-    expect(requests.map(({ path }) => path)).toEqual(["/api/v1/images"]);
+    expect(sent().map(([path]) => path)).toEqual(["/api/v1/images"]);
   });
 
   it("does not stop a slow upload that still moves", async () => {
@@ -372,6 +432,7 @@ function analysis() {
     id: ANALYSIS_ID,
     status: "queued",
     ai: "local",
+    ai_name: "Local AI",
     profile: { id: IMAGE_ID, version: 1 },
     images: [],
     data: null,
@@ -385,22 +446,13 @@ function analysis() {
   };
 }
 
-function listOptions(): AiOption[] {
-  return (["local", "online"] as const).map((ai) => ({
-    ai,
-    model: "A model",
-    available: options[ai] === null,
-    unavailable_reason: options[ai],
-  }));
-}
-
 function json(body: unknown, status = 200) {
   return () => Promise.resolve(Response.json(body, { status }));
 }
 
-function problem(code: string, detail: string) {
+function problem(code: string, detail: string, errors?: { path: string; message: string }[]) {
   return json(
-    { type: "about:blank", title: "Failed", status: 503, code, detail, request_id: "r" },
+    { type: "about:blank", title: "Failed", status: 503, code, detail, request_id: "r", errors },
     503,
   );
 }
@@ -435,10 +487,10 @@ async function finishUpload(status: number, answer = "") {
   await wait(0);
 }
 
-/** What was sent to Core, without the questions about the AI. */
+/** What was sent to Core, without the questions about the saved AIs. */
 function sent() {
   return requests
-    .filter(({ path }) => path !== "/api/v1/ai-options")
+    .filter(({ path }) => path !== "/api/v1/ai-models")
     .map(({ path, body }) => [path, body] as const);
 }
 
@@ -450,10 +502,12 @@ function expectAnalyze(state: "enabled" | "disabled") {
   expect(analyzeButton().getAttribute("aria-disabled")).toBe(String(state === "disabled"));
 }
 
-function expectSwitch(on: boolean) {
-  expect(screen.getByRole("switch", { name: "Local AI" }).getAttribute("aria-checked")).toBe(
-    String(on),
-  );
+function radio(name: string) {
+  return screen.getByRole("radio", { name: new RegExp(`^${name}`) });
+}
+
+function expectChosen(name: string) {
+  expect(screen.getAllByRole("radio", { checked: true })).toEqual([radio(name)]);
 }
 
 function expectFailure(message: string | RegExp) {

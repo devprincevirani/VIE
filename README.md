@@ -33,7 +33,7 @@ Renovation is the first industry. What VIE looks for is set in a **recognition p
 ## What it will do
 
 - Read photos, including HEIC photos from iPhones.
-- Use a free AI model on your own computer, or Google Gemini. Other providers and Hugging Face models can be added.
+- Use a free AI model on your own computer, or one from Groq, Google Gemini, OpenAI and other platforms. You add them on a page. Hugging Face models come later.
 - Let each company choose what to recognize and which data it gets back.
 - Let people review and correct results.
 - Measure accuracy on real photos before a new profile version is published.
@@ -50,7 +50,7 @@ flowchart LR
   Core --> AI
   AI --> Image
   AI --> Local[Local AI, on this computer]
-  AI --> Cloud[Gemini and other providers]
+  AI --> Cloud[Groq, Gemini, OpenAI and others]
   AI --> Vision[Vision, Python]
 ```
 
@@ -68,7 +68,7 @@ Main technology: Next.js, NestJS, TypeScript, PostgreSQL, Redis, and Python for 
 | Milestone | Result | Status |
 |---|---|---|
 | M1 | Foundation: the project runs with one command | Done |
-| M2 | Upload a photo and see what a local AI or Gemini found | Done |
+| M2 | Upload a photo and see what the AI of your choice found | Done |
 | M3 | Accuracy test on real photos, then decide whether to continue | Planned |
 | M4 | Accounts, roles and API keys | Planned |
 | M5 | Recognition profiles and public API | Planned |
@@ -85,18 +85,27 @@ You need only [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 docker compose -f docker-compose.app.yml up --build --detach --wait
 ```
 
-Then open http://localhost:3001. The first start takes several minutes, because it also downloads the AI model (1.3 GB). How to stop, update and add a Gemini key is in [Run VIE in Docker](docs/deployment/DOCKER.md).
+Then open http://localhost:3001. The first start takes several minutes, because it also downloads the AI model (1.3 GB). How to stop, update and make a backup is in [Run VIE in Docker](docs/deployment/DOCKER.md).
 
 To give VIE to another person, run `pnpm docker:share`. It makes one file, and the other person needs only Docker Desktop. See [Give VIE to another person](docs/deployment/DOCKER.md#give-vie-to-another-person).
 
-### The Local AI switch
+### Choose the AI
 
-| Switch | Who looks at the photo | Good to know |
+At the start, VIE uses the local AI. To use another one, open the page **AI models**:
+
+1. Press **Add AI**, choose the platform, paste your key and choose a model. VIE checks the key at once.
+2. Press **Use this**. Every new photo now goes to that AI, without a restart.
+
+| Platform | You enter | Who receives the photo |
 |---|---|---|
-| **On** | LFM3-VL 2B, on your computer | Free and without a limit. The photo stays on your computer. On a computer without a graphics card, a photo takes about a minute. |
-| **Off** | Google Gemini | Fast. Needs your own key, and Google receives the photo. |
+| **Local AI**, LFM3-VL 2B | Nothing | Nobody. It is free and has no limit. On a computer without a graphics card, a photo takes about a minute. |
+| **Ollama** on your computer | Model | Nobody, with a model on your computer |
+| **Groq**, **Google Gemini** or **OpenAI** | Key and model | That company |
+| **Other**, with the OpenAI format, such as OpenRouter | Address, key and model | The company behind that address |
 
-If the chosen AI does not work, VIE says so. It never changes to the other one by itself.
+You can save several, and exactly one is active. Choose a model that can read photos and say where things are, because a weak model gives wrong boxes. VIE saves keys encrypted and never shows them again.
+
+If the active AI does not work, VIE says so. It never changes to another one by itself.
 
 ## Developing it
 
@@ -114,6 +123,7 @@ The first start also downloads the AI model (1.3 GB). Then open http://localhost
 |---|---|
 | http://localhost:3001 | Upload a photo |
 | http://localhost:3001/analyses | Earlier results |
+| http://localhost:3001/ai-models | The AI that VIE uses |
 | http://localhost:3001/status | Whether every part of VIE works |
 | http://localhost:4000/api/docs | API documentation |
 

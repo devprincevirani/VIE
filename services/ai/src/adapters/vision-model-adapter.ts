@@ -1,4 +1,4 @@
-import type { AiOption, ModelErrorType, TaskDefinition, TaskOutput } from "@vie/contracts";
+import type { AiModel, ModelErrorType, TaskDefinition, TaskOutput } from "@vie/contracts";
 
 export interface ModelImage {
   bytes: Uint8Array;
@@ -27,13 +27,15 @@ export interface ModelResult extends ModelAnswer {
   output: TaskOutput;
 }
 
-export type UnavailableReason = NonNullable<AiOption["unavailable_reason"]>;
+export type UnavailableReason = NonNullable<AiModel["unavailable_reason"]>;
 
 export interface VisionModelAdapter {
   /** Throws only ModelError. */
   run(request: ModelRequest): Promise<ModelResult>;
   /** Why the model cannot be used now, or null when it can. Never costs money. */
   findProblem(): Promise<UnavailableReason | null>;
+  /** The names of all models on the platform. Shows that the key works, and never costs money. */
+  listModels(signal: AbortSignal): Promise<string[]>;
 }
 
 /** Has no cause, because a provider's own error text can contain the key or the photo. */
@@ -61,7 +63,8 @@ export class ModelError extends Error {
 export function errorTypeOfStatus(status: number): ModelErrorType {
   if (status === 401 || status === 403) return "invalid_credentials";
   if (status === 408 || status === 504) return "timeout";
-  if (status === 429) return "rate_limited";
+  // 402 means that the money on the account is used up.
+  if (status === 402 || status === 429) return "rate_limited";
   if (status >= 500) return "provider_unavailable";
   // The provider understood the request, but this model cannot do it.
   return "unsupported_task";

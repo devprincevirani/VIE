@@ -37,6 +37,7 @@ export const messageSchema = z.discriminatedUnion("name", [
     z.object({
       step_id: z.uuid(),
       analysis_id: z.uuid(),
+      /** The ID of a saved AI. */
       deployment: z.string(),
       task: visionTaskSchema,
       /** The longest that one call may take. Waiting for its turn does not count. */

@@ -56,7 +56,6 @@ export const renovationProfile: BuiltInProfile = {
       ],
       attributes: [{ name: "condition", allowed_values: ["good", "worn", "damaged"] }],
     },
-    deployments: { local: "local", online: "gemini" },
     // The local AI runs on a normal computer and can be slow.
     time_limit_seconds: { local: 900, online: 180 },
   },

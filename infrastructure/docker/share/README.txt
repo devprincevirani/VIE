@@ -23,10 +23,16 @@ The first start downloads the AI model (1.3 GB). If it stops, start again and it
 After that, VIE starts together with Docker Desktop.
 
 
-ONLINE AI (OPTIONAL)
+ANOTHER AI (OPTIONAL)
 
-The local AI needs no key, and your photos stay on this computer. To use Gemini as well, write your
-own key in settings.txt and start again. Photos you analyze with the online AI are sent to Google.
+The local AI needs no key, and your photos stay on this computer. To use another one, such as Groq,
+Google Gemini or OpenAI, open the page "AI models" in VIE:
+
+1. Press "Add AI", choose the platform, paste your own key and choose a model that can read photos.
+2. Press "Use this". Every new photo now goes to that AI, so also to that company.
+
+VIE saves the key encrypted on this computer and never shows it again.
+A key in an older settings.txt is not used anymore. Add it on the page and delete it in the file.
 
 
 STOP, UPDATE AND DELETE

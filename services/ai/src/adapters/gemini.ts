@@ -44,7 +44,7 @@ const errorSchema = z.object({
 });
 
 export interface GeminiOptions {
-  apiKey: string | undefined;
+  apiKey: string | null;
   model: string;
   /** Tests use their own server. */
   url?: string | undefined;
@@ -117,6 +117,27 @@ export class GeminiAdapter implements VisionModelAdapter {
     const objects = readObjects(response.text ?? "", task, "y-first");
     if (!objects) throw new ModelError("invalid_output", { answer });
     return { ...answer, output: { type: "detect", objects } };
+  }
+
+  async listModels(signal: AbortSignal): Promise<string[]> {
+    if (!this.#client) throw new ModelError("invalid_credentials");
+    try {
+      const names: string[] = [];
+      const pages = await this.#client.models.list({
+        config: { pageSize: 1_000, abortSignal: signal },
+      });
+      for await (const { name, supportedActions } of pages) {
+        if (name && supportedActions?.includes("generateContent")) {
+          names.push(name.replace(/^models\//, ""));
+        }
+      }
+      return names;
+    } catch (error) {
+      if (signal.aborted) throw new ModelError("timeout");
+      throw error instanceof ApiError
+        ? toModelError(error)
+        : new ModelError("provider_unavailable");
+    }
   }
 
   /** Does not ask Google, because each call counts toward the limit. */

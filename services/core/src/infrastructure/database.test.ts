@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { afterAll, describe, expect, it } from "vitest";
 import { prisma } from "../test-database.js";
 import { testSettings } from "../test-support.js";
@@ -21,6 +22,23 @@ describe("migrations", () => {
     );
     expect(stdout).toContain("No difference detected");
   }, 30_000);
+
+  it("give old analyses the name of the AI that they used", async () => {
+    const file = "../../prisma/migrations/20261226200000_add_ai_model_to_analyses/migration.sql";
+    const migration = await readFile(new URL(file, import.meta.url), "utf8");
+    const analyses = await owner.client.$transaction(async (tx) => {
+      // PostgreSQL finds a temporary table before the real one with the same name.
+      await tx.$executeRaw`
+        CREATE TEMPORARY TABLE analyses ON COMMIT DROP AS
+          SELECT unnest(ARRAY['local', 'online']::ai_choice[]) AS ai`;
+      await tx.$executeRawUnsafe(migration);
+      return tx.$queryRaw`SELECT ai::text, ai_model_id, ai_name FROM analyses ORDER BY ai`;
+    });
+    expect(analyses).toEqual([
+      { ai: "local", ai_model_id: null, ai_name: "Local AI" },
+      { ai: "online", ai_model_id: null, ai_name: "Google Gemini" },
+    ]);
+  });
 });
 
 describe("the connection pool", () => {

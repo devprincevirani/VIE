@@ -37,6 +37,7 @@ const completed: Analysis = {
   id: ID,
   status: "completed",
   ai: "local",
+  ai_name: "Local AI",
   profile: { id: IMAGE_ID, version: 1 },
   images: [
     {
@@ -218,8 +219,8 @@ test("shows that it is still working, and why an analysis failed", async ({ page
 });
 
 test("lists earlier analyses", async ({ page }) => {
-  const { id, status, ai, created_at, finished_at, error } = completed;
-  const item = { id, status, ai, created_at, finished_at, error };
+  const { id, status, ai, ai_name, created_at, finished_at, error } = completed;
+  const item = { id, status, ai, ai_name, created_at, finished_at, error };
   const list: AnalysisList = {
     items: [{ ...item, image_id: IMAGE_ID, object_count: 3 }],
     next_cursor: null,

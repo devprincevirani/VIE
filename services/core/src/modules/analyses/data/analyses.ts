@@ -10,7 +10,14 @@ export type AnalysisRow = Prisma.AnalysisGetPayload<{ include: typeof withImages
 
 export async function createAnalysis(
   tx: DatabaseTransaction,
-  analysis: { organizationId: string; profileVersionId: string; ai: AiChoice; imageId: string },
+  analysis: {
+    organizationId: string;
+    profileVersionId: string;
+    aiModelId: string;
+    ai: AiChoice;
+    aiName: string;
+    imageId: string;
+  },
 ): Promise<string> {
   const { imageId, ...data } = analysis;
   const { id } = await tx.analysis.create({
@@ -126,10 +133,11 @@ export async function saveResult(
   });
 }
 
+/** Without ai_name, because results from before people could choose an AI do not have it. */
 export async function findResult(
   tx: DatabaseTransaction,
   analysisId: string,
-): Promise<Analysis | undefined> {
+): Promise<Omit<Analysis, "ai_name"> | undefined> {
   const saved = await tx.analysisResult.findUnique({ where: { analysisId } });
   // saveResult is the only code that writes this column.
   return saved?.result as Analysis | undefined;

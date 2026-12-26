@@ -1,6 +1,7 @@
-import type { Analysis, Image } from "@vie/contracts";
+import type { AiModel, Analysis, Image } from "@vie/contracts";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GROQ, LOCAL, savedAis } from "../ai-models/fake-ai-models";
 import { AnalysisPage } from "./analysis-page";
 import { ASK_AGAIN_AFTER_MS } from "./follow-analysis";
 
@@ -45,6 +46,7 @@ function analysis(changes: Partial<Analysis> = {}, objects = [object("sink", 0.5
     id: ID,
     status: "completed",
     ai: "local",
+    ai_name: "Local AI",
     profile: { id: IMAGE_ID, version: 1 },
     images: [{ id: IMAGE_ID, classifications: [], objects, texts: [] }],
     data: null,
@@ -79,10 +81,12 @@ const parse = (text: string): unknown => JSON.parse(text);
 
 /** What each address answers. A test changes these. */
 let answers: Record<"analysis" | "image" | "create" | "delete", () => Response>;
+let ais: AiModel[];
 const requests: { path: string; method: string; body: unknown }[] = [];
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(START) });
+  ais = [LOCAL, GROQ];
   answers = {
     analysis: () => Response.json(analysis()),
     image: () => Response.json(image()),
@@ -111,6 +115,7 @@ beforeEach(() => {
       body: typeof body === "string" ? parse(body) : undefined,
     });
     if (method === "POST") return Promise.resolve(answers.create());
+    if (path === "/api/v1/ai-models") return Promise.resolve(Response.json(savedAis(...ais)));
     if (method === "DELETE") return Promise.resolve(answers.delete());
     return Promise.resolve(path.includes("/images/") ? answers.image() : answers.analysis());
   });
@@ -225,7 +230,7 @@ describe("a failed analysis", () => {
     await open();
     expect(title()).toBe("The analysis failed");
     expect(
-      screen.getByText("The local AI is not running. Open Status to see what to do."),
+      screen.getByText("The local AI is not running. Open AI models to see what to do."),
     ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Try again with Local AI" }));
@@ -236,7 +241,7 @@ describe("a failed analysis", () => {
       {
         path: "/api/v1/analyses",
         method: "POST",
-        body: { image_ids: [IMAGE_ID], ai: "local" },
+        body: { image_ids: [IMAGE_ID], ai_model_id: LOCAL.id },
       },
     ]);
     expect(push).toHaveBeenCalledWith(`/analyses/${IMAGE_ID}`);
@@ -253,14 +258,46 @@ describe("a failed analysis", () => {
   });
 });
 
-it("offers the local AI, without an upload, when the online AI failed", async () => {
-  const error = { code: "rate_limited", detail: "The online AI has reached its limit." } as const;
-  answers.analysis = () => Response.json(analysis({ ai: "online", status: "failed", error }, []));
-  await open();
-  expect(screen.getByRole("button", { name: "Try again with Google Gemini" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Try again with Local AI" }));
-  await wait(0);
-  expect(requests.at(-1)?.body).toEqual({ image_ids: [IMAGE_ID], ai: "local" });
+describe("trying again after another AI failed", () => {
+  const error = { code: "rate_limited", detail: "Groq has reached its limit." } as const;
+  const failed = (changes: Partial<Analysis>) => () =>
+    Response.json(analysis({ status: "failed", error, executions: [], ...changes }, []));
+  const offers = () =>
+    screen.queryAllByRole("button", { name: /^Try again/ }).map(({ textContent }) => textContent);
+
+  it("offers the same AI and the local one, without an upload", async () => {
+    answers.analysis = failed({ ai: "online", ai_name: "Groq" });
+    await open();
+    expect(offers()).toEqual(["Try again with Groq", "Try again with Local AI"]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again with Local AI" }));
+    await wait(0);
+    expect(requests.at(-1)?.body).toEqual({ image_ids: [IMAGE_ID], ai_model_id: LOCAL.id });
+  });
+
+  it("takes the model that failed when the platform has two", async () => {
+    const other = { ...GROQ, id: IMAGE_ID, model: "another-model", model_name: "Another model" };
+    ais = [LOCAL, GROQ, other];
+    const execution = { ...analysis().executions[0], model: "another-model" };
+    answers.analysis = failed({
+      ai: "online",
+      ai_name: "Groq",
+      executions: [execution as Analysis["executions"][0]],
+    });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Try again with Groq" }));
+    await wait(0);
+    expect(requests.at(-1)?.body).toEqual({ image_ids: [IMAGE_ID], ai_model_id: other.id });
+  });
+
+  it("never offers to send a photo online that stayed on this computer", async () => {
+    ais = [
+      { ...LOCAL, is_active: false },
+      { ...GROQ, is_active: true },
+    ];
+    answers.analysis = failed({ ai: "local", ai_name: "Ollama" });
+    await open();
+    expect(offers()).toEqual(["Try again with Local AI"]);
+  });
 });
 
 describe("the photo", () => {

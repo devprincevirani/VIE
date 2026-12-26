@@ -7,35 +7,10 @@ import {
   type ModelErrorType,
 } from "@vie/contracts";
 
-const IMAGE_UNAVAILABLE = "VIE could not load the photo. Try again later.";
-const IMAGE_DELETED = "The photo was deleted before the AI could look at it.";
-
-const MODEL_ERRORS: Record<AiChoice, Record<ModelErrorType, string>> = {
-  local: {
-    rate_limited: "The local AI is busy. Try again later.",
-    timeout: "The local AI took too long. Try again or use the online AI.",
-    provider_unavailable: "The local AI is not running.",
-    invalid_output: "The local AI gave an answer that cannot be used. Try again.",
-    invalid_credentials: "The local AI does not accept our key.",
-    unsupported_task: "The local AI cannot do this task. Use the online AI.",
-    content_blocked: "The local AI refused to look at this photo.",
-    image_unavailable: IMAGE_UNAVAILABLE,
-    image_deleted: IMAGE_DELETED,
-  },
-  online: {
-    rate_limited: "The online AI has reached its limit. Try again later or use the local AI.",
-    timeout: "The online AI took too long. Try again or use the local AI.",
-    provider_unavailable: "The online AI is not available. Try again later or use the local AI.",
-    invalid_output: "The online AI gave an answer that cannot be used. Try again.",
-    invalid_credentials: "The key for the online AI is missing or wrong. Use the local AI.",
-    unsupported_task: "The online AI cannot do this task. Use the local AI.",
-    content_blocked: "The online AI refused to look at this photo. Use the local AI.",
-    image_unavailable: IMAGE_UNAVAILABLE,
-    image_deleted: IMAGE_DELETED,
-  },
-};
-
 export const IMAGE_TOO_LATE = "The photo was not ready within an hour. Upload it again.";
+
+/** For an analysis from before people could choose an AI. */
+export const NO_SAVED_AI = "VIE was updated while this photo waited. Try again.";
 
 const REJECTED_IMAGES: Record<ImageRejectedReason, string> = {
   unsupported_format: "This file is not a photo in a format that VIE can read.",
@@ -44,8 +19,30 @@ const REJECTED_IMAGES: Record<ImageRejectedReason, string> = {
   damaged: "The photo is damaged and cannot be opened.",
 };
 
-export function describeModelError(type: ModelErrorType, ai: AiChoice): string {
-  return MODEL_ERRORS[ai][type];
+/** aiName is the platform, such as "Groq". */
+export function describeModelError(type: ModelErrorType, ai: AiChoice, aiName: string): string {
+  const isLocal = ai === "local";
+  const texts: Record<ModelErrorType, string> = {
+    rate_limited: isLocal
+      ? `${aiName} is busy. Try again later or choose another AI.`
+      : `${aiName} has reached its limit. Try again later or choose another AI.`,
+    timeout: `${aiName} took too long. Try again or choose another AI.`,
+    provider_unavailable: isLocal
+      ? `${aiName} is not running. Try again later or choose another AI.`
+      : `${aiName} is not available. Try again later or choose another AI.`,
+    invalid_output: `${aiName} gave an answer that VIE cannot use. Try again or choose another model.`,
+    // An AI on this computer has no key that a person can change.
+    invalid_credentials: isLocal
+      ? `${aiName} does not let VIE in. Choose another AI.`
+      : `The key for ${aiName} is missing or wrong. Change it on the page AI models.`,
+    // Platforms say this when the model is for text only, or cannot answer in the format VIE needs.
+    unsupported_task: `The model on ${aiName} cannot read photos or cannot give the kind of answer that VIE needs. Choose another model.`,
+    content_blocked: `${aiName} refused to look at this photo. Choose another AI.`,
+    image_unavailable: "VIE could not load the photo. Try again later.",
+    image_deleted: "The photo was deleted before the AI could look at it.",
+    ai_deleted: "This AI was deleted. Choose another one and try again.",
+  };
+  return texts[type];
 }
 
 /** reason is null when the photo does not exist any more. */

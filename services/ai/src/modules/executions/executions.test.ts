@@ -9,7 +9,8 @@ import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorker } from "../../app.js";
 import { type AiOptions, Database } from "../../infrastructure/index.js";
-import { Deployments } from "../deployments/index.js";
+import { ChangeDeployments, Deployments } from "../deployments/index.js";
+import { StepQueues } from "./step-queues.js";
 import { RunStep } from "./use-cases/run-step.js";
 import {
   createOptions,
@@ -42,6 +43,8 @@ let local: FakeServer;
 let gemini: FakeServer;
 let images: FakeServer;
 let worker: INestApplicationContext;
+/** The IDs of the saved AIs. */
+const saved = { local: "", gemini: "" };
 
 const photo = Buffer.from("the bytes of a photo");
 const link = "/files/models/photo.jpg?signature=signed-link";
@@ -75,6 +78,26 @@ const nothingFound: FakeReply = {
   },
 };
 
+const geminiModels: FakeReply = {
+  body: {
+    models: [
+      { name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
+    ],
+  },
+};
+
+/** What a person does on the page "AI models". */
+const changes = (): ChangeDeployments =>
+  new ChangeDeployments(worker.get(Deployments, { strict: false }), worker.get(Database));
+async function addGemini(): Promise<string> {
+  const { id } = await changes().add({
+    platform: "gemini",
+    key: "test-gemini-key",
+    model: "gemini-3.5-flash-lite",
+  });
+  return id;
+}
+
 /** Gives each answer once, then repeats the last one. */
 function inOrder(...replies: FakeReply[]): FakeServer["reply"] {
   let next = 0;
@@ -86,39 +109,23 @@ const startWorker = (options: Partial<AiOptions> = {}): Promise<INestApplication
     createOptions({
       prefix,
       LOCAL_AI_URL: local.url,
-      geminiUrl: gemini.url,
+      platformUrls: { gemini: gemini.url },
       IMAGE_URL: images.url,
       ...options,
     }),
   );
 
 beforeAll(async () => {
-  if (!new URL(ownerUrl).pathname.endsWith("_test")) {
-    throw new Error("AI_TEST_MIGRATION_DATABASE_URL must be a database whose name ends in _test");
-  }
-  // The schema itself stays, because its permissions come from create-databases.sh.
-  await owner.client.$executeRaw`
-    DO $$
-    DECLARE item record;
-    BEGIN
-      FOR item IN SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' LOOP
-        EXECUTE format('DROP TABLE public.%I CASCADE', item.name);
-      END LOOP;
-      FOR item IN
-        SELECT typname AS name FROM pg_type
-        WHERE typnamespace = 'public'::regnamespace AND typtype = 'e'
-      LOOP
-        EXECUTE format('DROP TYPE public.%I CASCADE', item.name);
-      END LOOP;
-    END
-    $$`;
-  await prisma("migrate", "deploy");
   [local, gemini, images] = await Promise.all([
     startFakeServer(() => sink),
     startFakeServer(() => nothingFound),
     startFakeServer(answerAsImageService),
   ]);
   worker = await startWorker();
+  gemini.reply = () => geminiModels;
+  const [first] = await worker.get(Deployments, { strict: false }).list();
+  saved.local = first?.id ?? "";
+  saved.gemini = await addGemini();
 }, 30_000);
 
 afterAll(async () => {
@@ -163,7 +170,7 @@ const createPayload = (
 });
 
 /** Sends a step to the worker the way Core does, through the messages queue. */
-async function sendStep(deployment = "local", limits?: Limits): Promise<Step> {
+async function sendStep(deployment = saved.local, limits?: Limits): Promise<Step> {
   const stepId = randomUUID();
   const payload = createPayload(stepId, deployment, limits);
   const send = () =>
@@ -262,20 +269,18 @@ describe("a step", () => {
   });
 
   it("saves what the online AI costs, and the terms of its deployment", async () => {
-    const step = await sendStep("gemini");
+    const step = await sendStep(saved.gemini);
     const report = await waitForReport(step);
     // 1290 * 0.3 + 5 * 2.5 = 399.5
     expect(report.payload).toMatchObject({ cost_micros: 400, model: "Gemini 3.5 Flash-Lite" });
     const deployment = await owner.client.modelDeployment.findUniqueOrThrow({
-      where: { name: "gemini" },
+      where: { id: saved.gemini },
       include: { model: true },
     });
     expect(deployment).toMatchObject({
-      credentialRef: "GEMINI_API_KEY",
       customerPhotosAllowed: false,
-      model: { provider: "Google", commercialUseApproved: false },
+      model: { provider: "Google Gemini", commercialUseApproved: false },
     });
-    expect(JSON.stringify(deployment)).not.toContain("test-gemini-key");
   });
 
   it("that arrives again never calls the model or reports a second time", async () => {
@@ -288,11 +293,10 @@ describe("a step", () => {
     expect(await readReports(step)).toHaveLength(1);
   });
 
-  it("for a deployment that does not exist fails", async () => {
-    const step = await sendStep("unknown");
-    expect(await waitForReport(step)).toMatchObject({
-      ...failedWith("unsupported_task"),
-      payload: { execution_id: null, model: null },
+  it.each(["unknown", randomUUID()])("for the AI %s, which nobody saved, fails", async (id) => {
+    expect(await waitForReport(await sendStep(id))).toMatchObject({
+      name: "core.step-failed.v1",
+      payload: { error_type: "ai_deleted", execution_id: null, model: null },
     });
   });
 
@@ -349,7 +353,7 @@ describe("a failed call", () => {
 
   it("ends when the provider keeps refusing for as long as a call may take", async () => {
     local.reply = () => ({ status: 429, headers: { "retry-after": "1" } });
-    const step = await sendStep("local", { timeLimitSeconds: 3 });
+    const step = await sendStep(saved.local, { timeLimitSeconds: 3 });
     expect(await waitForReport(step)).toMatchObject(failedWith("rate_limited"));
     expect(local.requests.length).toBeGreaterThan(1);
   });
@@ -357,7 +361,7 @@ describe("a failed call", () => {
   it("is not repeated when the key is wrong", async () => {
     const details = [{ reason: "API_KEY_INVALID" }];
     gemini.reply = () => ({ status: 400, body: { error: { message: "bad", details } } });
-    expect(await waitForReport(await sendStep("gemini"))).toMatchObject(
+    expect(await waitForReport(await sendStep(saved.gemini))).toMatchObject(
       failedWith("invalid_credentials"),
     );
     expect(gemini.requests).toHaveLength(1);
@@ -366,19 +370,18 @@ describe("a failed call", () => {
 
 it("an unexpected error on the last try is still reported to Core", async () => {
   const stepId = randomUUID();
-  const [deployment] = worker.get(Deployments, { strict: false }).all;
-  if (!deployment) throw new Error("No deployment");
-  const adapter = { ...deployment.adapter, run: () => Promise.reject(new Error("A mistake")) };
+  const { localAdapter } = worker.get(Deployments, { strict: false });
+  const mistake = vi.spyOn(localAdapter, "run").mockRejectedValue(new Error("A mistake"));
   const message: MessageOf<"ai.run-step.v1"> = {
     id: randomUUID(),
     name: "ai.run-step.v1",
     occurred_at: new Date().toISOString(),
     organization_id: organizationId,
     request_id: "test-1",
-    payload: createPayload(stepId, "local"),
+    payload: createPayload(stepId, saved.local),
   };
   const run = (number: number, isLast: boolean) =>
-    worker.get(RunStep, { strict: false }).run({ ...deployment, adapter }, message, {
+    worker.get(RunStep, { strict: false }).run(message, {
       number,
       isLast,
       signal: new AbortController().signal,
@@ -394,6 +397,7 @@ it("an unexpected error on the last try is still reported to Core", async () => 
   broken.mockRestore();
   await expect(run(8, true)).rejects.toThrow("A mistake");
   expect(await readReports({ stepId })).toMatchObject([failedWith("provider_unavailable")]);
+  mistake.mockRestore();
 });
 
 it("an answer is saved when the database is back, without a second call", async () => {
@@ -413,7 +417,7 @@ it("an answer is saved when the database is back, without a second call", async 
 
 describe("the time limit", () => {
   it("stops a step that waited too long, without a call", async () => {
-    const step = await sendStep("local", { msLeft: -1 });
+    const step = await sendStep(saved.local, { msLeft: -1 });
     expect(await waitForReport(step)).toMatchObject(failedWith("timeout"));
     expect(await readExecutions(step)).toMatchObject([{ status: "failed", latencyMs: null }]);
     expect(local.requests).toHaveLength(0);
@@ -421,18 +425,18 @@ describe("the time limit", () => {
 
   it("stops a call that takes too long", async () => {
     local.reply = () => "hang";
-    const step = await sendStep("local", { timeLimitSeconds: 1 });
+    const step = await sendStep(saved.local, { timeLimitSeconds: 1 });
     expect(await waitForReport(step)).toMatchObject(failedWith("timeout"));
     expect(local.requests).toHaveLength(1);
   });
 
   it("starts with the call, not while a step waits for its turn", async () => {
     local.reply = inOrder("hang", sink);
-    const first = await sendStep("local", { timeLimitSeconds: 2 });
+    const first = await sendStep(saved.local, { timeLimitSeconds: 2 });
     await vi.waitFor(() => {
       expect(local.requests).toHaveLength(1);
     });
-    const second = await sendStep("local", { timeLimitSeconds: 1 });
+    const second = await sendStep(saved.local, { timeLimitSeconds: 1 });
     expect(await waitForReport(first)).toMatchObject(failedWith("timeout"));
     expect((await waitForReport(second)).name).toBe("core.step-completed.v1");
   });
@@ -447,7 +451,7 @@ describe("the time limit", () => {
 
   it("ends the tries when the photo cannot be loaded", async () => {
     images.reply = () => ({ status: 503 });
-    const step = await sendStep("local", { timeLimitSeconds: 3 });
+    const step = await sendStep(saved.local, { timeLimitSeconds: 3 });
     expect(await waitForReport(step)).toMatchObject(failedWith("image_unavailable"));
     expect(images.requests.length).toBeGreaterThan(1);
     expect(local.requests).toHaveLength(0);
@@ -456,14 +460,61 @@ describe("the time limit", () => {
 
 it("a busy local AI does not delay the online AI", async () => {
   local.reply = () => "hang";
-  const slow = await sendStep("local", { timeLimitSeconds: 4 });
+  const slow = await sendStep(saved.local, { timeLimitSeconds: 4 });
   await vi.waitFor(() => {
     expect(local.requests).toHaveLength(1);
   });
-  await waitForReport(await sendStep("gemini"), 2_500);
+  await waitForReport(await sendStep(saved.gemini), 2_500);
   expect(await readReports(slow)).toEqual([]);
   await waitForReport(slow);
 }, 15_000);
+
+describe("an AI that a person adds while the workers run", () => {
+  it("is used at once, and by a worker that starts later", async () => {
+    gemini.reply = () => geminiModels;
+    const id = await addGemini();
+    gemini.reply = () => nothingFound;
+    expect((await waitForReport(await sendStep(id))).name).toBe("core.step-completed.v1");
+
+    gemini.reply = inOrder("hang", nothingFound);
+    gemini.requests.length = 0;
+    const step = await sendStep(id);
+    await vi.waitFor(() => {
+      expect(gemini.requests).toHaveLength(1);
+    });
+    await worker.close();
+    worker = await startWorker();
+    expect((await waitForReport(step)).name).toBe("core.step-completed.v1");
+  }, 20_000);
+
+  it("ends the steps that wait for it when it is deleted", async () => {
+    gemini.reply = () => geminiModels;
+    const id = await addGemini();
+    // The photo is loaded first, so the AI is deleted while the first step runs.
+    images.reply = () => "hang";
+    await sendStep(id, { timeLimitSeconds: 2 });
+    await vi.waitFor(() => {
+      expect(images.requests).toHaveLength(1);
+    });
+    await changes().delete(id);
+    const waiting = createPayload(randomUUID(), id);
+    const queues = worker.get(StepQueues, { strict: false });
+    const [limits] = (await worker.get(Deployments, { strict: false }).listQueues()).filter(
+      (each) => each.id === id,
+    );
+    if (!limits) throw new Error("The queue of a deleted AI must stay open");
+    await queues.open(limits).add(waiting.step_id, {
+      id: randomUUID(),
+      name: "ai.run-step.v1",
+      occurred_at: new Date().toISOString(),
+      organization_id: organizationId,
+      request_id: "test-1",
+      payload: waiting,
+    });
+    const report = await waitForReport({ stepId: waiting.step_id, send: () => Promise.resolve() });
+    expect(report.payload).toMatchObject({ error_type: "ai_deleted", execution_id: null });
+  });
+});
 
 it("a step continues in another worker when its own worker stops", async () => {
   local.reply = inOrder("hang", sink);

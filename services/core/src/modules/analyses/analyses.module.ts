@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { AiModelsModule } from "../ai-models/index.js";
 import { ImagesModule } from "../images/index.js";
 import { ProfilesModule } from "../profiles/index.js";
 import { AnalysesController } from "./http/analyses.controller.js";
@@ -13,7 +14,7 @@ import { GetAnalysis } from "./use-cases/get-analysis.js";
 import { ListAnalyses } from "./use-cases/list-analyses.js";
 
 @Module({
-  imports: [ImagesModule, ProfilesModule],
+  imports: [AiModelsModule, ImagesModule, ProfilesModule],
   controllers: [AnalysesController],
   providers: [
     AnalysisMessages,

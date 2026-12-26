@@ -5,7 +5,7 @@ import type { RequestContext } from "../../../request-context.js";
 import { Profiles } from "../../profiles/index.js";
 import { type AnalysisRow, changeStatus, findQueuedForImage } from "../data/analyses.js";
 import { createStep } from "../data/steps.js";
-import { describeRejectedImage } from "../rules/error-detail.js";
+import { describeRejectedImage, NO_SAVED_AI } from "../rules/error-detail.js";
 import { type ImageState, isWaiting } from "../rules/image-state.js";
 import { buildStep } from "../rules/step.js";
 import { FinishAnalysis } from "./finish-analysis.js";
@@ -29,12 +29,18 @@ export class ContinueWithImage {
   ): Promise<void> {
     if (isWaiting(image)) return;
     for (const analysis of await findQueuedForImage(tx, imageId)) {
-      if (image?.status === "ready") {
-        await this.#start(tx, context, imageId, analysis);
-      } else {
+      if (image?.status !== "ready") {
         const detail = describeRejectedImage(image?.rejected_reason ?? null);
         await this.finishAnalysis.run(tx, analysis.id, {
           error: { code: "image_rejected", detail },
+          outcomes: [],
+        });
+      } else if (analysis.aiModelId) {
+        await this.#start(tx, context, imageId, analysis, analysis.aiModelId);
+      } else {
+        // Never send it to another AI than the person chose, because that can be online.
+        await this.finishAnalysis.run(tx, analysis.id, {
+          error: { code: "internal_error", detail: NO_SAVED_AI },
           outcomes: [],
         });
       }
@@ -46,6 +52,7 @@ export class ContinueWithImage {
     context: RequestContext,
     imageId: string,
     { id, ai, profileVersionId }: AnalysisRow,
+    aiModelId: string,
   ): Promise<void> {
     const startedAt = new Date();
     // Another process may have started it a moment ago.
@@ -60,7 +67,7 @@ export class ContinueWithImage {
       payload: {
         step_id: stepId,
         analysis_id: id,
-        deployment: step.deployment,
+        deployment: aiModelId,
         task: step.task,
         time_limit_seconds: step.timeLimitSeconds,
         deadline_at: step.deadlineAt.toISOString(),

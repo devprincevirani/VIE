@@ -14,9 +14,10 @@ export const aiSettingsSchema = z.object({
   IMAGE_URL: httpUrl,
   LOCAL_AI_URL: httpUrl,
   LOCAL_AI_MODEL: z.string().default("LFM3-VL-2B"),
-  /** Without it, only the local AI works. */
-  GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
+  /** For people who run Ollama on this computer. */
+  OLLAMA_URL: httpUrl.default("http://127.0.0.1:11434"),
+  /** Opens the saved keys of the platforms. With another secret, every key must be added again. */
+  AI_KEYS_SECRET: z.string().min(32),
   INTERNAL_AUTH_SECRET: z.string().min(32),
 });
 export type AiSettings = z.infer<typeof aiSettingsSchema>;

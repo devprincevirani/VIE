@@ -37,7 +37,7 @@ sequenceDiagram
   Note over Core: Waits until the photo is ready
   Core-->>AI: Message: run step
   AI->>I: Get link to the model copy
-  Note over AI: The local AI or Gemini, as the analysis says
+  Note over AI: Uses the saved AI that the analysis names
   AI->>M: Photo and instructions
   M-->>AI: Answer
   AI-->>Core: Message: step completed

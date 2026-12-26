@@ -4,7 +4,6 @@ import type { AiChoice, TaskDefinition, VisionTask } from "@vie/contracts";
 export interface StepDefinition {
   key: string;
   task: TaskDefinition;
-  deployments: Record<AiChoice, string>;
   time_limit_seconds: Record<AiChoice, number>;
 }
 
@@ -14,7 +13,6 @@ const MAX_WAIT_MS = 6 * 3_600_000;
 export interface Step {
   key: string;
   imageId: string;
-  deployment: string;
   task: VisionTask;
   /** For one call. Waiting does not count. */
   timeLimitSeconds: number;
@@ -33,7 +31,6 @@ export function buildStep(
   return {
     key: definition.key,
     imageId,
-    deployment: definition.deployments[ai],
     task: { ...definition.task, image_id: imageId },
     timeLimitSeconds,
     startedAt,

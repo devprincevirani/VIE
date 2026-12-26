@@ -2,6 +2,8 @@ import { problemSchema, type ProblemCode } from "@vie/contracts";
 import { askForJson, type JsonAnswer, TimeLimitError } from "./ask-for-json";
 
 const TIME_LIMIT_MS = 15_000;
+/** For requests in which VIE asks another company first. */
+export const LONG_TIME_LIMIT_MS = 30_000;
 
 /** Any schema from @vie/contracts. */
 interface Schema<T> {
@@ -17,26 +19,36 @@ export class ApiError extends Error {
     /** The code that Core gave, or what went wrong before Core could answer. */
     readonly code: ProblemCode | "no_answer" | "unreachable" | "invalid_answer",
     readonly requestId: string | null = null,
+    /** What is wrong with each field of a form. */
+    readonly errors: { path: string; message: string }[] = [],
   ) {
     super(message);
   }
 }
 
 /** Throws ApiError when it fails, or the signal's reason when the signal stopped it. */
-export function getJson<T>(path: string, schema: Schema<T>, signal?: AbortSignal): Promise<T> {
-  return request(schema, signal, () => askForJson(path, { timeLimitMs: TIME_LIMIT_MS, signal }));
+export function getJson<T>(
+  path: string,
+  schema: Schema<T>,
+  signal?: AbortSignal,
+  timeLimitMs = TIME_LIMIT_MS,
+): Promise<T> {
+  return request(schema, signal, () => askForJson(path, { timeLimitMs, signal }));
 }
 
-/** Sends a POST request. Leave out the body when the address says everything. */
+/** Sends a POST request, or another method. Leave out the body when the address says everything. */
 export function sendJson<T>(
   path: string,
   schema: Schema<T>,
-  body?: unknown,
-  signal?: AbortSignal,
+  options: {
+    method?: "POST" | "PUT" | "PATCH";
+    body?: unknown;
+    signal?: AbortSignal | undefined;
+    timeLimitMs?: number;
+  } = {},
 ): Promise<T> {
-  return request(schema, signal, () =>
-    askForJson(path, { timeLimitMs: TIME_LIMIT_MS, signal, method: "POST", body }),
-  );
+  const { method = "POST", body, signal, timeLimitMs = TIME_LIMIT_MS } = options;
+  return request(schema, signal, () => askForJson(path, { timeLimitMs, signal, method, body }));
 }
 
 /** Deletes what is at this address. Something that is already gone counts as deleted. */
@@ -76,13 +88,13 @@ async function request<T>(
   const problem = problemSchema.safeParse(answer.body);
   // Without a problem report, the error comes from the web app, which could not reach Core.
   if (!problem.success) throw unreachable();
-  const { detail, code, request_id } = problem.data;
+  const { detail, code, request_id, errors } = problem.data;
   // Core's text for this sends people to support, for example when PostgreSQL is down.
   const text =
     code === "internal_error"
       ? "Something in VIE does not work. Open Status to see what to do."
       : detail;
-  throw new ApiError(text, code, request_id);
+  throw new ApiError(text, code, request_id, errors);
 }
 
 /** Nothing answered: the web app, Core or the network is down. */

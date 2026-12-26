@@ -19,7 +19,7 @@ export class GetAnalysis {
       const analysis = await findAnalysis(tx, id);
       if (!analysis) throw new ProblemException("not_found", "There is no analysis with this ID.");
       const result = await findResult(tx, id);
-      if (result) return result;
+      if (result) return { ...result, ai_name: analysis.aiName };
       const version = await this.profiles.getVersion(tx, analysis.profileVersionId);
       return buildAnalysis(analysis, { id: version.profileId, version: version.versionNumber });
     });

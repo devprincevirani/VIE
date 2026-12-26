@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
 const PAGES = [
   { href: "/", name: "Analyze" },
   { href: "/analyses", name: "History" },
+  { href: "/ai-models", name: "AI models" },
   { href: "/status", name: "Status" },
 ];
 

@@ -10,7 +10,6 @@ interface Advice {
   startDatabases: Step;
   restart: Step;
   messagesOf: (service: "core" | "web") => Step;
-  addKey: string;
 }
 
 const IN_FOLDER = "In Terminal, go to the VIE folder and run";
@@ -24,7 +23,6 @@ const development: Advice = {
   messagesOf: (service) => ({
     text: `If this stays, look in Terminal for an error in the lines that start with [${service}].`,
   }),
-  addKey: "Add GEMINI_API_KEY to .env.local and restart VIE.",
 };
 
 const compose = "docker compose -f docker-compose.app.yml";
@@ -36,7 +34,6 @@ const docker: Advice = {
   startDatabases: composeStart,
   restart: { text: IN_FOLDER, command: `${compose} restart` },
   messagesOf: (service) => ({ text: LOOK_FOR_ERROR, command: `${compose} logs ${service}` }),
-  addKey: `Add GEMINI_API_KEY to the file .env in the VIE folder, then run ${compose} up --detach --wait`,
 };
 
 const startFile: Step = {
@@ -49,8 +46,6 @@ const shared: Advice = {
   startDatabases: startFile,
   restart: startFile,
   messagesOf: (service) => ({ text: LOOK_FOR_ERROR, command: `docker compose logs ${service}` }),
-  addKey:
-    "Add GEMINI_API_KEY to the file settings.txt in the VIE folder, then run start.sh (Mac and Linux) or start.cmd (Windows) again.",
 };
 
 /** Next.js saves both values in the pages when it builds them. Only `pnpm dev` does not build. */

@@ -2,12 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { AiSwitch } from "./ai-switch";
+import { AiPicker } from "./ai-picker";
 import { findPhotoProblem } from "./check-photo";
 import { PhotoBox } from "./photo-box";
 import { type SentPhoto, startAnalysis, type Step } from "./start-analysis";
-import { useAiChoice } from "./use-ai-choice";
-import { useAiState } from "./use-ai-state";
+import { useChosenAi } from "./use-chosen-ai";
 import { useIncomingFiles } from "./use-incoming-files";
 
 const STEP_WORDS: Record<Step["name"], string> = {
@@ -22,8 +21,7 @@ export function Playground() {
   const [photoProblem, setPhotoProblem] = useState<{ text: string; at: number } | null>(null);
   const [step, setStep] = useState<Step | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const [ai, setAi] = useAiChoice();
-  const aiState = useAiState(ai);
+  const { items, chosen, state: aiState, saveProblem, choose, askAgain } = useChosenAi();
   const running = useRef<AbortController | null>(null);
   const isRunning = step !== null;
 
@@ -46,7 +44,7 @@ export function Playground() {
   };
   const isDragging = useIncomingFiles(choosePhoto);
 
-  const canAnalyze = photo !== null && aiState.name === "ready" && !isRunning;
+  const canAnalyze = photo !== null && chosen !== null && aiState.name === "ready" && !isRunning;
   const analyze = async () => {
     // The ref also stops a second press that comes before the page is drawn again.
     if (!canAnalyze || running.current) return;
@@ -55,7 +53,7 @@ export function Playground() {
     setFailure(null);
     setPhotoProblem(null);
     try {
-      const id = await startAnalysis(photo, ai, { onStep: setStep, signal: run.signal });
+      const id = await startAnalysis(photo, chosen.id, { onStep: setStep, signal: run.signal });
       // Everything stays locked until the result page replaces this one.
       router.push(`/analyses/${id}`);
     } catch (error) {
@@ -63,6 +61,8 @@ export function Playground() {
       running.current = null;
       setStep(null);
       setFailure(error instanceof Error ? error.message : "Something went wrong. Try again.");
+      // The AI may be the reason, for example when it was deleted in another tab.
+      void askAgain();
     }
   };
 
@@ -88,12 +88,23 @@ export function Playground() {
         </div>
 
         <div>
-          <AiSwitch ai={ai} state={aiState} disabled={isRunning} onChange={setAi} />
+          <AiPicker
+            items={items}
+            chosen={chosen}
+            state={aiState}
+            disabled={isRunning}
+            onChoose={choose}
+          />
+          <div role="alert">
+            {saveProblem !== null && (
+              <Failure text={`VIE did not save this choice for the next photos. ${saveProblem}`} />
+            )}
+          </div>
           <button
             type="button"
             aria-disabled={!canAnalyze}
             onClick={() => void analyze()}
-            className="mt-6 min-h-12 w-full cursor-pointer rounded-control border border-transparent bg-ink px-4 font-semibold text-ground transition-[background-color,translate] duration-150 not-aria-disabled:hover:bg-ink-soft not-aria-disabled:active:translate-y-px aria-disabled:cursor-default aria-disabled:bg-idle-band aria-disabled:text-ink-soft"
+            className="mt-4 min-h-12 w-full cursor-pointer rounded-control border border-transparent bg-ink px-4 font-semibold text-ground transition-[background-color,translate] duration-150 not-aria-disabled:hover:bg-ink-soft not-aria-disabled:active:translate-y-px aria-disabled:cursor-default aria-disabled:bg-idle-band aria-disabled:text-ink-soft"
           >
             Analyze
           </button>

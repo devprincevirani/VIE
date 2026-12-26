@@ -171,7 +171,7 @@ function describeLoss(
   }
   return {
     headline: "The local AI is not ready",
-    detail: "Until it is ready, VIE can only use Google Gemini.",
+    detail: "Until it is ready, VIE needs another AI. You can choose one on the page AI models.",
     steps: [
       { text: "If VIE has just started, wait a minute. This page keeps checking." },
       ...START_DATABASES,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { aiOptionSchema } from "./analysis.js";
+import { aiModelSchema } from "./ai-models.js";
 
 export const serviceNameSchema = z.enum(["core", "image", "ai"]);
 export type ServiceName = z.infer<typeof serviceNameSchema>;
@@ -28,14 +28,9 @@ export const modelCopyLinksResponseSchema = z.object({
 });
 export type ModelCopyLinksResponse = z.infer<typeof modelCopyLinksResponseSchema>;
 
-/** Answer of GET ai:/internal/v1/deployments. */
-export const deploymentsResponseSchema = z.object({
-  deployments: z.array(
-    aiOptionSchema.extend({
-      /** A profile names a deployment by this. */
-      name: z.string(),
-      tasks: z.array(z.enum(["detect"])),
-    }),
-  ),
+/** Answer of GET ai:/internal/v1/local-ai. Needs no database. */
+export const localAiResponseSchema = aiModelSchema.pick({
+  available: true,
+  unavailable_reason: true,
 });
-export type DeploymentsResponse = z.infer<typeof deploymentsResponseSchema>;
+export type LocalAiResponse = z.infer<typeof localAiResponseSchema>;

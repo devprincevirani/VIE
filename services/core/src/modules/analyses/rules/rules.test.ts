@@ -30,19 +30,17 @@ describe("a step", () => {
   const definition = {
     key: "objects",
     task,
-    deployments: { local: "small", online: "large" },
     time_limit_seconds: { local: 900, online: 180 },
   };
   const startedAt = new Date("2026-12-26T10:00:00.000Z");
 
   it.each([
-    ["local", "small", 900, "2026-12-26T16:15:00.000Z"],
-    ["online", "large", 180, "2026-12-26T16:03:00.000Z"],
-  ] as const)("for the %s AI uses its own limits", (ai, deployment, timeLimitSeconds, deadline) => {
+    ["local", 900, "2026-12-26T16:15:00.000Z"],
+    ["online", 180, "2026-12-26T16:03:00.000Z"],
+  ] as const)("for the %s AI uses its own limits", (ai, timeLimitSeconds, deadline) => {
     const step = buildStep(definition, ai, imageId, startedAt);
     expect(step).toMatchObject({
       key: "objects",
-      deployment,
       task: { ...task, image_id: imageId },
       timeLimitSeconds,
     });
@@ -54,6 +52,7 @@ describe("the public answer", () => {
   const facts = {
     id: "0199a3c2-5b1e-7c44-9d0a-3f6e2b7a1c01",
     ai: "local" as const,
+    aiName: "Local AI",
     images: [{ imageId }],
     createdAt: new Date("2026-12-26T10:00:00.000Z"),
     startedAt: null,
@@ -65,6 +64,8 @@ describe("the public answer", () => {
     expect(analysisSchema.parse(answer)).toEqual(answer);
     expect(answer).toMatchObject({
       status: "queued",
+      ai: "local",
+      ai_name: "Local AI",
       profile,
       images: [{ id: imageId, objects: [] }],
       executions: [],
@@ -104,13 +105,30 @@ describe("the public answer", () => {
 });
 
 describe("error texts", () => {
-  it("name the AI that was used, unless the photo was the problem", () => {
-    for (const type of modelErrorTypeSchema.exclude(["image_unavailable", "image_deleted"])
-      .options) {
-      expect(describeModelError(type, "local")).toMatch(/^The local AI .*\.$/);
-      expect(describeModelError(type, "online")).toMatch(/^The .*online AI .*\.$/);
+  it("name the AI that was used, unless the photo was the problem or the AI is gone", () => {
+    const unnamed = ["image_unavailable", "image_deleted", "ai_deleted"] as const;
+    for (const type of modelErrorTypeSchema.exclude(unnamed).options) {
+      expect(describeModelError(type, "local", "Ollama")).toMatch(/Ollama .*\.$/);
+      expect(describeModelError(type, "online", "Groq")).toMatch(/Groq .*\.$/);
     }
-    expect(describeModelError("image_unavailable", "local")).not.toContain("AI");
+    for (const type of unnamed) {
+      expect(describeModelError(type, "online", "Groq")).not.toContain("Groq");
+    }
+  });
+
+  it("say what a person can do", () => {
+    expect(describeModelError("rate_limited", "online", "Groq")).toBe(
+      "Groq has reached its limit. Try again later or choose another AI.",
+    );
+    expect(describeModelError("invalid_credentials", "online", "Groq")).toBe(
+      "The key for Groq is missing or wrong. Change it on the page AI models.",
+    );
+    expect(describeModelError("unsupported_task", "online", "Groq")).toMatch(
+      /cannot read photos .* Choose another model\.$/,
+    );
+    expect(describeModelError("ai_deleted", "online", "Groq")).toBe(
+      "This AI was deleted. Choose another one and try again.",
+    );
   });
 
   it("say why a photo cannot be used", () => {

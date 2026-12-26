@@ -19,10 +19,10 @@ export class FailStep {
     { step_id, execution_id, model, error_type }: MessageOf<"core.step-failed.v1">["payload"],
   ): Promise<void> {
     const step = await getStep(tx, step_id);
-    const { ai, profileVersionId } = await getAnalysis(tx, step.analysisId);
+    const { ai, aiName, profileVersionId } = await getAnalysis(tx, step.analysisId);
     const { definition } = await this.profiles.getVersion(tx, profileVersionId);
     const finished = await this.finishAnalysis.run(tx, step.analysisId, {
-      error: { code: error_type, detail: describeModelError(error_type, ai) },
+      error: { code: error_type, detail: describeModelError(error_type, ai, aiName) },
       // Both are null when no model was called.
       outcomes:
         execution_id && model

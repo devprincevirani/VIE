@@ -9,7 +9,7 @@ VIE turns photos into structured data that other software can use.
 | First users | Outside companies, through an API and a web app |
 | First industry | Renovation |
 | Architecture | Four services: Core, Image, AI and Vision |
-| First AI | A model on the user's own computer. Google Gemini is the online choice. |
+| First AI | A model on the user's own computer. Others, such as Groq, Google Gemini and OpenAI, are added on a page. |
 | Development | On a Mac first, and in Docker for other test users. Hosted online before the first company gets access. |
 | Status | M1 and M2 are built. Everything after them is still design. |
 
@@ -97,7 +97,7 @@ flowchart LR
   Core --> AI
   AI --> Image
   AI --> Local[Local AI, llama.cpp]
-  AI --> Cloud[Gemini and other providers]
+  AI --> Cloud[Groq, Gemini, OpenAI and others]
   AI --> Vision[Vision, Python]
 ```
 
@@ -291,11 +291,11 @@ One `extract` task can answer several questions in one call, which usually costs
 
 | Adapter | Covers | Added in |
 |---|---|---|
-| OpenAI-compatible | llama.cpp on the user's computer, Ollama, and later Groq, vLLM and similar services | M2 |
+| OpenAI-compatible | llama.cpp and Ollama on the user's computer, Groq, OpenAI, and other services with this format | M2 |
 | Gemini | Google Gemini API | M2 |
 | Vision service | VIE's own Python models | M8 |
 
-Services that share the OpenAI format still differ in limits and JSON support, so test each one separately.
+Services that share the OpenAI format still differ in limits, extra fields and JSON support, so test each one separately.
 
 Every adapter must:
 
@@ -327,19 +327,37 @@ Each deployment has a **customer photos allowed** setting:
 - An administrator turns it on only after checking the provider's data terms.
 - The AI service refuses to send a customer's photo to a deployment where it is off.
 
-Only VIE administrators can add models or change deployments. Provider keys stay in the secret store, and the database holds only a reference to them.
+**Adding an AI.** A person adds a deployment on the page **AI models**, without a code change or a restart. VIE asks the platform first, so it does not save a wrong key or an unknown model.
+
+| Platform | A person enters | Who receives the photo |
+|---|---|---|
+| Local AI | Nothing. It comes with VIE, is active at the start and cannot be deleted. | Nobody |
+| Ollama on this computer | Model | Nobody, with a model that runs on this computer |
+| Groq, Google Gemini, OpenAI | Key and model | That company |
+| Other, with the OpenAI format | HTTPS address, key and model | The company behind the address |
+
+**The active AI.** Several can be saved, and exactly one is active. Each new analysis uses it, unless the request names another saved one. An analysis keeps its AI, so a change does not touch photos that already wait. VIE never changes the AI by itself: if it does not work, the analysis fails with a clear message, and a photo for the local AI never goes online.
+
+**Keys.** A key is saved in `model_deployments.encrypted_key`, encrypted with AES-256-GCM. Only the AI service has the secret that opens it, `AI_KEYS_SECRET`, and that secret is not in the database. A key is never shown again, and is never in an answer, log, error or message.
+
+This replaces the earlier rule that keys stay only in a secret store. With that rule, each new key needed a change in a file and a restart, so a person could not add an AI on a page. Its purpose stays the same: the database, or a copy of it, does not reveal a key. When hosted, `AI_KEYS_SECRET` itself is in the secret store.
+
+**Changing and deleting.** The model and the key of a saved AI can change, but not its address, so a key never goes elsewhere. Deleting an AI erases its key and keeps the row, because old results point to it. The active AI cannot be deleted.
+
+**Who can do this.** Until sign-in exists (M4), everyone who can open this VIE. That is only a person at this computer. From M4, only VIE administrators.
 
 ## 5.4 Models to use
 
 | Stage | Model | Notes |
 |---|---|---|
 | M2 | LFM3-VL-2B, on the user's computer | The normal choice. Free, no limit, and photos stay on the computer. About 35 to 55 seconds a photo on the development Mac. |
-| M2 | Gemini 3.5 Flash-Lite | The online choice, only with a key |
+| M2 | Gemini 3.5 Flash-Lite | Suggested for Google Gemini. Fast and cheap. |
+| M2 | Any other model that reads photos | Added on the page **AI models**. Not tested by VIE. A weak model gives wrong boxes. |
 | M3 | Gemini 3.8 Flash | To compare. Better and more expensive. |
-| M3 | Qwen 3.8 27B on Groq | A preview model with low limits, so for testing only |
+| M2, M3 | Qwen 3.8 27B on Groq | Suggested for Groq. A preview model with low limits, so for testing only. |
 | M3, optional | Qwen3.5 4B, on the user's computer | A larger local model, if LFM3-VL-2B is not accurate enough |
 
-**The switch.** Every analysis says which AI looks at the photo: `local` or `online`. `local` is the default. VIE never changes this by itself: if the local AI does not work, the analysis fails with a clear message, and the photo does not go online.
+Every analysis also says where its photo goes: `local` stays on this computer, `online` goes to a company.
 
 Check for newer models at the start of each milestone.
 
@@ -384,7 +402,7 @@ A profile tells VIE what to look for. A company can have several.
 ## 6.1 What a version contains
 
 - The tasks, with their labels, attributes and instructions.
-- The deployment for each task, and an optional fallback.
+- The deployment for each task, and an optional fallback. Without a deployment, the task uses the active AI (5.3). Until M5, every task does.
 - The order of tasks and any conditions.
 - The JSON Schema for the company's own data fields.
 - Rules that check the result, such as "a kitchen has at most two sinks".
@@ -706,11 +724,13 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 |---|---|---|---|---|
 | `recognition_profiles` | Yes | name, description, active_version_id, archived_at | Unique organization and name | M2 |
 | `profile_versions` | Yes | profile_id, version_number, status, definition, definition_hash, published_by, published_at | Unique profile and number | M2 |
-| `analyses` | Yes | profile_version_id, status, source, customer_reference, review_status, error_code, provider_cost_micros, started_at, finished_at | Organization and time, organization and status | M2 |
+| `analyses` | Yes | profile_version_id, status, ai (local, online), ai_model_id, ai_name, source, customer_reference, review_status, error_code, provider_cost_micros, started_at, finished_at | Organization and time, organization and status | M2 |
 | `analysis_images` | Yes | analysis_id, image_id, position | Unique analysis and image | M2 |
 | `analysis_steps` | Yes | analysis_id, step_key, image_id, attempt, status, execution_id, used_fallback, started_at, finished_at | Unique analysis, step, image and attempt | M2 |
 | `analysis_results` | Yes | analysis_id, contract_version, result, schema_valid, rule_violations | Unique analysis | M2 |
 | `detected_objects` | Yes | analysis_id, image_id, label, attributes, box_x, box_y, box_width, box_height, outline, confidence, execution_id | Analysis, organization and label | M2 |
+
+`analyses.ai_model_id` is the ID of a saved AI in the AI service. `ai_name` is its platform, as it was when the analysis was made.
 
 `analysis_results.result` is the exact response customers receive. `detected_objects` holds the same objects as rows for searching and counting. Both are written together.
 
@@ -748,8 +768,10 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 | Table | Org | Main columns | Unique or indexed | Added in |
 |---|---|---|---|---|
 | `models` | | name, provider, license, commercial_use_approved, capabilities | Unique provider and name | M2 |
-| `model_deployments` | | model_id, name, model_identifier, revision, hosting, endpoint, credential_ref, customer_photos_allowed, input_price_micros, output_price_micros, requests_per_minute, max_running_calls, health_status, enabled | Unique name | M2 |
+| `model_deployments` | | model_id, platform, model_identifier, revision, hosting, endpoint, encrypted_key, is_active, customer_photos_allowed, input_price_micros, output_price_micros, requests_per_minute, max_running_calls, health_status, deleted_at | Only one active, only one local | M2 |
 | `model_executions` | Yes | deployment_id, idempotency_key, task_type, status, raw_output, output, model_revision, input_tokens, output_tokens, cost_micros, latency_ms, error_type | Unique idempotency_key, organization and time | M2 |
+
+A row in `model_deployments` is one saved AI (5.3). `encrypted_key` is empty when the platform needs no key, and after the AI is deleted.
 
 ## 12.7 In every database
 
@@ -792,7 +814,10 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 | `POST /images/:id/complete` | M2 |
 | `GET /images/:id`, `DELETE /images/:id` | M2 |
 | `POST /analyses`, `GET /analyses`, `GET /analyses/:id` | M2 |
-| `GET /ai-options`, says which AI can be used | M2 |
+| `GET /ai-models`, `POST /ai-models`, the saved AIs and the platforms | M2 |
+| `PATCH /ai-models/:id`, `DELETE /ai-models/:id` | M2 |
+| `PUT /ai-models/active`, chooses the AI for new photos | M2 |
+| `POST /ai-models/available`, `GET /ai-models/:id/available`, the models on a platform | M2 |
 | `GET /images` | M5 |
 | `POST /datasets`, `GET /datasets`, `GET /datasets/:id` | M3 |
 | `POST /datasets/:id/versions`, `POST /datasets/:id/versions/:number/lock` | M3 |
@@ -825,8 +850,10 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 | `POST /auth/mfa/setup`, `POST /auth/mfa/verify` | M7 |
 | `DELETE /organization` | M7 |
 | `GET /admin/organizations`, `PATCH /admin/organizations/:id` | M7 |
-| `GET /admin/deployments`, `PATCH /admin/deployments/:id`, `POST /admin/deployments/:id/test` | M7 |
+| `GET /admin/deployments`, `PATCH /admin/deployments/:id`, only for health, prices, limits and customer photos allowed | M7 |
 | `GET /admin/usage` | M7 |
+
+`/ai-models` replaces `/ai-options`. It also does most of what was planned as admin routes: adding, changing and deleting a deployment, and testing its key. An answer says whether an AI has a key, never the key.
 
 ## 13.3 Webhooks
 
@@ -848,6 +875,7 @@ Events: `analysis.completed`, `analysis.failed` and, from M6, `review.completed`
 | System status | Development only | M1 |
 | Playground: upload a photo and see the result drawn on it | Customer | M2 |
 | Analyses: history and details | Customer | M2 |
+| AI models: add an AI and choose the one VIE uses | VIE admin. Until M4, the person at this computer. | M2 |
 | Correct answers and accuracy report | VIE team | M3 |
 | Team: members, roles, organization settings | Customer | M4 |
 | API keys | Customer | M4 |
@@ -856,7 +884,7 @@ Events: `analysis.completed`, `analysis.failed` and, from M6, `review.completed`
 | Usage | Customer | M5 |
 | Review | Customer | M6 |
 | Organizations | VIE admin | M7 |
-| Models: health, on or off, customer photos allowed | VIE admin | M7 |
+| AI models, more: health, prices, limits, customer photos allowed | VIE admin | M7 |
 | Usage and cost for all customers | VIE admin | M7 |
 
 That is eight customer screens and three admin screens, plus two that only the VIE team uses. Sign-in pages are extra.
@@ -886,7 +914,8 @@ A full comparison lab, billing screens and other admin tools wait until M9. Unti
 | API keys | Shown once, stored as a hash, limited by scope, and can be revoked |
 | Uploads | Checked by content, limited in size, and processed away from the public service |
 | Files | Private, opened only through links that expire within minutes |
-| Provider keys | Only the AI service can read them |
+| Provider keys | Encrypted in the database with AES-256-GCM. Only the AI service has the secret that opens them. Never shown again. |
+| Copies of the database | Do not reveal provider keys. Keep the copy of `AI_KEYS_SECRET` in another place. Without it, every key must be added again. |
 | Webhooks and custom addresses | HTTPS only, with private networks blocked on every request |
 | Text in photos | Treated as untrusted. Models get no tools or secrets, and their output is checked as data. |
 | Audit log | Records sign-ins, permission changes, publishing, keys, deletion and support access |
@@ -1041,11 +1070,13 @@ Every module has the shape in [Code structure](docs/architecture/CODE-STRUCTURE.
 | `IMAGE_STORAGE_DIR` | Folder for photos |
 | `INTERNAL_AUTH_SECRET`, `IMAGE_LINK_SECRET` | Random values that sign internal calls and file links |
 | `LOCAL_AI_URL`, `LOCAL_AI_MODEL` | The AI on this computer |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | The online AI. Without a key, only the local AI works. |
+| `OLLAMA_URL` | Ollama on this computer |
+| `AI_KEYS_SECRET` | Random value that encrypts the saved keys of AI platforms. Only for the AI service. Never change it, because the saved keys could not be opened. |
 
 - Add each setting in the milestone that needs it.
 - A service reads only its own settings, and stops with a clear message if one is missing.
-- Real keys go in `.env.local` for development and in `.env` for Docker. Git ignores both. Hosted environments use a secret store.
+- Keys of AI platforms are not settings. People add them on the page **AI models** (5.3).
+- Passwords and secrets are in `.env.local` for development, which git ignores, and in a volume for Docker. VIE creates them. Hosted environments use a secret store.
 - PostgreSQL uses port 5433 and Redis uses 6380, because this Mac's usual ports hold another project's data. The web app uses 3001 for the same reason.
 
 ---
@@ -1071,13 +1102,13 @@ Each milestone ends with something a person can see and test. Do not start the n
 
 ## M2: First analysis
 
-**Result:** upload a photo and see what the AI found, drawn on the photo. A switch chooses the AI on this computer or Gemini.
+**Result:** upload a photo and see what the AI found, drawn on the photo. A page chooses the AI: the one on this computer, or one from another platform.
 
 - Image service: upload, checks, HEIC, copies, local storage.
-- AI service: adapters for the local AI and for Gemini, deployments, model call records, customer photo setting.
+- AI service: adapters for the OpenAI format and for Gemini, saved AIs with encrypted keys, model call records, customer photo setting.
 - Messages and internal tokens between services, a queue for each deployment, and daily cleaning up.
 - Core: analyses with one step, output format, a built-in renovation profile.
-- Playground and analysis screens.
+- Playground, analysis and AI models screens.
 - The whole of VIE in Docker, and one file to share it with a test user who has only Docker.
 
 **Done when:**
@@ -1090,6 +1121,7 @@ Each milestone ends with something a person can see and test. Do not start the n
 - A check stops a module from querying another module's tables, and has been seen to fail.
 - Real cost and time per photo are recorded.
 - With the local AI, no photo leaves the computer.
+- An AI can be added and chosen without a code change or a restart, and its key cannot be read in the database, an answer or a log.
 - VIE starts from the shared file on an empty computer, and the file holds no keys, settings or photos.
 
 M2 and M3 accept connections only from the computer they run on, and use one test organization. There is no sign-in yet.
@@ -1100,7 +1132,7 @@ M2 and M3 accept connections only from the computer they run on, and use one tes
 
 - Label guide, tools for marking correct answers, and locked dataset versions.
 - Steps that run in parallel.
-- Qwen on Groq, through the OpenAI-compatible adapter of M2, and optionally a larger local model.
+- Qwen on Groq, added on the page AI models, and optionally a larger local model.
 - Evaluations, measures and a comparison report.
 
 **Done when:**
@@ -1117,6 +1149,7 @@ M2 and M3 accept connections only from the computer they run on, and use one tes
 
 - Sign-up by invitation, sign-in, password reset, members and roles.
 - API keys with scopes.
+- Only VIE administrators can add, change and choose the AI.
 - Audit log.
 - Tests that try to cross between companies on every endpoint.
 
@@ -1154,7 +1187,7 @@ M2 and M3 accept connections only from the computer they run on, and use one tes
 - Hosting for all services, hosted file storage and a secret store.
 - Backups, monitoring, alerts and error reporting.
 - Two-step sign-in, photo deletion rules and organization deletion.
-- Admin screens.
+- Admin screens. For AI models: health, prices, limits and customer photos allowed. The rest exists since M2.
 - Paid AI account, legal terms and a support process.
 
 **Done when:**

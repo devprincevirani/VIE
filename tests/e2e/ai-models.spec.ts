@@ -1,0 +1,200 @@
+import AxeBuilder from "@axe-core/playwright";
+import type { ActivateAiModelRequest, AiModel, AiModelsResponse, Problem } from "@vie/contracts";
+import { expect, type Page, test } from "@playwright/test";
+
+// Core is faked here. No test sends a key to a company.
+const KEY = "gsk_not_a_real_key";
+
+const LOCAL: AiModel = {
+  id: "0199a000-0000-7000-8000-0000000000c1",
+  platform: "local",
+  platform_name: "Local AI",
+  ai: "local",
+  model: "LFM3-VL-2B",
+  model_name: "LFM3-VL 2B",
+  address: null,
+  has_key: false,
+  is_active: true,
+  available: true,
+  unavailable_reason: null,
+};
+const GROQ: AiModel = {
+  ...LOCAL,
+  id: "0199a000-0000-7000-8000-0000000000c2",
+  platform: "groq",
+  platform_name: "Groq",
+  ai: "online",
+  model: "qwen/qwen3.8-27b",
+  model_name: "qwen/qwen3.8-27b",
+  has_key: true,
+  is_active: false,
+};
+const PLATFORMS: AiModelsResponse["platforms"] = [
+  {
+    id: "groq",
+    name: "Groq",
+    ai: "online",
+    needs_key: true,
+    needs_address: false,
+    suggested_model: GROQ.model,
+    key_page: "https://console.groq.com/keys",
+  },
+  {
+    id: "other",
+    name: "Other",
+    ai: "online",
+    needs_key: true,
+    needs_address: true,
+    suggested_model: null,
+    key_page: null,
+  },
+];
+/** Many, and one with a long name, to see that they fit. */
+const MODELS = [
+  ...Array.from({ length: 40 }, (_, index) => `llama-${index + 10}`),
+  `a-company-with-a-long-name/${"a-model-with-a-long-name-".repeat(3)}instruct`,
+  GROQ.model,
+];
+
+const WRONG_KEY: Problem = {
+  type: "about:blank",
+  title: "Not valid",
+  status: 400,
+  code: "invalid_request",
+  detail: "Some fields are not valid.",
+  request_id: "req-1",
+  errors: [{ path: "key", message: "Groq does not accept this key." }],
+};
+
+/** Fakes Core. It accepts only the key above. */
+async function fakeCore(page: Page, ...ais: AiModel[]) {
+  const core = { ais, addresses: [] as string[] };
+  page.on("request", (request) => core.addresses.push(request.url()));
+
+  await page.route("**/api/v1/ai-models", (route) => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({ json: { items: core.ais, platforms: PLATFORMS } });
+    }
+    core.ais = [...core.ais, GROQ];
+    return route.fulfill({ status: 201, json: GROQ });
+  });
+  await page.route("**/api/v1/ai-models/available", (route) => {
+    const { key } = route.request().postDataJSON() as { key: string };
+    return key === KEY
+      ? route.fulfill({ json: { models: MODELS } })
+      : route.fulfill({
+          status: 400,
+          json: WRONG_KEY,
+          contentType: "application/problem+json",
+        });
+  });
+  await page.route("**/api/v1/ai-models/active", (route) => {
+    const { id } = route.request().postDataJSON() as ActivateAiModelRequest;
+    core.ais = core.ais.map((ai) => ({ ...ai, is_active: ai.id === id }));
+    return route.fulfill({ json: core.ais.find(({ is_active }) => is_active) });
+  });
+  await page.route(`**/api/v1/ai-models/${GROQ.id}`, (route) => {
+    core.ais = core.ais.filter(({ id }) => id !== GROQ.id);
+    return route.fulfill({ status: 204 });
+  });
+  return core;
+}
+
+const row = (page: Page, name: string) =>
+  page.getByRole("listitem").filter({ has: page.getByRole("heading", { name }) });
+
+async function expectGoodPage(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations.map(({ id, nodes }) => `${id}: ${nodes.length}`)).toEqual([]);
+  await expectNoSidewaysScroll(page);
+}
+
+async function expectNoSidewaysScroll(page: Page) {
+  const extraWidth = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(extraWidth).toBe(0);
+}
+
+test("adds an AI with a key, and uses it", async ({ page }) => {
+  const core = await fakeCore(page, LOCAL);
+  await page.goto("/");
+  await page.getByRole("link", { name: "AI models" }).click();
+  await expect(page).toHaveTitle("AI models | VIE");
+  await expect(row(page, "Local AI")).toContainText("In use");
+
+  await page.getByRole("button", { name: "Add AI" }).click();
+  await page.getByLabel("Platform").selectOption("Groq");
+  await expect(page.getByText(/Sends the photo to Groq\. With a free key/)).toBeVisible();
+  await page.getByLabel("Key", { exact: true }).fill("wrong");
+  await page.getByRole("button", { name: "Find models" }).click();
+  await expect(page.getByText("Groq does not accept this key.")).toBeVisible();
+  await expect(page.getByLabel("Key", { exact: true })).toBeFocused();
+
+  await page.getByLabel("Key", { exact: true }).fill(KEY);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("radio", { name: GROQ.model })).toBeChecked();
+  await expect(page.getByLabel("Model", { exact: true })).toHaveValue(GROQ.model);
+  await page.getByRole("button", { name: "Save AI" }).click();
+
+  const groq = row(page, "Groq");
+  await groq.getByRole("button", { name: /^Use this/ }).click();
+  await expect(groq).toContainText("In use");
+  await expect(row(page, "Local AI")).not.toContainText("In use");
+  await page.reload();
+  await expect(groq).toContainText("In use");
+
+  // The key was only in what the page sent, never in an address or in the browser.
+  expect(core.addresses.filter((address) => address.includes(KEY))).toEqual([]);
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(
+    KEY,
+  );
+});
+
+test("deletes an AI with only the keyboard", async ({ page }) => {
+  await fakeCore(page, LOCAL, GROQ);
+  await page.goto("/ai-models");
+  const ask = page.getByRole("button", { name: /^Delete AI/ });
+  await ask.focus();
+  await page.keyboard.press("Enter");
+  const question = page.getByRole("dialog", { name: "Delete this AI?" });
+  await expect(question.getByRole("button", { name: "Keep AI" })).toBeFocused();
+  await expectGoodPage(page);
+  await page.keyboard.press("Escape");
+  await expect(ask).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Groq, qwen/qwen3.8-27b was deleted.")).toBeVisible();
+  await expect(row(page, "Groq")).toBeHidden();
+  await expect(page.getByRole("button", { name: /^Delete AI/ })).toBeHidden();
+});
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`is accessible and fits a very small screen in ${colorScheme} mode`, async ({ page }) => {
+    await fakeCore(page, LOCAL, {
+      ...GROQ,
+      has_key: false,
+      available: false,
+      unavailable_reason: "no_key",
+    });
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto("/ai-models");
+    await expect(page.getByText("Groq has no key.")).toBeVisible();
+    await expectGoodPage(page);
+
+    await page.getByRole("button", { name: "Add AI" }).click();
+    await page.getByLabel("Platform").selectOption("Other");
+    await page.getByLabel("Key", { exact: true }).fill(KEY);
+    await page.getByRole("button", { name: "Find models" }).click();
+    await expect(page.getByText("Write the address.")).toBeVisible();
+    await page.getByLabel("Address").fill("https://ai.example.com/v1");
+    await page.getByRole("button", { name: "Find models" }).click();
+    await expect(page.getByText("Found 42 models.")).toBeVisible();
+    await expectGoodPage(page);
+    await page.addStyleTag({ content: "html { font-size: 200% }" });
+    await expectNoSidewaysScroll(page);
+  });
+}

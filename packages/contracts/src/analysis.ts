@@ -1,27 +1,12 @@
 import { z } from "zod";
+import { aiChoiceSchema } from "./ai-models.js";
 import { boxSchema, confidenceSchema, modelErrorTypeSchema } from "./vision.js";
-
-/** "local" keeps the photo on this computer. "online" sends it to a provider such as Google. */
-export const aiChoiceSchema = z.enum(["local", "online"]);
-export type AiChoice = z.infer<typeof aiChoiceSchema>;
-
-export const aiOptionSchema = z.object({
-  ai: aiChoiceSchema,
-  /** For people, such as "LFM3-VL 2B". */
-  model: z.string(),
-  available: z.boolean(),
-  unavailable_reason: z.enum(["not_running", "starting", "no_key"]).nullable(),
-});
-export type AiOption = z.infer<typeof aiOptionSchema>;
-
-/** Answer of GET /api/v1/ai-options. */
-export const aiOptionsResponseSchema = z.object({ options: z.array(aiOptionSchema) });
-export type AiOptionsResponse = z.infer<typeof aiOptionsResponseSchema>;
 
 /** Body of POST /api/v1/analyses. */
 export const createAnalysisRequestSchema = z.object({
   image_ids: z.array(z.uuid()).length(1),
-  ai: aiChoiceSchema.default("local"),
+  /** Without it, the active AI. */
+  ai_model_id: z.uuid().optional(),
 });
 export type CreateAnalysisRequest = z.infer<typeof createAnalysisRequestSchema>;
 
@@ -58,6 +43,8 @@ export const analysisSchema = z.object({
   id: z.uuid(),
   status: analysisStatusSchema,
   ai: aiChoiceSchema,
+  /** The platform for people, such as "Local AI" or "Groq", as it was when the analysis began. */
+  ai_name: z.string(),
   profile: z.object({ id: z.uuid(), version: z.number().int().positive() }),
   images: z.array(
     z.object({
@@ -93,7 +80,15 @@ export const analysisSchema = z.object({
 export type Analysis = z.infer<typeof analysisSchema>;
 
 export const analysisSummarySchema = analysisSchema
-  .pick({ id: true, status: true, ai: true, created_at: true, finished_at: true, error: true })
+  .pick({
+    id: true,
+    status: true,
+    ai: true,
+    ai_name: true,
+    created_at: true,
+    finished_at: true,
+    error: true,
+  })
   .extend({ image_id: z.uuid(), object_count: z.number().int().nonnegative() });
 export type AnalysisSummary = z.infer<typeof analysisSummarySchema>;
 

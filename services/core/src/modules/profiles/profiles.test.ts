@@ -63,6 +63,25 @@ describe("the built-in profile", () => {
 });
 
 describe("a published version", () => {
+  it("from before people could choose an AI can still be read", async () => {
+    const organizationId = randomUUID();
+    const definition = {
+      ...renovationProfile.definition,
+      deployments: { local: "local", online: "gemini" },
+    };
+    const old = await profiles.getActiveVersionId(organizationId, {
+      ...renovationProfile,
+      definition,
+    });
+    expect((await listVersions(organizationId))[0]?.definition).toEqual(definition);
+    const version = await first.asOrganization(organizationId, (tx) =>
+      profiles.getVersion(tx, old),
+    );
+    expect(version.definition).toEqual(renovationProfile.definition);
+    // The next analysis uses a new version.
+    expect(await profiles.getActiveVersionId(organizationId)).not.toBe(old);
+  });
+
   it.each([
     ["changed", "UPDATE profile_versions SET definition = '{}'"],
     ["made a draft again", "UPDATE profile_versions SET status = 'draft'"],

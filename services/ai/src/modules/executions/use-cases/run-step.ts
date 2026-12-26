@@ -34,17 +34,15 @@ export class RunStep {
   ) {}
 
   /** Throws when the step must run again. */
-  async run(deployment: Deployment, message: RunStepMessage, attempt: Attempt): Promise<void> {
+  async run(message: RunStepMessage, attempt: Attempt): Promise<void> {
     try {
-      await this.#run(deployment, message, attempt);
+      await this.#run(message, attempt);
     } catch (error) {
       const runsAgain = !attempt.isLast || attempt.signal.aborted || error instanceof RetryLater;
       if (!runsAgain) {
         // Something unexpected, such as a database problem. Without this, Core would never hear.
-        const failure = new ModelError("provider_unavailable");
-        const outcome = { result: null, error: failure, latencyMs: null };
         try {
-          await this.#save(deployment, message, outcome, true);
+          await this.#giveUp(message);
         } catch {
           // This does not count as a try, so the step does not end before Core can hear of it.
           throw new RetryLater(DATABASE_WAIT_MS);
@@ -54,15 +52,46 @@ export class RunStep {
     }
   }
 
-  async #run(deployment: Deployment, message: RunStepMessage, attempt: Attempt): Promise<void> {
+  async #giveUp(message: RunStepMessage): Promise<void> {
+    const deployment = await this.deployments.find(message.payload.deployment);
+    if (!deployment) {
+      await this.#reportDeleted(message);
+      return;
+    }
+    const error = new ModelError("provider_unavailable");
+    await this.#save(deployment, message, { result: null, error, latencyMs: null }, true);
+  }
+
+  /** No call belongs to this step, so there is nothing to save about it. */
+  async #reportDeleted({ organization_id, request_id, payload }: RunStepMessage): Promise<void> {
+    await this.database.asOrganization(organization_id, (tx) =>
+      saveMessage(tx, {
+        name: "core.step-failed.v1",
+        organizationId: organization_id,
+        requestId: request_id,
+        payload: {
+          step_id: payload.step_id,
+          execution_id: null,
+          model: null,
+          error_type: "ai_deleted",
+        },
+      }),
+    );
+  }
+
+  async #run(message: RunStepMessage, attempt: Attempt): Promise<void> {
     const { organization_id, payload } = message;
     const history = await this.database.asOrganization(organization_id, (tx) =>
       readHistory(tx, payload.step_id),
     );
     // A job can run twice, for example after a crash.
     if (history.hasEnded) return;
-    // Before the call, so a problem with the database does not waste a paid answer.
-    await this.deployments.getId(deployment);
+    // Read again for each step, so a new key or model counts at once.
+    const deployment = await this.deployments.find(payload.deployment);
+    if (!deployment) {
+      await this.#reportDeleted(message);
+      return;
+    }
 
     // The time for a call starts now, because the step may have waited long for its turn.
     const startedAt = Date.now();
@@ -159,7 +188,6 @@ export class RunStep {
     { result, error, latencyMs }: Outcome,
     endsStep: boolean,
   ): Promise<void> {
-    const deploymentId = await this.deployments.getId(deployment);
     const answer = result ?? error.answer;
     const tokens = {
       inputTokens: answer?.inputTokens ?? null,
@@ -167,14 +195,14 @@ export class RunStep {
     };
     const costMicros = costOf(deployment, tokens);
     const revision = answer?.revision ?? null;
-    const step = { step_id: payload.step_id, model: deployment.model.name };
+    const step = { step_id: payload.step_id, model: deployment.modelName };
 
     await this.database.asOrganization(organizationId, async (tx) => {
       // The connection can break after the database saved it, or another worker was faster.
       if ((await readHistory(tx, payload.step_id)).hasEnded) return;
       const executionId = await createExecution(tx, {
         organizationId,
-        deploymentId,
+        deploymentId: deployment.id,
         stepId: payload.step_id,
         endsStep,
         taskType: payload.task.type,
@@ -223,7 +251,8 @@ export class RunStep {
       request_id,
       step_id,
       analysis_id,
-      deployment: deployment.name,
+      deployment: deployment.id,
+      platform: deployment.platform.id,
       attempt,
       latency_ms,
     };

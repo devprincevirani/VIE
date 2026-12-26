@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type AiModel,
   type Analysis,
   analysisListSchema,
   analysisSchema,
@@ -50,6 +51,7 @@ beforeAll(async () => {
   receive = (message) => receiver.handle(message);
 });
 afterEach(() => {
+  activate(localAi());
   fake.problem = null;
   fake.afterImageAnswer = () => undefined;
 });
@@ -59,15 +61,26 @@ afterAll(async () => {
   await fake.stop();
 });
 
-const post = (body: unknown): Promise<Response> =>
-  fetch(`${core.url}/api/v1/analyses`, {
+const localAi = (): AiModel => {
+  const [local] = fake.aiModels;
+  if (!local) throw new Error("There is no local AI");
+  return local;
+};
+
+function activate(chosen: AiModel): void {
+  for (const each of fake.aiModels) each.is_active = each === chosen;
+}
+
+const post = (body: unknown, url = core.url): Promise<Response> =>
+  fetch(`${url}/api/v1/analyses`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
 
-async function create(image: Image, ai?: "local" | "online"): Promise<Analysis> {
-  const response = await post({ image_ids: [image.id], ai });
+/** Without an AI, VIE uses the active one. */
+async function create(image: Image, ai?: AiModel): Promise<Analysis> {
+  const response = await post({ image_ids: [image.id], ai_model_id: ai?.id });
   expect(response.status).toBe(202);
   const analysis = analysisSchema.parse(await response.json());
   expect(response.headers.get("location")).toBe(`/api/v1/analyses/${analysis.id}`);
@@ -182,7 +195,12 @@ describe("the whole path, through the worker and Redis", () => {
     try {
       const image = fake.addImage({ status: "processing" });
       const analysis = await create(image);
-      expect(analysis).toMatchObject({ status: "queued", ai: "local", started_at: null });
+      expect(analysis).toMatchObject({
+        status: "queued",
+        ai: "local",
+        ai_name: "Local AI",
+        started_at: null,
+      });
 
       await owner.client.$transaction((tx) =>
         saveMessage(tx, {
@@ -267,14 +285,51 @@ describe("a worker that starts without PostgreSQL and Redis", () => {
 describe("creating an analysis", () => {
   it("starts at once when the photo is ready, with the chosen AI", async () => {
     const image = fake.addImage();
-    const analysis = await create(image, "online");
-    expect(analysis).toMatchObject({ status: "running", ai: "online" });
+    const groq = fake.addAiModel();
+    const analysis = await create(image, groq);
+    expect(analysis).toMatchObject({ status: "running", ai: "online", ai_name: "Groq" });
 
     const [step] = await runStepMessages(analysis.id);
     expect(step).toMatchObject({
-      deployment: "gemini",
+      deployment: groq.id,
       task: { type: "detect", image_id: image.id },
       time_limit_seconds: 180,
+    });
+  });
+
+  it("uses the active AI without a choice, and keeps it when another one becomes active", async () => {
+    const image = fake.addImage({ status: "processing" });
+    const first = await create(image);
+    const groq = fake.addAiModel();
+    activate(groq);
+    const second = await create(image);
+    activate(localAi());
+
+    await receive(ready(image));
+    for (const [{ id }, ai, name] of [
+      [first, localAi(), "Local AI"],
+      [second, groq, "Groq"],
+    ] as const) {
+      expect(await runStepMessages(id)).toMatchObject([{ deployment: ai.id }]);
+      expect(await get(id)).toMatchObject({ status: "running", ai: ai.ai, ai_name: name });
+    }
+  });
+
+  it("keeps the name of an AI that was deleted", async () => {
+    const image = fake.addImage({ status: "processing" });
+    const groq = fake.addAiModel();
+    const { id } = await create(image, groq);
+    fake.aiModels.splice(fake.aiModels.indexOf(groq), 1);
+    await receive(ready(image));
+    const step_id = await stepIdOf(id);
+    const failure = { step_id, execution_id: null, model: null };
+    await receive(message("core.step-failed.v1", { ...failure, error_type: "ai_deleted" }));
+    expect(await get(id)).toMatchObject({
+      ai_name: "Groq",
+      error: {
+        code: "ai_deleted",
+        detail: "This AI was deleted. Choose another one and try again.",
+      },
     });
   });
 
@@ -307,11 +362,13 @@ describe("creating an analysis", () => {
     });
   });
 
-  it("refuses an unknown photo and a wrong request", async () => {
+  it("refuses an unknown photo, an unknown AI and a wrong request", async () => {
+    const before = await owner.client.analysis.count();
     for (const [body, path] of [
       [{ image_ids: [randomUUID()] }, "image_ids.0"],
       [{ image_ids: [] }, "image_ids"],
-      [{ image_ids: [fake.addImage().id], ai: "other" }, "ai"],
+      [{ image_ids: [fake.addImage().id], ai_model_id: "groq" }, "ai_model_id"],
+      [{ image_ids: [fake.addImage().id], ai_model_id: randomUUID() }, "ai_model_id"],
     ] as const) {
       const response = await post(body);
       expect(response.status).toBe(400);
@@ -320,17 +377,26 @@ describe("creating an analysis", () => {
         errors: [{ path }],
       });
     }
+    expect(await owner.client.analysis.count()).toBe(before);
   });
 
-  it("answers 503 when the Image service is down, and saves nothing", async () => {
+  it.each([
+    ["Image", "AI_URL", "Photos are not available right now. Try again later."],
+    ["AI", "IMAGE_URL", "VIE's AI service is not running. Try again in a moment."],
+  ])("answers 503 when the %s service is down, and saves nothing", async (_name, up, detail) => {
     const before = await owner.client.analysis.count();
-    fake.problem = { status: 503, code: "service_unavailable", detail: "Down" };
-    const response = await post({ image_ids: [fake.addImage().id] });
-    expect(problemSchema.parse(await response.json())).toMatchObject({
-      status: 503,
-      code: "service_unavailable",
-    });
-    expect(await owner.client.analysis.count()).toBe(before);
+    const down = await startCore({ [up]: fake.url });
+    try {
+      const response = await post({ image_ids: [fake.addImage().id] }, down.url);
+      expect(problemSchema.parse(await response.json())).toMatchObject({
+        status: 503,
+        code: "service_unavailable",
+        detail,
+      });
+      expect(await owner.client.analysis.count()).toBe(before);
+    } finally {
+      await down.app.close();
+    }
   });
 });
 
@@ -377,17 +443,17 @@ describe("messages", () => {
   });
 
   it("explain a failure of the model", async () => {
-    const { id } = await create(fake.addImage(), "online");
+    const { id } = await create(fake.addImage(), fake.addAiModel());
     const step_id = await stepIdOf(id);
-    const failure = { step_id, execution_id: randomUUID(), model: "gemini-flash" };
+    const failure = { step_id, execution_id: randomUUID(), model: "small-vision" };
     await receive(message("core.step-failed.v1", { ...failure, error_type: "rate_limited" }));
     expect(await get(id)).toMatchObject({
       status: "failed",
       error: {
         code: "rate_limited",
-        detail: "The online AI has reached its limit. Try again later or use the local AI.",
+        detail: "Groq has reached its limit. Try again later or choose another AI.",
       },
-      executions: [{ id: failure.execution_id, model: "gemini-flash", status: "failed" }],
+      executions: [{ id: failure.execution_id, model: "small-vision", status: "failed" }],
     });
   });
 
@@ -428,6 +494,38 @@ describe("messages", () => {
   });
 });
 
+describe("an analysis from before people could choose an AI", () => {
+  it("shows the name of its AI, and its saved result does not change", async () => {
+    const { id } = await create(fake.addImage());
+    await receive(completed(await stepIdOf(id)));
+    const result = await get(id);
+    await owner.client.$executeRaw`
+      UPDATE analysis_results SET result = result - 'ai_name' WHERE analysis_id = ${id}::uuid`;
+
+    expect(await get(id)).toEqual(result);
+    expect(result.ai_name).toBe("Local AI");
+    const where = { analysisId: id };
+    const saved = await owner.client.analysisResult.findUniqueOrThrow({ where });
+    expect(saved.result).not.toHaveProperty("ai_name");
+  });
+
+  it("ends with an explanation when it still waits for its photo", async () => {
+    const image = fake.addImage({ status: "processing" });
+    const { id } = await create(image);
+    await owner.client.analysis.update({ where: { id }, data: { aiModelId: null } });
+    await receive(ready(image));
+    expect(await get(id)).toMatchObject({
+      status: "failed",
+      ai_name: "Local AI",
+      error: {
+        code: "internal_error",
+        detail: "VIE was updated while this photo waited. Try again.",
+      },
+    });
+    expect(await runStepMessages(id)).toEqual([]);
+  });
+});
+
 describe("the regular check", () => {
   it("ends a step long past its deadline once, and ignores the answer that comes later", async () => {
     const late = await create(fake.addImage());
@@ -448,7 +546,7 @@ describe("the regular check", () => {
       status: "failed",
       error: {
         code: "timeout",
-        detail: "The local AI took too long. Try again or use the online AI.",
+        detail: "Local AI took too long. Try again or choose another AI.",
       },
       executions: [],
     });
@@ -540,7 +638,9 @@ describe("another organization's analysis", () => {
       createAnalysis(tx, {
         organizationId: other,
         profileVersionId,
+        aiModelId: localAi().id,
         ai: "local",
+        aiName: "Local AI",
         imageId: image.id,
       }),
     );
@@ -588,6 +688,7 @@ describe("the list", () => {
     expect(second.items[0]).toMatchObject({
       id: oldest.id,
       status: "completed",
+      ai_name: "Local AI",
       image_id: images[0].id,
       object_count: 2,
       error: null,

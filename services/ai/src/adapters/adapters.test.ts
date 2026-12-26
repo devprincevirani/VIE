@@ -17,11 +17,28 @@ const photo = image.bytes.toString("base64");
 
 let server: FakeServer;
 let local: OpenAiCompatibleAdapter;
+let online: OpenAiCompatibleAdapter;
 let gemini: GeminiAdapter;
+
+const createLocal = (url = server.url) =>
+  new OpenAiCompatibleAdapter({
+    url: `${url}/v1`,
+    model: "LFM3-VL-2B",
+    server: "llama.cpp",
+    extraFields: { chat_template_kwargs: { enable_thinking: false } },
+  });
 
 beforeAll(async () => {
   server = await startFakeServer(() => ({}));
-  local = new OpenAiCompatibleAdapter({ url: server.url, model: "LFM3-VL-2B" });
+  local = createLocal();
+  online = new OpenAiCompatibleAdapter({
+    url: `${server.url}/openai/v1`,
+    model: "qwen",
+    key: "secret-key",
+    needsKey: true,
+    maxTokens: 4_000,
+    extraFields: { reasoning_effort: "none" },
+  });
   gemini = new GeminiAdapter({ apiKey: "secret-key", model: "gemini-test", url: server.url });
 });
 afterAll(() => server.close());
@@ -128,9 +145,10 @@ describe("the local model", () => {
   it("says when it can be used", async () => {
     const problemWith = (reply: FakeReply, url = server.url) => {
       server.reply = () => reply;
-      return new OpenAiCompatibleAdapter({ url, model: "any" }).findProblem();
+      return createLocal(url).findProblem();
     };
     expect(await problemWith({ body: { status: "ok" } })).toBeNull();
+    expect(server.requests[0]?.path).toBe("/health");
     expect(await problemWith({ status: 503 })).toBe("starting");
     expect(await problemWith("hang")).toBe("not_running");
     expect(await problemWith({}, "http://127.0.0.1:1")).toBe("not_running");
@@ -138,10 +156,76 @@ describe("the local model", () => {
 
   it("asks for its health once, however many pages are open", async () => {
     server.reply = () => ({});
-    const adapter = new OpenAiCompatibleAdapter({ url: server.url, model: "any" });
+    const adapter = createLocal();
     await Promise.all([adapter.findProblem(), adapter.findProblem()]);
     await adapter.findProblem();
     expect(server.requests).toHaveLength(1);
+  });
+});
+
+describe("a platform with the OpenAI format", () => {
+  const answer = localAnswer(
+    '{"objects": [{"label": "sink", "bbox_2d": [100, 200, 300, 400], "condition": "worn"}]}',
+  );
+
+  it("gets the key, the descriptions and a strict schema with an object around it", async () => {
+    const { output } = await run(online, answer);
+    expect(output.objects).toEqual([
+      {
+        label: "sink",
+        box: { x: 0.1, y: 0.2, width: 0.2, height: 0.2 },
+        attributes: { condition: "worn" },
+        confidence: null,
+      },
+    ]);
+    const [request] = server.requests;
+    expect(request?.path).toBe("/openai/v1/chat/completions");
+    expect(request?.headers.authorization).toBe("Bearer secret-key");
+    expect(request?.body).toContain("A basin for washing.");
+    expect(request?.body).not.toContain("secret-key");
+    expect(lastBody()).toMatchObject({
+      model: "qwen",
+      max_completion_tokens: 4_000,
+      reasoning_effort: "none",
+      response_format: { json_schema: { strict: true, schema: { type: "object" } } },
+    });
+    // OpenAI and Groq refuse fields that only llama.cpp knows.
+    for (const field of ["max_tokens", "top_k", "repeat_penalty", "chat_template_kwargs"]) {
+      expect(lastBody()).not.toHaveProperty(field);
+    }
+  });
+
+  it("gets a simple request when it refuses the full one", async () => {
+    server.reply = ({ body }) => (body.includes("response_format") ? { status: 400 } : answer);
+    const { output } = await online.run({
+      task: kitchenTask,
+      image,
+      signal: AbortSignal.timeout(5_000),
+    });
+    expect(output.objects).toHaveLength(1);
+    expect(server.requests).toHaveLength(2);
+    expect(Object.keys(lastBody() as object)).toEqual([
+      "model",
+      "messages",
+      "max_completion_tokens",
+    ]);
+  });
+
+  it("says that the model cannot do it when it refuses both", async () => {
+    expect((await fail(online, { status: 400 })).type).toBe("unsupported_task");
+    expect(server.requests).toHaveLength(2);
+  });
+
+  it("is never asked without a key", async () => {
+    const withoutKey = new OpenAiCompatibleAdapter({
+      url: server.url,
+      model: "any",
+      needsKey: true,
+    });
+    expect(await withoutKey.findProblem()).toBe("no_key");
+    expect((await fail(withoutKey, answer)).type).toBe("invalid_credentials");
+    expect(await online.findProblem()).toBeNull();
+    expect(server.requests).toHaveLength(0);
   });
 });
 
@@ -236,7 +320,7 @@ describe("Gemini", () => {
     expect((await fail(gemini, wrong)).type).toBe("invalid_credentials");
 
     server.requests.length = 0;
-    const withoutKey = new GeminiAdapter({ apiKey: undefined, model: "any", url: server.url });
+    const withoutKey = new GeminiAdapter({ apiKey: null, model: "any", url: server.url });
     expect((await fail(withoutKey, {})).type).toBe("invalid_credentials");
     expect(await withoutKey.findProblem()).toBe("no_key");
     expect(await gemini.findProblem()).toBeNull();
@@ -265,6 +349,41 @@ describe.each([
 
   it.each(["hang", "stop halfway"] as const)("is a timeout after a %s", async (reply) => {
     expect((await fail(adapter(), reply, AbortSignal.timeout(100))).type).toBe("timeout");
+  });
+});
+
+describe("the list of models", () => {
+  const list = (adapter: VisionModelAdapter, reply: FakeReply): Promise<string[]> => {
+    server.reply = () => reply;
+    return adapter.listModels(AbortSignal.timeout(2_000));
+  };
+
+  it("comes from the platform, with the key", async () => {
+    const models = { body: { object: "list", data: [{ id: "qwen", active: true }, { id: "b" }] } };
+    expect(await list(online, models)).toEqual(["qwen", "b"]);
+    expect(server.requests[0]).toMatchObject({
+      method: "GET",
+      path: "/openai/v1/models",
+      headers: { authorization: "Bearer secret-key" },
+    });
+  });
+
+  it("of Gemini has only models that answer questions", async () => {
+    const models = [
+      { name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
+      { name: "models/embedding", supportedGenerationMethods: ["embedContent"] },
+    ];
+    expect(await list(gemini, { body: { models } })).toEqual(["gemini-3.5-flash-lite"]);
+  });
+
+  it.each<[string, FakeReply, ModelErrorType]>([
+    ["a wrong key", { status: 401 }, "invalid_credentials"],
+    ["a redirect", { status: 302, headers: { location: "/other" } }, "provider_unavailable"],
+    ["another kind of answer", { body: "Welcome" }, "invalid_output"],
+    ["no answer", "hang", "timeout"],
+  ])("reports %s", async (_name, reply, type) => {
+    await expect(list(online, reply)).rejects.toMatchObject({ type });
+    expect(server.requests).toHaveLength(1);
   });
 });
 

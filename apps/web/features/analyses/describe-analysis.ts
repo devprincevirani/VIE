@@ -20,8 +20,6 @@ export function numberObjects(analysis: Analysis): NumberedObject[] {
     .map((object, index) => ({ number: index + 1, object }));
 }
 
-export const AI_NAMES = { local: "Local AI", online: "Google Gemini" } as const;
-
 export interface Heading {
   title: string;
   detail: string;
@@ -46,7 +44,7 @@ export function describeAnalysis(analysis: Analysis, image: Image | null): Headi
         detail:
           analysis.ai === "local"
             ? "A photo can take a minute or more on this computer. The local AI looks at one photo at a time, so earlier photos go first."
-            : "Google Gemini usually needs a few seconds.",
+            : `${analysis.ai_name} usually needs a few seconds.`,
       };
     case "completed": {
       const count = analysis.images.reduce((sum, { objects }) => sum + objects.length, 0);
@@ -77,7 +75,7 @@ export function describeAnalysis(analysis: Analysis, image: Image | null): Headi
 function describeError({ ai, error }: Analysis): string {
   if (!error) return "Something went wrong.";
   return ai === "local" && error.code === "provider_unavailable"
-    ? `${error.detail} Open Status to see what to do.`
+    ? `${error.detail} Open AI models to see what to do.`
     : error.detail;
 }
 

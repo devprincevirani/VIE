@@ -148,6 +148,10 @@ model Analysis {
   profileVersionId   String         @map("profile_version_id") @db.Uuid
   status             AnalysisStatus @default(queued)
   ai                 AiChoice
+  /// Belongs to the AI service, so there is no foreign key. null when there were no saved AIs yet.
+  aiModelId          String?        @map("ai_model_id") @db.Uuid
+  /// For people, such as "Groq". Stays the same when someone deletes the AI.
+  aiName             String         @map("ai_name")
   source             AnalysisSource
   customerReference  String?        @map("customer_reference")
   reviewStatus       ReviewStatus   @default(not_required) @map("review_status")
@@ -223,7 +227,7 @@ model AnalysisResult {
   organizationId  String   @map("organization_id") @db.Uuid
   analysisId      String   @unique @map("analysis_id") @db.Uuid
   contractVersion String   @map("contract_version")
-  /// The exact answer that customers receive.
+  /// The exact answer that customers receive. An old one has no ai_name.
   result          Json
   schemaValid     Boolean  @map("schema_valid")
   ruleViolations  String[] @map("rule_violations")

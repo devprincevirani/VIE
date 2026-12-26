@@ -4,6 +4,7 @@ export interface AnalysisFacts {
   id: string;
   status: AnalysisStatus;
   ai: AiChoice;
+  aiName: string;
   images: { imageId: string }[];
   createdAt: Date;
   startedAt: Date | null;
@@ -29,6 +30,7 @@ export function buildAnalysis(
     id: facts.id,
     status: facts.status,
     ai: facts.ai,
+    ai_name: facts.aiName,
     profile,
     images: facts.images.map(({ imageId }) => ({
       id: imageId,

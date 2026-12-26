@@ -1,24 +1,24 @@
-import type { AiChoice, TaskDefinition } from "@vie/contracts";
+import type { AiModel } from "@vie/contracts";
 import {
   GeminiAdapter,
   OpenAiCompatibleAdapter,
   type VisionModelAdapter,
 } from "../../adapters/index.js";
-import type { AiOptions } from "../../infrastructure/index.js";
+import type { ModelDeployment } from "../../generated/prisma/client.js";
+import { LOCAL, type Platform } from "./platforms.js";
 
-/** One place where a model runs. */
+/** A saved AI that is ready to use. */
 export interface Deployment {
-  name: string;
-  ai: AiChoice;
-  model: { provider: string; name: string; license: string };
-  tasks: TaskDefinition["type"][];
+  id: string;
+  platform: Platform;
+  /** What the platform calls the model. */
   modelIdentifier: string;
-  hosting: "local" | "provider";
-  endpoint: string | null;
-  /** Name of the setting with the key, never the key. */
-  credentialRef: string | null;
-  /** Off for a provider until its data terms are checked. */
-  customerPhotosAllowed: boolean;
+  /** For people. */
+  modelName: string;
+  /** Only for a platform where a person gives the address. */
+  address: string | null;
+  isActive: boolean;
+  hasKey: boolean;
   /** Millionths of a dollar for a million tokens. null means not known. */
   inputPriceMicros: number | null;
   outputPriceMicros: number | null;
@@ -29,64 +29,67 @@ export interface Deployment {
   adapter: VisionModelAdapter;
 }
 
-/** Another model works too. It shows its own name, and its license or price is not known. */
-const KNOWN_LOCAL_MODELS: Partial<Record<string, Deployment["model"]>> = {
-  "LFM3-VL-2B": { provider: "Liquid AI", name: "LFM3-VL 2B", license: "LFM Open License v1.0" },
-};
-const KNOWN_GEMINI_MODELS: Partial<
-  Record<string, Pick<Deployment, "inputPriceMicros" | "outputPriceMicros"> & { name: string }>
-> = {
-  "gemini-3.5-flash-lite": {
-    name: "Gemini 3.5 Flash-Lite",
-    inputPriceMicros: 300_000,
-    outputPriceMicros: 2_500_000,
-  },
-};
-
-/** The one place that chooses an adapter for a deployment. The first one is the default. */
-export function createDeployments(options: AiOptions): Deployment[] {
-  const { LOCAL_AI_URL, LOCAL_AI_MODEL, GEMINI_API_KEY, GEMINI_MODEL, geminiUrl } = options;
-  const gemini = KNOWN_GEMINI_MODELS[GEMINI_MODEL];
-  return [
-    {
-      name: "local",
-      ai: "local",
-      model: KNOWN_LOCAL_MODELS[LOCAL_AI_MODEL] ?? {
-        provider: "unknown",
-        name: LOCAL_AI_MODEL,
-        license: "unknown",
-      },
-      tasks: ["detect"],
-      modelIdentifier: LOCAL_AI_MODEL,
-      hosting: "local",
-      endpoint: LOCAL_AI_URL,
-      credentialRef: null,
-      customerPhotosAllowed: true,
-      inputPriceMicros: 0,
-      outputPriceMicros: 0,
-      requestsPerMinute: null,
-      maxRunningCalls: 1,
-      adapter: new OpenAiCompatibleAdapter({ url: LOCAL_AI_URL, model: LOCAL_AI_MODEL }),
-    },
-    {
-      name: "gemini",
-      ai: "online",
-      model: {
-        provider: "Google",
-        name: gemini?.name ?? GEMINI_MODEL,
-        license: "Gemini API Additional Terms of Service",
-      },
-      tasks: ["detect"],
-      modelIdentifier: GEMINI_MODEL,
-      hosting: "provider",
-      endpoint: null,
-      credentialRef: "GEMINI_API_KEY",
-      customerPhotosAllowed: false,
-      inputPriceMicros: gemini?.inputPriceMicros ?? null,
-      outputPriceMicros: gemini?.outputPriceMicros ?? null,
-      requestsPerMinute: 10,
-      maxRunningCalls: 4,
-      adapter: new GeminiAdapter({ apiKey: GEMINI_API_KEY, model: GEMINI_MODEL, url: geminiUrl }),
-    },
-  ];
+/** The one place that chooses how to talk to a platform. */
+export function createAdapter(
+  platform: Platform,
+  { address, model, key }: { address: string | null; model: string; key: string | null },
+): VisionModelAdapter {
+  const url = platform.url ?? address ?? "";
+  if (platform.format === "gemini") return new GeminiAdapter({ apiKey: key, model, url });
+  const { needsKey, maxTokens, extraFields } = platform;
+  const server = platform.id === LOCAL ? "llama.cpp" : "other";
+  return new OpenAiCompatibleAdapter({
+    url,
+    model,
+    key,
+    needsKey,
+    server,
+    maxTokens,
+    extraFields,
+  });
 }
+
+export function createDeployment(
+  row: ModelDeployment,
+  platform: Platform,
+  key: string | null,
+): Deployment {
+  const { modelIdentifier, endpoint: address } = row;
+  return {
+    id: row.id,
+    platform,
+    modelIdentifier,
+    modelName: platform.knownModels[modelIdentifier]?.name ?? modelIdentifier,
+    address,
+    isActive: row.isActive,
+    hasKey: key !== null,
+    inputPriceMicros: row.inputPriceMicros,
+    outputPriceMicros: row.outputPriceMicros,
+    requestsPerMinute: row.requestsPerMinute,
+    maxRunningCalls: row.maxRunningCalls,
+    adapter: createAdapter(platform, { address, model: modelIdentifier, key }),
+  };
+}
+
+/** What the other services and people may see. Never the key. */
+export async function describeDeployment(deployment: Deployment): Promise<AiModel> {
+  const { platform, address } = deployment;
+  const problem = await deployment.adapter.findProblem();
+  return {
+    id: deployment.id,
+    platform: platform.id,
+    platform_name: nameOf(platform, address),
+    ai: platform.ai,
+    model: deployment.modelIdentifier,
+    model_name: deployment.modelName,
+    address,
+    has_key: deployment.hasKey,
+    is_active: deployment.isActive,
+    available: problem === null,
+    unavailable_reason: problem,
+  };
+}
+
+/** Such as "Groq", or "openrouter.ai" for an address of the person. */
+export const nameOf = ({ name, id }: Platform, address: string | null): string =>
+  name ?? URL.parse(address ?? "")?.hostname ?? id;

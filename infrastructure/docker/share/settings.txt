@@ -3,5 +3,4 @@
 # The address becomes http://localhost:3001. Choose another number if 3001 is in use.
 VIE_PORT=3001
 
-# Only for the online AI. The local AI works without a key.
-GEMINI_API_KEY=
+# Keys of AI platforms do not go here. Add them in VIE, on the page "AI models".

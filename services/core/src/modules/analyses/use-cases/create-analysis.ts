@@ -3,6 +3,7 @@ import type { Analysis, CreateAnalysisRequest } from "@vie/contracts";
 import { ProblemException } from "@vie/service-kit";
 import { Database } from "../../../infrastructure/index.js";
 import type { RequestContext } from "../../../request-context.js";
+import { AiModels } from "../../ai-models/index.js";
 import { Images } from "../../images/index.js";
 import { Profiles } from "../../profiles/index.js";
 import { createAnalysis } from "../data/analyses.js";
@@ -16,6 +17,7 @@ export class CreateAnalysis {
 
   constructor(
     private readonly database: Database,
+    private readonly aiModels: AiModels,
     private readonly images: Images,
     private readonly profiles: Profiles,
     private readonly continueWithImage: ContinueWithImage,
@@ -24,6 +26,12 @@ export class CreateAnalysis {
 
   async run(context: RequestContext, request: CreateAnalysisRequest): Promise<Analysis> {
     const { organizationId } = context;
+    const aiModel = await this.aiModels.find(context, request.ai_model_id);
+    if (!aiModel) {
+      throw new ProblemException("invalid_request", "Some fields are not valid.", [
+        { path: "ai_model_id", message: "There is no AI with this ID." },
+      ]);
+    }
     const [imageId = ""] = request.image_ids;
     const image = await this.images.find(context, imageId);
     if (!image) {
@@ -34,8 +42,14 @@ export class CreateAnalysis {
 
     const profileVersionId = await this.profiles.getActiveVersionId(organizationId);
     const id = await this.database.asOrganization(organizationId, async (tx) => {
-      const analysis = { organizationId, profileVersionId, ai: request.ai, imageId };
-      const createdId = await createAnalysis(tx, analysis);
+      const createdId = await createAnalysis(tx, {
+        organizationId,
+        profileVersionId,
+        aiModelId: aiModel.id,
+        ai: aiModel.ai,
+        aiName: aiModel.platform_name,
+        imageId,
+      });
       await this.continueWithImage.run(tx, context, imageId, image);
       return createdId;
     });

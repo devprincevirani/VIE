@@ -65,5 +65,7 @@ export const modelErrorTypeSchema = z.enum([
   "image_unavailable",
   /** The photo was deleted before a model could see it. */
   "image_deleted",
+  /** Someone deleted the saved AI while the photo waited for it. */
+  "ai_deleted",
 ]);
 export type ModelErrorType = z.infer<typeof modelErrorTypeSchema>;

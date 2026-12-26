@@ -22,6 +22,7 @@ export class ListAnalyses {
         id: row.id,
         status: row.status,
         ai: row.ai,
+        ai_name: row.aiName,
         created_at: row.createdAt.toISOString(),
         finished_at: row.finishedAt?.toISOString() ?? null,
         error: row.errorCode ? { code: row.errorCode, detail: row.errorDetail } : null,

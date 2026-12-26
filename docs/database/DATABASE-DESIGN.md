@@ -99,13 +99,14 @@ CREATE POLICY organization_only ON analyses
 | A published profile version never changes | Trigger that blocks changes to its content |
 | A locked dataset version gets no new or changed items | Trigger. Deleting a photo is allowed, and marks the version incomplete. |
 | One open review per analysis | Partial unique index |
+| Never two active AIs | Partial unique index on `model_deployments.is_active` |
 | An analysis is counted once | Unique `analysis_id` in `usage_records` |
 | Box values are from 0 to 1 | Check constraint |
 | The app cannot edit the audit log | `vie_core_app` can only add and read rows |
 
 ## Records in another service
 
-An ID from another service has no foreign key. The code must handle a record that has been deleted. To keep history readable, Core saves the model name and revision with each step's result.
+An ID from another service has no foreign key. The code must handle a record that has been deleted. To keep history readable, Core saves the name of the AI with the analysis, and the model name and revision with each step's result.
 
 ## Migrations
 

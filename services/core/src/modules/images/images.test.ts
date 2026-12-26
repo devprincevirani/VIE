@@ -1,10 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  aiOptionsResponseSchema,
-  createImageResponseSchema,
-  imageSchema,
-  problemSchema,
-} from "@vie/contracts";
+import { createImageResponseSchema, imageSchema, problemSchema } from "@vie/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { type FakeServices, startFakeServices } from "../../fake-services.js";
 import { type RunningCore, startCore, TEST_SECRET } from "../../test-support.js";
@@ -74,7 +69,7 @@ describe("photos", () => {
   });
 
   it("need a valid ID", async () => {
-    expect(await problemOf(await send("GET", "/images/..%2Fdeployments"))).toMatchObject({
+    expect(await problemOf(await send("GET", "/images/..%2Fai-models"))).toMatchObject({
       code: "invalid_request",
       paths: ["id"],
     });
@@ -107,34 +102,6 @@ describe("photos", () => {
           paths: undefined,
         });
       }
-    } finally {
-      await down.app.close();
-    }
-  });
-});
-
-describe("the AI options", () => {
-  const getOptions = async (url: string) => {
-    const response = await fetch(`${url}/api/v1/ai-options`);
-    expect(response.status).toBe(200);
-    return aiOptionsResponseSchema.parse(await response.json()).options;
-  };
-
-  it("say which AI can be used", async () => {
-    expect(await getOptions(core.url)).toEqual([
-      { ai: "local", model: "LFM3-VL 2B", available: true, unavailable_reason: null },
-      { ai: "online", model: "Gemini Flash-Lite", available: false, unavailable_reason: "no_key" },
-    ]);
-  });
-
-  it("are both unavailable when the AI service is down", async () => {
-    const down = await startCore();
-    try {
-      const unavailable = { available: false, unavailable_reason: "not_running" };
-      expect(await getOptions(down.url)).toEqual([
-        { ai: "local", model: "Local AI", ...unavailable },
-        { ai: "online", model: "Online AI", ...unavailable },
-      ]);
     } finally {
       await down.app.close();
     }

@@ -42,18 +42,21 @@ model Model {
   @@map("models")
 }
 
+/// A saved AI: one model on one platform.
 /// Module: deployments
 model ModelDeployment {
   id                    String           @id @default(dbgenerated("uuidv7()")) @db.Uuid
   modelId               String           @map("model_id") @db.Uuid
-  name                  String           @unique
-  /// What the provider calls the model.
+  /// The ID of a platform in platforms.ts.
+  platform              String
+  /// What the platform calls the model.
   modelIdentifier       String           @map("model_identifier")
   hosting               ModelHosting
-  /// null means the provider's own address.
+  /// null means the platform's own address.
   endpoint              String?
-  /// Name of the setting with the key, never the key.
-  credentialRef         String?          @map("credential_ref")
+  /// Only the AI service can open it, with AI_KEYS_SECRET.
+  encryptedKey          Bytes?           @map("encrypted_key")
+  isActive              Boolean          @default(false) @map("is_active")
   customerPhotosAllowed Boolean          @default(false) @map("customer_photos_allowed")
   /// Millionths of a dollar for a million tokens. null means not known.
   inputPriceMicros      Int?             @map("input_price_micros")
@@ -62,11 +65,15 @@ model ModelDeployment {
   requestsPerMinute     Int?             @map("requests_per_minute")
   /// For one worker.
   maxRunningCalls       Int              @map("max_running_calls")
+  /// Then it has no key any more. The row stays, because calls belong to it.
+  deletedAt             DateTime?        @map("deleted_at") @db.Timestamptz(3)
   createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   model                 Model            @relation(fields: [modelId], references: [id])
   executions            ModelExecution[]
 
+  @@unique([isActive], map: "model_deployments_one_active", where: raw("is_active"))
+  @@unique([platform], map: "model_deployments_one_local", where: raw("platform = 'local'"))
   @@map("model_deployments")
 }
 

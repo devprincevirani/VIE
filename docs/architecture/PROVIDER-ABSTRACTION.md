@@ -11,7 +11,7 @@ flowchart LR
   Core -->|deployment and task| Run[AI service]
   Run --> Check[Check ability, photo permission and limits]
   Check --> Adapter
-  Adapter --> L[Local AI in llama.cpp, or Ollama, Groq, vLLM]
+  Adapter --> L[OpenAI format: local AI, Ollama, Groq, OpenAI and others]
   Adapter --> G[Gemini]
   Adapter --> V[Vision service]
 ```
@@ -33,15 +33,17 @@ The task types and the `VisionModelAdapter` interface are in [section 5.1 of the
 
 The AI service refuses to continue unless:
 
-1. The deployment is on and healthy.
+1. The AI is still saved, and has a key if it needs one.
 2. The model supports the task.
 3. Customer photos are allowed, or the organization is internal.
 4. There is enough time left.
 
 ### Adding a provider
 
-1. Use the OpenAI-compatible adapter if the provider supports that format. Otherwise write a new one in `services/ai/src/adapters/`.
-2. Add it to the one place that chooses an adapter for a deployment.
+A person can add any platform with the OpenAI format on the page **AI models**, as "Other", without new code. To give a platform its own name in the list:
+
+1. If it has the OpenAI format, add one row to `services/ai/src/modules/deployments/platforms.ts`. Otherwise also write an adapter in `services/ai/src/adapters/`.
+2. Add a new adapter to the one place that chooses an adapter for a deployment.
 3. Save real answers, including errors and badly formed output, and use them in the shared adapter tests.
 4. Record the license, data terms, prices and limits.
 5. Leave customer photos off until the data terms are checked.
@@ -61,5 +63,6 @@ The AI service refuses to continue unless:
 | Messages | BullMQ on Redis | BullMQ on managed Redis | M2 |
 | Email | Printed in the console | To be chosen | M4, M7 |
 | Secrets | `.env.local` | The host's secret store | M1, M7 |
+| Keys of AI platforms | Encrypted in the AI service's database | The same | M2 |
 
 Each interface has one set of tests that every adapter must pass. Add an interface only when something needs it.

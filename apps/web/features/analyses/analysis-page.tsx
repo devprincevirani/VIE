@@ -1,15 +1,17 @@
 "use client";
 
-import { type AiChoice, type Analysis, analysisSchema } from "@vie/contracts";
+import { type AiModel, type Analysis } from "@vie/contracts";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ApiError, sendJson } from "../../lib/api";
+import { ApiError } from "../../lib/api";
+import { OUTLINE_BUTTON, SOLID_BUTTON } from "../../lib/buttons";
+import { isBuiltIn } from "../ai-models/describe-ai";
+import { useAiModels, useRepeat } from "../ai-models/use-ai-models";
 import { AnnotatedPhoto } from "./annotated-photo";
-import { OUTLINE_BUTTON, SOLID_BUTTON } from "./buttons";
+import { createAnalysis } from "./create-analysis";
 import { DeletePhoto } from "./delete-photo";
 import {
-  AI_NAMES,
   describeAnalysis,
   formatSeconds,
   type Heading,
@@ -25,9 +27,6 @@ const BANDS: Record<Heading["tone"], string> = {
   ok: "bg-ok-band text-ok-ink",
   bad: "bg-bad-band text-bad-ink",
 };
-
-/** A photo that was sent to Google may also stay here. The other way needs the switch, which explains it. */
-const RETRY_WITH: Record<AiChoice, AiChoice[]> = { local: ["local"], online: ["online", "local"] };
 
 export function AnalysisPage({ id }: { id: string }) {
   const [view, setView] = useState<AnalysisView>({
@@ -104,10 +103,9 @@ export function AnalysisPage({ id }: { id: string }) {
         </div>
         {finished && <Facts analysis={analysis} />}
         <div className="flex flex-wrap items-center gap-3 pt-8">
-          {analysis?.status === "failed" &&
-            image &&
-            image.status !== "rejected" &&
-            RETRY_WITH[analysis.ai].map((ai) => <TryAgain key={ai} ai={ai} imageId={image.id} />)}
+          {analysis?.status === "failed" && image && image.status !== "rejected" && (
+            <TryAgain analysis={analysis} imageId={image.id} />
+          )}
           {(notFound || finished) && (
             <Link href="/" className={SOLID_BUTTON}>
               Analyze another photo
@@ -183,7 +181,7 @@ function PhotoDeleted({ hasObjects, takeFocus }: { hasObjects: boolean; takeFocu
 function Facts({ analysis }: { analysis: Analysis }) {
   const model = analysis.executions.at(-1)?.model;
   const facts = [
-    ["AI", AI_NAMES[analysis.ai]],
+    ["AI", analysis.ai_name],
     ...(model === undefined ? [] : [["Model", model]]),
     ...(analysis.finished_at === null
       ? []
@@ -201,8 +199,35 @@ function Facts({ analysis }: { analysis: Analysis }) {
   );
 }
 
+/** Appears when the saved AIs are known. "Analyze another photo" is there from the start. */
+function TryAgain({ analysis, imageId }: { analysis: Analysis; imageId: string }) {
+  const { answer, askAgain } = useAiModels();
+  useRepeat(answer === null, askAgain);
+  return findAisToRetry(analysis, answer?.items ?? []).map((ai) => (
+    <TryAgainWith key={ai.id} ai={ai} imageId={imageId} />
+  ));
+}
+
+/**
+ * The same AI, and the one that comes with VIE. No other: a photo that stayed on this computer must
+ * not go online without the choice on the upload page, which says where it goes.
+ */
+function findAisToRetry(analysis: Analysis, items: AiModel[]): AiModel[] {
+  // An analysis knows only the name of its AI. Two models on one platform have the same name.
+  const model = analysis.executions.at(-1)?.model;
+  const sameName = items.filter(
+    ({ ai, platform_name }) => ai === analysis.ai && platform_name === analysis.ai_name,
+  );
+  const same =
+    sameName.find((item) => item.model === model || item.model_name === model) ??
+    sameName.find(({ is_active }) => is_active) ??
+    sameName[0];
+  const builtIn = items.find(isBuiltIn);
+  return [...new Set([same, builtIn])].filter((ai) => ai !== undefined);
+}
+
 /** Uses the same photo, so nothing is uploaded again. */
-function TryAgain({ ai, imageId }: { ai: AiChoice; imageId: string }) {
+function TryAgainWith({ ai, imageId }: { ai: AiModel; imageId: string }) {
   const router = useRouter();
   const [state, setState] = useState<{ sending: boolean; problem: string | null }>({
     sending: false,
@@ -213,10 +238,7 @@ function TryAgain({ ai, imageId }: { ai: AiChoice; imageId: string }) {
     if (state.sending) return;
     setState({ sending: true, problem: null });
     try {
-      const { id } = await sendJson("/api/v1/analyses", analysisSchema, {
-        image_ids: [imageId],
-        ai,
-      });
+      const { id } = await createAnalysis(imageId, ai.id);
       router.push(`/analyses/${id}`);
     } catch (error) {
       setState({
@@ -234,7 +256,7 @@ function TryAgain({ ai, imageId }: { ai: AiChoice; imageId: string }) {
         onClick={() => void start()}
         className={OUTLINE_BUTTON}
       >
-        {state.sending ? "Starting…" : `Try again with ${AI_NAMES[ai]}`}
+        {state.sending ? "Starting…" : `Try again with ${ai.platform_name}`}
       </button>
       {state.problem !== null && (
         <p role="alert" className="basis-full text-bad">

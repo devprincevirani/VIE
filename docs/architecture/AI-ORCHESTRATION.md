@@ -42,7 +42,7 @@ This profile finds the room type and fixtures together, then outlines sinks if a
 }
 ```
 
-The names are examples. The final format is set in `packages/contracts` in M2 and extended in M3 and M5.
+The names are examples. A task without a `deployment` uses the active AI, and until M5 every task does. The final format is set in `packages/contracts` in M2 and extended in M3 and M5.
 
 ## Checks before publishing
 
