@@ -14,7 +14,7 @@ for (const { service, name } of [
 ]) {
   test(`shows when ${name} stops, and recovers when it returns`, async ({ page }) => {
     test.setTimeout(60_000);
-    await page.goto("/");
+    await page.goto("/status");
     await expect(page.getByRole("heading", { name: "Everything is working" })).toBeVisible();
 
     compose("stop", "--timeout", "5", service);

@@ -5,7 +5,7 @@ const isStatusAnswer = (response: { url: () => string }) =>
   response.url().endsWith("/api/v1/status");
 
 async function openWorkingPage(page: Page) {
-  await page.goto("/");
+  await page.goto("/status");
   await expect(page.getByRole("heading", { name: "Everything is working" })).toBeVisible();
 }
 
@@ -31,8 +31,8 @@ test("shows that every part works", async ({ page }) => {
   await openWorkingPage(page);
 
   const parts = page.getByRole("region", { name: "What was checked" }).getByRole("listitem");
-  await expect(parts).toHaveCount(4);
-  for (const name of ["Web app", "Core", "PostgreSQL", "Redis"]) {
+  await expect(parts).toHaveCount(7);
+  for (const name of ["Web app", "Core", "Image", "Local AI", "PostgreSQL", "Redis"]) {
     await expect(parts.filter({ has: page.getByRole("heading", { name }) })).toContainText(
       "Working",
     );
@@ -60,9 +60,11 @@ test("checks again by itself", async ({ page }) => {
 
 test("can check now with only the keyboard", async ({ page }) => {
   await openWorkingPage(page);
-  const button = page.getByRole("button", { name: "Check now" });
+  // The header comes first: VIE, Analyze and Status.
+  for (let link = 0; link < 3; link += 1) await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Status" })).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(button).toBeFocused();
+  await expect(page.getByRole("button", { name: "Check now" })).toBeFocused();
 
   const answered = page.waitForResponse(isStatusAnswer, { timeout: 2_000 });
   await page.keyboard.press("Enter");
@@ -85,7 +87,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     );
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.setViewportSize({ width: 320, height: 640 });
-    await page.goto("/");
+    await page.goto("/status");
     await expect(page.getByRole("heading", { name: "Core is not running" })).toBeVisible();
 
     await expectAccessible(page);

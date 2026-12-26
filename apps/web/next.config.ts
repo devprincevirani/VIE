@@ -1,9 +1,12 @@
+import { join } from "node:path";
+import { MAX_IMAGE_BYTES } from "@vie/contracts";
 import type { NextConfig } from "next";
 
 const isDevelopment = process.env.NODE_ENV === "development";
 
-/** Where Core listens. `next build` saves this address, so set it before building. */
+/** Where Core and Image listen. `next build` saves these addresses, so set them before building. */
 const coreUrl = new URL(process.env.CORE_URL ?? "http://127.0.0.1:4000").origin;
+const imageUrl = new URL(process.env.IMAGE_URL ?? "http://127.0.0.1:4001").origin;
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -18,20 +21,30 @@ const contentSecurityPolicy = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // Puts everything the web app needs in one folder, for its container.
+  output: "standalone",
+  outputFileTracingRoot: join(import.meta.dirname, "../.."),
   poweredByHeader: false,
   // Stop `next dev` from writing AGENTS.md files into the repository.
   agentRules: false,
-  experimental: { agentUpgrade: false },
+  experimental: {
+    agentUpgrade: false,
+    // Next.js cuts off what it passes on after 10 MB. A photo may be larger.
+    proxyClientMaxBodySize: MAX_IMAGE_BYTES,
+  },
   // The development badge would cover part of the page on a phone. Errors still show.
   devIndicators: false,
-  // The browser uses one address. Core stays behind the web app.
+  // The browser uses one address. Core and the photos stay behind the web app.
   rewrites: () =>
-    Promise.resolve([{ source: "/api/:path*", destination: `${coreUrl}/api/:path*` }]),
+    Promise.resolve([
+      { source: "/api/:path*", destination: `${coreUrl}/api/:path*` },
+      { source: "/files/:path*", destination: `${imageUrl}/files/:path*` },
+    ]),
   headers: () =>
     Promise.resolve([
       {
-        // Core sets the headers of its own answers.
-        source: "/((?!api/).*)",
+        // Core and Image set the headers of their own answers.
+        source: "/((?!api/|files/).*)",
         headers: [
           { key: "Content-Security-Policy", value: contentSecurityPolicy },
           { key: "X-Content-Type-Options", value: "nosniff" },

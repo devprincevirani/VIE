@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { SystemStatus } from "../features/status/system-status";
+import { Playground } from "../features/playground/playground";
 
 export const metadata: Metadata = {
-  title: "System status | VIE",
-  description: "Shows whether each part of VIE is working, and what to do when one is not.",
+  title: "Analyze a photo | VIE",
+  description: "Choose a photo and an AI. VIE shows what it found in the photo.",
 };
 
-export default function StatusPage() {
-  return <SystemStatus />;
+export default function AnalyzePage() {
+  return <Playground />;
 }

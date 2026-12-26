@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const dependencyNameSchema = z.enum(["database", "redis"]);
+export const dependencyNameSchema = z.enum(["database", "redis", "image", "ai", "local_ai"]);
 export type DependencyName = z.infer<typeof dependencyNameSchema>;
 
 export const dependencyCheckSchema = z.object({

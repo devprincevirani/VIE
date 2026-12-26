@@ -1,4 +1,4 @@
-import { type StatusResponse } from "@vie/contracts";
+import { type DependencyName, type StatusResponse } from "@vie/contracts";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TIME_LIMIT_MS } from "./check-status";
@@ -53,7 +53,7 @@ describe("what the page shows", () => {
     render(<SystemStatus />);
 
     expectVerdict("Checking VIE");
-    expectParts(["Checking", "Checking", "Checking", "Checking"]);
+    expectParts("Checking");
     expect(screen.getByText("First check is running")).toBeTruthy();
   });
 
@@ -61,10 +61,10 @@ describe("what the page shows", () => {
     await open();
 
     expectVerdict("Everything is working", "ok");
-    expectParts(["Working", "Working", "Working", "Working"]);
+    expectParts("Working");
     expect(within(part("PostgreSQL")).getByText("Answered in 3 ms")).toBeTruthy();
     expect(within(part("Redis")).getByText("Answered in under 1 ms")).toBeTruthy();
-    // Only the databases are timed on their own.
+    // Core measures the parts that it uses.
     expect(within(part("Core")).queryByText(/^Answered in/)).toBeNull();
     expect(within(part("Web app")).queryByText(/^Answered in/)).toBeNull();
     expect(screen.getByText("req-1")).toBeTruthy();
@@ -72,17 +72,23 @@ describe("what the page shows", () => {
     expect(screen.queryByRole("heading", { name: "What to do" })).toBeNull();
   });
 
-  it.each([
-    [["database"], "PostgreSQL is not working", ["Not working", "Working"]],
-    [["redis"], "Redis is not working", ["Working", "Not working"]],
-    [["database", "redis"], "PostgreSQL and Redis are not working", ["Not working", "Not working"]],
-  ])("names what stopped and how to start it: %s", async (stopped, headline, states) => {
+  it.each<[DependencyName[], string, string]>([
+    [["database"], "PostgreSQL is not working", "pnpm infra:up"],
+    [["redis"], "Redis is not working", "pnpm infra:up"],
+    [["database", "redis"], "PostgreSQL and Redis are not working", "pnpm infra:up"],
+    // Image and AI need PostgreSQL, so the page names PostgreSQL as the cause.
+    [["database", "image", "ai", "local_ai"], "PostgreSQL is not working", "pnpm infra:up"],
+    [["image"], "Image is not working", "pnpm dev"],
+    [["ai", "local_ai"], "AI is not working", "pnpm dev"],
+    [["image", "ai", "local_ai"], "Image and AI are not working", "pnpm dev"],
+    [["local_ai"], "The local AI is not ready", "pnpm infra:up"],
+  ])("names what stopped and how to start it: %s", async (stopped, headline, command) => {
     reply = json(answer(stopped));
     await open();
 
     expectVerdict(headline, "warn");
-    expectParts(["Working", "Working", ...states]);
-    expect(screen.getByText("pnpm infra:up")).toBeTruthy();
+    expectParts("Working", Object.fromEntries(stopped.map((id) => [NAMES[id], "Not working"])));
+    expect(screen.getByText(command)).toBeTruthy();
   });
 
   it.each<[string, Reply, string]>([
@@ -104,7 +110,7 @@ describe("what the page shows", () => {
     await open();
 
     expectVerdict(headline, "bad");
-    expectParts(["Working", "Not working", "Unknown", "Unknown"]);
+    expectParts("Unknown", { "Web app": "Working", Core: "Not working" });
     // The web app answered, so VIE still runs in Terminal and must stop before it starts again.
     expect(screen.getByText(/stop VIE with Control\+C, then run/)).toBeTruthy();
     expect(screen.getByText("pnpm dev")).toBeTruthy();
@@ -136,7 +142,7 @@ describe("what the page shows", () => {
 
     await wait(1);
     expectVerdict("VIE is not answering", "bad");
-    expectParts(["Unknown", "Unknown", "Unknown", "Unknown"]);
+    expectParts("Unknown");
   });
 
   it("says the web app stopped when nothing answers", async () => {
@@ -144,7 +150,7 @@ describe("what the page shows", () => {
     await open();
 
     expectVerdict("The web app is not running", "bad");
-    expectParts(["Not working", "Unknown", "Unknown", "Unknown"]);
+    expectParts("Unknown", { "Web app": "Not working" });
   });
 
   it("says the device is offline, and checks at once when it is back", async () => {
@@ -152,7 +158,7 @@ describe("what the page shows", () => {
     reply = NO_CONNECTION;
     await open();
     expectVerdict("This device is offline", "idle");
-    expectParts(["Unknown", "Unknown", "Unknown", "Unknown"]);
+    expectParts("Unknown");
 
     onLine.mockReturnValue(true);
     reply = json(answer());
@@ -208,7 +214,7 @@ describe("when it checks", () => {
 
     expect(running).toBe(1);
     expectVerdict("Everything is working");
-    expectParts(["Working", "Working", "Working", "Working"]);
+    expectParts("Working");
     expect(screen.getByRole("button", { name: "Check now" })).toBeTruthy();
   });
 
@@ -310,9 +316,17 @@ describe("what a screen reader hears", () => {
   });
 });
 
+const NAMES: Record<DependencyName, string> = {
+  image: "Image",
+  ai: "AI",
+  local_ai: "Local AI",
+  database: "PostgreSQL",
+  redis: "Redis",
+};
+
 /** An answer from Core, in which the named dependencies do not work. */
-function answer(stopped: string[] = []): StatusResponse {
-  const check = (name: "database" | "redis", latency: number) =>
+function answer(stopped: DependencyName[] = []): StatusResponse {
+  const check = (name: DependencyName, latency: number) =>
     stopped.includes(name)
       ? { name, status: "unavailable" as const, latency_ms: null }
       : { name, status: "working" as const, latency_ms: latency };
@@ -320,7 +334,13 @@ function answer(stopped: string[] = []): StatusResponse {
     status: stopped.length === 0 ? "working" : "degraded",
     checked_at: "2026-12-26T10:00:00.000Z",
     request_id: "req-1",
-    checks: [check("database", 3.2), check("redis", 0.4)],
+    checks: [
+      check("database", 3.2),
+      check("redis", 0.4),
+      check("image", 5),
+      check("ai", 6),
+      check("local_ai", 7),
+    ],
   };
 }
 
@@ -353,12 +373,12 @@ function expectVerdict(headline: string, tone?: Tone) {
   if (tone !== undefined) expect(verdict.closest(`.bg-${tone}-band`)).not.toBeNull();
 }
 
-/** In the order of the page: web app, Core, PostgreSQL, Redis. */
-function expectParts(states: string[]) {
-  const found = ["Web app", "Core", "PostgreSQL", "Redis"].map(
-    (name) => within(part(name)).getByText(/^(Working|Not working|Unknown|Checking)$/).textContent,
-  );
-  expect(found).toEqual(states);
+/** Every part has the same state, except the ones that are named. */
+function expectParts(state: string, others: Record<string, string> = {}) {
+  for (const name of ["Web app", "Core", ...Object.values(NAMES)]) {
+    const label = within(part(name)).getByText(/^(Working|Not working|Unknown|Checking)$/);
+    expect(`${name}: ${label.textContent}`).toBe(`${name}: ${others[name] ?? state}`);
+  }
 }
 
 function part(name: string): HTMLElement {

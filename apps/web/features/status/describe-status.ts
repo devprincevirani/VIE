@@ -31,7 +31,10 @@ export interface StatusView {
 
 const PARTS: Pick<Part, "id" | "name" | "purpose">[] = [
   { id: "web", name: "Web app", purpose: "The pages you use, including this one." },
-  { id: "core", name: "Core", purpose: "Receives every request and does the work." },
+  { id: "core", name: "Core", purpose: "Receives every request and saves the results." },
+  { id: "image", name: "Image", purpose: "Checks, resizes and stores photos." },
+  { id: "ai", name: "AI", purpose: "Asks the AI models what is in a photo." },
+  { id: "local_ai", name: "Local AI", purpose: "The AI model that runs on this computer." },
   { id: "database", name: "PostgreSQL", purpose: "Stores VIE's data." },
   { id: "redis", name: "Redis", purpose: "Keeps the list of work waiting to be done." },
 ];
@@ -122,39 +125,72 @@ function describeAnswer({ status }: Extract<StatusResult, { outcome: "answered" 
       ...shared,
       tone: "ok",
       headline: "Everything is working",
-      detail: "All four parts of VIE are running and answering.",
+      detail: "All parts of VIE are running and answering.",
       steps: [],
     };
   }
-  return {
-    ...shared,
-    ...describeLoss(states),
-    tone: "warn",
-    steps: [
-      { text: "Open Docker Desktop and let it start." },
-      { text: "In Terminal, go to the VIE folder and run", command: "pnpm infra:up" },
-    ],
-  };
+  return { ...shared, ...describeLoss(states), tone: "warn" };
 }
 
+const START_DATABASES: Step[] = [
+  { text: "Open Docker Desktop and let it start." },
+  { text: "In Terminal, go to the VIE folder and run", command: "pnpm infra:up" },
+];
+
+/** Names the cause first: Image and AI also stop working when PostgreSQL does. */
 function describeLoss(
   states: Record<DependencyName, PartState>,
-): Pick<StatusView, "headline" | "detail"> {
+): Pick<StatusView, "headline" | "detail" | "steps"> {
   if (states.database === "failed" && states.redis === "failed") {
     return {
       headline: "PostgreSQL and Redis are not working",
       detail: "VIE cannot save data or do background work until they are back.",
+      steps: START_DATABASES,
     };
   }
-  return states.database === "failed"
-    ? {
-        headline: "PostgreSQL is not working",
-        detail: "VIE cannot save or find data until it is back.",
-      }
-    : {
-        headline: "Redis is not working",
-        detail: "VIE cannot do background work until it is back.",
-      };
+  if (states.database === "failed") {
+    return {
+      headline: "PostgreSQL is not working",
+      detail: "VIE cannot save or find data until it is back.",
+      steps: START_DATABASES,
+    };
+  }
+  if (states.redis === "failed") {
+    return {
+      headline: "Redis is not working",
+      detail: "VIE cannot do background work until it is back.",
+      steps: START_DATABASES,
+    };
+  }
+  if (states.image === "failed" && states.ai === "failed") {
+    return {
+      headline: "Image and AI are not working",
+      detail: "VIE cannot read new photos until they are back.",
+      steps: [RESTART_VIE],
+    };
+  }
+  if (states.image === "failed") {
+    return {
+      headline: "Image is not working",
+      detail: "VIE cannot receive or show photos until it is back.",
+      steps: [RESTART_VIE],
+    };
+  }
+  if (states.ai === "failed") {
+    return {
+      headline: "AI is not working",
+      detail: "New analyses wait until it is back.",
+      steps: [RESTART_VIE],
+    };
+  }
+  return {
+    headline: "The local AI is not ready",
+    detail: "Until it is ready, VIE can only use Google Gemini.",
+    steps: [
+      { text: "If VIE has just started, wait a minute. This page keeps checking." },
+      ...START_DATABASES,
+    ],
+  };
 }
 
 function describeCoreProblem(
@@ -172,7 +208,15 @@ function describeCoreProblem(
 }
 
 function everyPart(state: PartState): Record<PartId, PartState> {
-  return { web: state, core: state, database: state, redis: state };
+  return {
+    web: state,
+    core: state,
+    image: state,
+    ai: state,
+    local_ai: state,
+    database: state,
+    redis: state,
+  };
 }
 
 function listParts(

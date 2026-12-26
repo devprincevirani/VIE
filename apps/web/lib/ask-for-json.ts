@@ -13,22 +13,34 @@ export interface JsonAnswer {
  * Asks for JSON and stops after a time limit, which also covers reading the answer.
  * Throws TimeLimitError when the time is up, and the browser's own error when nothing answered.
  */
-export async function getJson(
+export async function askForJson(
   path: string,
-  options: { timeLimitMs: number; signal: AbortSignal },
+  options: {
+    timeLimitMs: number;
+    signal?: AbortSignal | undefined;
+    method?: "GET" | "POST";
+    body?: unknown;
+  },
 ): Promise<JsonAnswer> {
   const request = new AbortController();
   const cancel = () => {
-    request.abort(options.signal.reason);
+    request.abort(options.signal?.reason);
   };
-  options.signal.addEventListener("abort", cancel, { once: true });
+  if (options.signal?.aborted) cancel();
+  options.signal?.addEventListener("abort", cancel, { once: true });
   const timer = setTimeout(() => {
     request.abort(new TimeLimitError(`No answer within ${options.timeLimitMs} ms.`));
   }, options.timeLimitMs);
 
   try {
+    const hasBody = options.body !== undefined;
     const response = await fetch(path, {
-      headers: { accept: "application/json" },
+      method: options.method ?? "GET",
+      headers: {
+        accept: "application/json",
+        ...(hasBody && { "content-type": "application/json" }),
+      },
+      ...(hasBody && { body: JSON.stringify(options.body) }),
       cache: "no-store",
       signal: request.signal,
     });
@@ -39,11 +51,11 @@ export async function getJson(
     throw error;
   } finally {
     clearTimeout(timer);
-    options.signal.removeEventListener("abort", cancel);
+    options.signal?.removeEventListener("abort", cancel);
   }
 }
 
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {

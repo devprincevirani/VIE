@@ -1,0 +1,72 @@
+import { problemSchema, type ProblemCode } from "@vie/contracts";
+import { askForJson, type JsonAnswer, TimeLimitError } from "./ask-for-json";
+
+const TIME_LIMIT_MS = 15_000;
+
+/** Any schema from @vie/contracts. */
+interface Schema<T> {
+  safeParse: (value: unknown) => { success: true; data: T } | { success: false };
+}
+
+/** Why a request failed. The message is written for the person who uses the page. */
+export class ApiError extends Error {
+  override name = "ApiError";
+
+  constructor(
+    message: string,
+    /** The code that Core gave, or what went wrong before Core could answer. */
+    readonly code: ProblemCode | "no_answer" | "unreachable" | "invalid_answer",
+    readonly requestId: string | null = null,
+  ) {
+    super(message);
+  }
+}
+
+/** Throws ApiError when it fails, or the signal's reason when the signal stopped it. */
+export function getJson<T>(path: string, schema: Schema<T>, signal?: AbortSignal): Promise<T> {
+  return request(schema, signal, () => askForJson(path, { timeLimitMs: TIME_LIMIT_MS, signal }));
+}
+
+/** Sends a POST request. Leave out the body when the address says everything. */
+export function sendJson<T>(
+  path: string,
+  schema: Schema<T>,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  return request(schema, signal, () =>
+    askForJson(path, { timeLimitMs: TIME_LIMIT_MS, signal, method: "POST", body }),
+  );
+}
+
+async function request<T>(
+  schema: Schema<T>,
+  signal: AbortSignal | undefined,
+  ask: () => Promise<JsonAnswer>,
+): Promise<T> {
+  let answer: JsonAnswer;
+  try {
+    answer = await ask();
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw error instanceof TimeLimitError
+      ? new ApiError("VIE did not answer in time. Try again.", "no_answer")
+      : unreachable();
+  }
+
+  if (answer.ok) {
+    const result = schema.safeParse(answer.body);
+    if (result.success) return result.data;
+    throw new ApiError("VIE gave an answer that this page cannot read.", "invalid_answer");
+  }
+  const problem = problemSchema.safeParse(answer.body);
+  // Without a problem report, the error comes from the web app, which could not reach Core.
+  if (!problem.success) throw unreachable();
+  const { detail, code, request_id } = problem.data;
+  throw new ApiError(detail, code, request_id);
+}
+
+/** Nothing answered: the web app, Core or the network is down. */
+export function unreachable(): ApiError {
+  return new ApiError("VIE cannot be reached. Open Status to see what to do.", "unreachable");
+}
