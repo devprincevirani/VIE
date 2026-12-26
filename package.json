@@ -22,7 +22,7 @@
     "check:boundaries": "depcruise --config .dependency-cruiser.cjs apps packages services",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test --config tests/e2e/pages.config.ts && playwright test"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.11.0",
@@ -30,6 +30,7 @@
     "@next/eslint-plugin-next": "16.5.3",
     "@playwright/test": "1.66.1",
     "@types/node": "^26.0.0",
+    "@vie/contracts": "workspace:*",
     "concurrently": "10.1.0",
     "dependency-cruiser": "18.9.1",
     "eslint": "10.17.0",

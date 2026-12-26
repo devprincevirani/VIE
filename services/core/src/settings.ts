@@ -9,5 +9,9 @@ export const coreSettingsSchema = z.object({
   /** For one process. All processes together must stay below PostgreSQL's own limit. */
   CORE_DATABASE_POOL_SIZE: z.coerce.number().int().min(1).default(10),
   REDIS_URL: connectionUrl(/^rediss?$/),
+  IMAGE_URL: z.url({ protocol: /^https?$/ }),
+  AI_URL: z.url({ protocol: /^https?$/ }),
+  /** Signs the calls between services. All services need the same value. */
+  INTERNAL_AUTH_SECRET: z.string().min(32),
 });
 export type CoreSettings = z.infer<typeof coreSettingsSchema>;

@@ -5,9 +5,10 @@ import {
   type StatusResponse,
   statusResponseSchema,
 } from "@vie/contracts";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { AppOptions } from "./app.module.js";
+import { type FakeServices, startFakeServices } from "./fake-services.js";
 import { RedisConnection } from "./infrastructure/index.js";
 import { coreSettingsSchema } from "./settings.js";
 import {
@@ -18,6 +19,7 @@ import {
   logLines,
   type RunningCore,
   startCore,
+  TEST_SECRET,
   testSettings,
   withPort,
 } from "./test-support.js";
@@ -28,8 +30,16 @@ const closedDatabase = { CORE_DATABASE_URL: withPort(databaseUrl, 1) };
 const closedRedis = { REDIS_URL: withPort(redisUrl, 1) };
 
 const cleanups: (() => Promise<unknown>)[] = [];
+/** The Image and AI services. */
+let services: FakeServices;
+
+beforeAll(async () => {
+  services = await startFakeServices(TEST_SECRET);
+});
+afterAll(() => services.stop());
 
 beforeEach(() => {
+  services.problem = null;
   logLines.length = 0;
 });
 
@@ -38,7 +48,7 @@ afterEach(async () => {
 });
 
 async function start(options?: Partial<AppOptions>): Promise<RunningCore> {
-  const core = await startCore(options);
+  const core = await startCore({ IMAGE_URL: services.url, AI_URL: services.url, ...options });
   cleanups.push(() => core.app.close());
   return core;
 }
@@ -69,6 +79,9 @@ describe("with everything working", () => {
       status: "working",
       database: "working",
       redis: "working",
+      image: "working",
+      ai: "working",
+      local_ai: "working",
     });
     expect(status.checks.every((check) => check.latency_ms !== null)).toBe(true);
     expect(status.request_id).toBe("web-1");
@@ -101,9 +114,39 @@ describe("with a dependency down", () => {
   ])("starts without the %s and says so", async (name, options, expected) => {
     const { url } = await start(options);
     const status = await getStatus(url);
-    expect(summarize(status)).toEqual({ status: "degraded", ...expected });
+    expect(summarize(status)).toMatchObject({ status: "degraded", ...expected });
     expect(status.checks.find((check) => check.name === name)?.latency_ms).toBeNull();
     expect((await fetch(`${url}/health/live`)).status).toBe(200);
+  });
+
+  it("says when Image and AI answer with an error or not at all, and stays ready", async () => {
+    const { url } = await start({ IMAGE_URL: "http://127.0.0.1:1" });
+    services.problem = { status: 503, code: "service_unavailable", detail: "No database." };
+    expect(summarize(await getStatus(url))).toEqual({
+      status: "degraded",
+      database: "working",
+      redis: "working",
+      image: "unavailable",
+      ai: "unavailable",
+      local_ai: "unavailable",
+    });
+    expect((await fetch(`${url}/health/ready`)).status).toBe(200);
+  });
+
+  it("tells the local AI apart from the AI service", async () => {
+    const { url } = await start();
+    const [local] = services.deployments;
+    if (!local) throw new Error("There is no local AI");
+    Object.assign(local, { available: false, unavailable_reason: "starting" });
+    try {
+      expect(summarize(await getStatus(url))).toMatchObject({
+        status: "degraded",
+        ai: "working",
+        local_ai: "unavailable",
+      });
+    } finally {
+      Object.assign(local, { available: true, unavailable_reason: null });
+    }
   });
 
   it("is not ready without the database", async () => {
@@ -134,7 +177,7 @@ describe("with a dependency down", () => {
     const statuses = await Promise.all([getStatus(url), getStatus(url), getStatus(url)]);
     expect(performance.now() - startedAt).toBeLessThan(2_000);
     for (const status of statuses) {
-      expect(summarize(status)).toEqual({
+      expect(summarize(status)).toMatchObject({
         status: "degraded",
         database: "unavailable",
         redis: "unavailable",
@@ -154,7 +197,7 @@ describe("with a dependency down", () => {
     database.freeze();
     redis.freeze();
     const startedAt = performance.now();
-    expect(summarize(await getStatus(url))).toEqual({
+    expect(summarize(await getStatus(url))).toMatchObject({
       status: "degraded",
       database: "unavailable",
       redis: "unavailable",
@@ -213,8 +256,8 @@ describe("with a dependency down", () => {
     const waitFor = (expected: string): Promise<void> =>
       vi.waitFor(
         async () => {
-          const { status, ...checks } = summarize(await getStatus(url));
-          expect(Object.values(checks)).toEqual([expected, expected]);
+          const { status, database, redis } = summarize(await getStatus(url));
+          expect([database, redis]).toEqual([expected, expected]);
           expect(status).toBe(expected === "working" ? "working" : "degraded");
         },
         { timeout: 5_000, interval: 50 },
@@ -239,7 +282,13 @@ describe("with a dependency down", () => {
 });
 
 describe("settings", () => {
-  const valid = { CORE_DATABASE_URL: databaseUrl, REDIS_URL: redisUrl };
+  const valid = {
+    CORE_DATABASE_URL: databaseUrl,
+    REDIS_URL: redisUrl,
+    IMAGE_URL: "http://127.0.0.1:4001",
+    AI_URL: "http://127.0.0.1:4002",
+    INTERNAL_AUTH_SECRET: TEST_SECRET,
+  };
 
   it("allow 10 database connections unless told otherwise, and at least 1", () => {
     const parse = (size?: string) =>
@@ -293,6 +342,26 @@ describe("documentation", () => {
     expect(responses.default.content[PROBLEM_CONTENT_TYPE].schema).toEqual(
       toOpenApi(problemSchema),
     );
+  });
+
+  it("lists every public address", async () => {
+    const { url } = await start();
+    const document = z
+      .object({ paths: z.record(z.string(), z.record(z.string(), z.unknown())) })
+      .parse(await (await fetch(`${url}/api/docs-json`)).json());
+    const routes = Object.entries(document.paths).flatMap(([path, methods]) =>
+      Object.keys(methods).map((method) => `${method} ${path.replace("/api/v1", "")}`),
+    );
+    expect(routes.sort()).toEqual([
+      "get /ai-options",
+      "get /analyses",
+      "get /analyses/{id}",
+      "get /images/{id}",
+      "get /status",
+      "post /analyses",
+      "post /images",
+      "post /images/{id}/complete",
+    ]);
   });
 
   it("has a page for people, and leaves out the health checks", async () => {

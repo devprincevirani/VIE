@@ -2,6 +2,9 @@ import { type DynamicModule, Module } from "@nestjs/common";
 import { createLoggingModule, type LoggingOptions } from "@vie/observability";
 import { ShutdownLimit } from "@vie/service-kit";
 import { InfrastructureModule } from "./infrastructure/index.js";
+import { AiOptionsModule } from "./modules/ai-options/index.js";
+import { AnalysesModule } from "./modules/analyses/index.js";
+import { ImagesModule } from "./modules/images/index.js";
 import { StatusModule } from "./modules/status/index.js";
 import type { CoreSettings } from "./settings.js";
 
@@ -20,12 +23,11 @@ export class AppModule {
           level: options.LOG_LEVEL,
           destination: options.logDestination,
         }),
-        InfrastructureModule.forRoot({
-          databaseUrl: options.CORE_DATABASE_URL,
-          databasePoolSize: options.CORE_DATABASE_POOL_SIZE,
-          redisUrl: options.REDIS_URL,
-        }),
+        InfrastructureModule.forRoot(options),
         StatusModule,
+        ImagesModule,
+        AnalysesModule,
+        AiOptionsModule,
       ],
       providers: [ShutdownLimit],
     };

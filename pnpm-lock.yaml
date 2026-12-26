@@ -190,6 +190,9 @@ importers:
       '@types/node':
         specifier: ^26.0.0
         version: 26.6.12
+      '@vie/contracts':
+        specifier: workspace:*
+        version: link:packages/contracts
       concurrently:
         specifier: 10.1.0
         version: 10.1.0

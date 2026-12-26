@@ -1,55 +1,11 @@
-import { execFile } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Prisma } from "../generated/prisma/client.js";
+import { afterAll, describe, expect, it } from "vitest";
+import { prisma } from "../test-database.js";
 import { testSettings } from "../test-support.js";
 import { Database } from "./index.js";
 
-const run = promisify(execFile);
-const root = fileURLToPath(new URL("../..", import.meta.url));
-const ownerUrl = testSettings.CORE_TEST_MIGRATION_DATABASE_URL;
-
-function prisma(...args: string[]): Promise<{ stdout: string }> {
-  return run("node_modules/.bin/prisma", args, {
-    cwd: root,
-    env: { ...process.env, CORE_MIGRATION_DATABASE_URL: ownerUrl },
-  });
-}
-
-/**
- * Removes everything the migrations created. The schema itself stays, because its permissions come
- * from create-databases.sh and are part of what these tests check.
- */
-async function emptyTestDatabase(): Promise<void> {
-  if (!new URL(ownerUrl).pathname.endsWith("_test")) {
-    throw new Error("CORE_TEST_MIGRATION_DATABASE_URL must be a database whose name ends in _test");
-  }
-  await owner.client.$executeRaw`
-    DO $$
-    DECLARE item record;
-    BEGIN
-      FOR item IN SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' LOOP
-        EXECUTE format('DROP TABLE public.%I CASCADE', item.name);
-      END LOOP;
-      FOR item IN
-        SELECT typname AS name FROM pg_type
-        WHERE typnamespace = 'public'::regnamespace AND typtype = 'e'
-      LOOP
-        EXECUTE format('DROP TYPE public.%I CASCADE', item.name);
-      END LOOP;
-    END
-    $$`;
-}
-
 const app = new Database(testSettings.CORE_TEST_DATABASE_URL);
 // Owns the tables, so Row-Level Security does not apply to it.
-const owner = new Database(ownerUrl);
-
-beforeAll(async () => {
-  await emptyTestDatabase();
-  await prisma("migrate", "deploy");
-}, 30_000);
+const owner = new Database(testSettings.CORE_TEST_MIGRATION_DATABASE_URL);
 
 afterAll(() => Promise.all([app.onApplicationShutdown(), owner.onApplicationShutdown()]));
 
@@ -123,31 +79,36 @@ describe("organizations", () => {
   });
 });
 
+describe("tables with an organization_id", () => {
+  it("all have Row-Level Security with the same rule", async () => {
+    const tables = await owner.client.$queryRaw<{ name: string; protected: boolean }[]>`
+      SELECT c.relname AS name, c.relrowsecurity AND EXISTS (
+        SELECT FROM pg_policies p
+        WHERE p.tablename = c.relname AND p.policyname = 'organization_only'
+          AND p.qual LIKE '%organization_id = %' AND p.with_check = p.qual
+      ) AS protected
+      FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+      WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace
+        AND a.attname = 'organization_id'`;
+    expect(tables.length).toBeGreaterThanOrEqual(7);
+    expect(tables.filter((table) => !table.protected)).toEqual([]);
+  });
+});
+
 describe("one organization", () => {
   const create = (name: string) =>
     owner.client.organization.create({ data: { name, kind: "customer" } });
 
-  /** Runs work as the app user, for one organization. */
-  function asOrganization<T>(
-    id: string,
-    work: (tx: Prisma.TransactionClient) => Promise<T>,
-  ): Promise<T> {
-    return app.client.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT set_config('app.organization_id', ${id}, true)`;
-      return work(tx);
-    });
-  }
-
   it("sees only itself", async () => {
     const [mine] = await Promise.all([create("Mine"), create("Other")]);
-    const seen = await asOrganization(mine.id, (tx) => tx.organization.findMany());
+    const seen = await app.asOrganization(mine.id, (tx) => tx.organization.findMany());
     expect(seen.map(({ id }) => id)).toEqual([mine.id]);
   });
 
   it("cannot change or delete another one", async () => {
     const [mine, other] = await Promise.all([create("Mine"), create("Other")]);
     const where = { id: other.id };
-    const changed = await asOrganization(mine.id, async (tx) => [
+    const changed = await app.asOrganization(mine.id, async (tx) => [
       await tx.organization.updateMany({ where, data: { name: "Taken" } }),
       await tx.organization.deleteMany({ where }),
     ]);
@@ -160,7 +121,7 @@ describe("one organization", () => {
   it("cannot create another one", async () => {
     const mine = await create("Mine");
     await expect(
-      asOrganization(mine.id, (tx) =>
+      app.asOrganization(mine.id, (tx) =>
         tx.organization.create({ data: { name: "Extra", kind: "customer" } }),
       ),
     ).rejects.toThrow(/row-level security/);
@@ -168,7 +129,7 @@ describe("one organization", () => {
 
   it("is not remembered after its transaction, and nothing is visible without one", async () => {
     const mine = await create("Mine");
-    await asOrganization(mine.id, (tx) => tx.organization.count());
+    await app.asOrganization(mine.id, (tx) => tx.organization.count());
     await expect(app.client.organization.count()).resolves.toBe(0);
   });
 });

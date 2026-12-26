@@ -1,6 +1,7 @@
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { loadSettings } from "@vie/service-kit";
+import { Redis } from "ioredis";
 import { z } from "zod";
 import { createApp } from "./app.js";
 import type { AppOptions } from "./app.module.js";
@@ -24,22 +25,40 @@ export interface RunningCore {
   url: string;
 }
 
-/** Starts Core on a free port, with PostgreSQL and Redis working unless told otherwise. */
-export async function startCore(options: Partial<AppOptions> = {}): Promise<RunningCore> {
-  const app = await createApp({
+export const TEST_SECRET = "only-for-tests-".repeat(3);
+
+export function testOptions(options: Partial<AppOptions> = {}): AppOptions {
+  return {
     LOG_LEVEL: "info",
     CORE_DATABASE_URL: testSettings.CORE_TEST_DATABASE_URL,
     CORE_DATABASE_POOL_SIZE: 10,
     REDIS_URL: testSettings.REDIS_URL,
+    // Nothing listens on port 1.
+    IMAGE_URL: "http://127.0.0.1:1",
+    AI_URL: "http://127.0.0.1:1",
+    INTERNAL_AUTH_SECRET: TEST_SECRET,
     logDestination: {
       write(line) {
         logLines.push(JSON.parse(line) as LogLine);
       },
     },
     ...options,
-  });
+  };
+}
+
+/** Starts Core on a free port, with PostgreSQL and Redis working unless told otherwise. */
+export async function startCore(options: Partial<AppOptions> = {}): Promise<RunningCore> {
+  const app = await createApp(testOptions(options));
   await app.listen(0, "127.0.0.1");
   return { app, url: await app.getUrl() };
+}
+
+/** Removes what a test with its own prefix left in Redis. */
+export async function deleteKeys(prefix: string): Promise<void> {
+  const redis = new Redis(testSettings.REDIS_URL);
+  const keys = await redis.keys(`${prefix}:*`);
+  if (keys.length > 0) await redis.del(keys);
+  await redis.quit();
 }
 
 /** Points a connection address at another port on this computer. */

@@ -1,0 +1,125 @@
+import type { AiChoice, Analysis, AnalysisStatus } from "@vie/contracts";
+import type { Prisma } from "../../../generated/prisma/client.js";
+import type { DatabaseTransaction } from "../../../infrastructure/index.js";
+import { statusesBefore } from "../rules/status.js";
+
+const withImages = {
+  images: { select: { imageId: true }, orderBy: { position: "asc" } },
+} satisfies Prisma.AnalysisInclude;
+export type AnalysisRow = Prisma.AnalysisGetPayload<{ include: typeof withImages }>;
+
+export async function createAnalysis(
+  tx: DatabaseTransaction,
+  analysis: { organizationId: string; profileVersionId: string; ai: AiChoice; imageId: string },
+): Promise<string> {
+  const { imageId, ...data } = analysis;
+  const { id } = await tx.analysis.create({
+    // Only the web app creates analyses until M5 adds API keys.
+    data: { ...data, source: "web" },
+  });
+  await tx.analysisImage.create({
+    data: { organizationId: data.organizationId, analysisId: id, imageId, position: 0 },
+  });
+  return id;
+}
+
+export function findAnalysis(tx: DatabaseTransaction, id: string): Promise<AnalysisRow | null> {
+  return tx.analysis.findUnique({ where: { id }, include: withImages });
+}
+
+export function getAnalysis(tx: DatabaseTransaction, id: string): Promise<AnalysisRow> {
+  return tx.analysis.findUniqueOrThrow({ where: { id }, include: withImages });
+}
+
+/** Newest first, because an ID holds its time. */
+export function listAnalyses(tx: DatabaseTransaction, before: string | undefined, count: number) {
+  return tx.analysis.findMany({
+    ...(before && { where: { id: { lt: before } } }),
+    orderBy: { id: "desc" },
+    take: count,
+    include: { ...withImages, _count: { select: { objects: true } } },
+  });
+}
+
+/** False when the analysis was already changed, so only one of two processes gets true. */
+export async function changeStatus(
+  tx: DatabaseTransaction,
+  id: string,
+  status: AnalysisStatus,
+  changes: Prisma.AnalysisUpdateManyMutationInput,
+): Promise<boolean> {
+  const { count } = await tx.analysis.updateMany({
+    where: { id, status: { in: statusesBefore(status) } },
+    data: { ...changes, status },
+  });
+  return count > 0;
+}
+
+export function findQueuedForImage(
+  tx: DatabaseTransaction,
+  imageId: string,
+): Promise<AnalysisRow[]> {
+  return tx.analysis.findMany({
+    where: { status: "queued", images: { some: { imageId } } },
+    // Always in the same order, so two processes never wait for each other.
+    orderBy: { id: "asc" },
+    include: withImages,
+  });
+}
+
+export async function findAwaitedImageIds(
+  tx: DatabaseTransaction,
+  createdBefore: Date,
+): Promise<string[]> {
+  const images = await tx.analysisImage.findMany({
+    where: { analysis: { status: "queued", createdAt: { lt: createdBefore } } },
+    distinct: ["imageId"],
+    select: { imageId: true },
+  });
+  return images.map(({ imageId }) => imageId);
+}
+
+/** Saves the public answer, and its objects as rows. */
+export async function saveResult(
+  tx: DatabaseTransaction,
+  organizationId: string,
+  result: Analysis,
+): Promise<void> {
+  await tx.analysisResult.create({
+    data: {
+      organizationId,
+      analysisId: result.id,
+      contractVersion: result.contract_version,
+      result: result as Prisma.InputJsonObject,
+      schemaValid: result.validation.schema_valid,
+      ruleViolations: result.validation.rule_violations,
+    },
+  });
+  await tx.detectedObject.createMany({
+    data: result.images.flatMap((image) =>
+      image.objects.map(({ id, label, attributes, box, confidence, execution_id }) => ({
+        id,
+        organizationId,
+        analysisId: result.id,
+        imageId: image.id,
+        label,
+        attributes,
+        boxX: box.x,
+        boxY: box.y,
+        boxWidth: box.width,
+        boxHeight: box.height,
+        confidence,
+        executionId: execution_id,
+      })),
+    ),
+  });
+}
+
+export async function findResult(
+  tx: DatabaseTransaction,
+  analysisId: string,
+): Promise<Analysis | undefined> {
+  const saved = await tx.analysisResult.findUnique({ where: { analysisId } });
+  // saveResult is the only code that writes this column.
+  return saved?.result as Analysis | undefined;
+}

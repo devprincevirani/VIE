@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common";
 import type { DependencyCheck, DependencyName } from "@vie/contracts";
-import { Database, RedisConnection } from "../../infrastructure/index.js";
+import { AiService, Database, ImageService, RedisConnection } from "../../infrastructure/index.js";
 
 const TIMEOUT_MS = 1_500;
 
@@ -13,6 +13,8 @@ export class DependencyChecks implements OnApplicationBootstrap {
   constructor(
     private readonly database: Database,
     private readonly redis: RedisConnection,
+    private readonly image: ImageService,
+    private readonly ai: AiService,
   ) {}
 
   /** Puts a dependency that is down when Core starts in the log. */
@@ -21,7 +23,13 @@ export class DependencyChecks implements OnApplicationBootstrap {
   }
 
   async run(): Promise<DependencyCheck[]> {
-    return Promise.all([this.checkDatabase(), this.#check("redis", this.redis)]);
+    return Promise.all([
+      this.checkDatabase(),
+      this.#check("redis", this.redis),
+      this.#check("image", this.image),
+      this.#check("ai", this.ai),
+      this.#check("local_ai", { ping: () => this.ai.pingLocalModel() }),
+    ]);
   }
 
   checkDatabase(): Promise<DependencyCheck> {
