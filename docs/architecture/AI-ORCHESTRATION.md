@@ -66,7 +66,7 @@ The unique key for a step is its analysis, task, photo and attempt.
 
 | Problem | What happens |
 |---|---|
-| The provider is busy or slow | The AI service tries again within the step's time |
+| The provider is busy or slow | The AI service tries again within the step's time. Other deployments are not affected. |
 | The answer has the wrong format | One more try, then the step fails |
 | A step fails and has a fallback | Core sends it once to the fallback |
 | A required step fails | The analysis fails, and finished results are kept |

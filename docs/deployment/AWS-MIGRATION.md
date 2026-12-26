@@ -31,7 +31,7 @@ BullMQ works on ElastiCache, so the message system stays the same. It needs:
 | Area | Check |
 |---|---|
 | Uploads | S3 accepts uploads from the web app, and enforces the size limit |
-| Connections | All services together stay below the database's connection limit |
+| Connections | All services together stay below the database's connection limit. Each service's pool size is a setting. |
 | Shutdown | A service finishes or hands back its work before AWS stops it |
 | Network | Image, AI and Vision cannot be reached from the internet |
 | Backups | A restore works, and its time is known |

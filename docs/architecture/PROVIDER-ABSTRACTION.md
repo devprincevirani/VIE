@@ -26,7 +26,7 @@ The task types and the `VisionModelAdapter` interface are in [section 5.1 of the
 | Confidence | `null` unless the model gives a score. The ability list says what kind of score it is. |
 | JSON support | Strict where the provider offers it. The output is checked either way. |
 | Sending photos | Some accept links and some need the file itself. The adapter reads the model copy and sends what is needed. |
-| Limits | Stored for each deployment. The AI service slows down before reaching them. |
+| Limits | Stored for each deployment and applied to its own queue, so all AI workers share them. See [Service boundaries](SERVICE-BOUNDARIES.md#queues-inside-the-ai-service). |
 | Outlines | The adapter converts masks to a list of points |
 
 ### Before each call
@@ -41,10 +41,11 @@ The AI service refuses to continue unless:
 ### Adding a provider
 
 1. Use the OpenAI-compatible adapter if the provider supports that format. Otherwise write a new one in `services/ai/src/adapters/`.
-2. Save real answers, including errors and badly formed output, and use them in the shared adapter tests.
-3. Record the license, data terms, prices and limits.
-4. Leave customer photos off until the data terms are checked.
-5. Evaluate it on a locked dataset.
+2. Add it to the one place that chooses an adapter for a deployment.
+3. Save real answers, including errors and badly formed output, and use them in the shared adapter tests.
+4. Record the license, data terms, prices and limits.
+5. Leave customer photos off until the data terms are checked.
+6. Evaluate it on a locked dataset.
 
 ### Adding a Hugging Face model
 

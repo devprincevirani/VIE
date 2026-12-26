@@ -113,6 +113,16 @@ An ID from another service has no foreign key. The code must handle a record tha
 - Migrations run before the new version of a service starts.
 - To rename or remove a column, first release code that no longer uses it, then remove it in a later release.
 
+## Connections
+
+Each process opens at most its pool size, which is 10 unless a setting such as `CORE_DATABASE_POOL_SIZE` changes it. Copies, processes and pool size multiply: three services with two processes each, in two copies, can open 120 connections. PostgreSQL allows 100 by default. Lower the pool size or add a connection pooler before adding many copies. The design allows a pooler, because the organization is set inside each transaction and not on the connection. Test it before using it.
+
 ## Growth
 
-Ten thousand photos a day, analyzed one at a time, is about 3.7 million analyses a year, which PostgreSQL handles well with the listed indexes. `model_executions.raw_output` will grow fastest. Move old raw answers to file storage when that table becomes slow or costly.
+Ten thousand photos a day, analyzed one at a time, is about 3.7 million analyses a year, which PostgreSQL handles well with the listed indexes.
+
+| Table | Why it grows | When it becomes slow or costly |
+|---|---|---|
+| `model_executions` | Uses the most space, because of `raw_output` | Move old raw answers to file storage |
+| `detected_objects` | Has the most rows. At 10 objects a photo, that is about 37 million a year. | Split it by time. UUIDv7 IDs are in time order, so the IDs do not change. |
+| Message tables | Every message adds rows | A [daily job](../architecture/SERVICE-BOUNDARIES.md#cleaning-up) deletes old ones from M2 |

@@ -149,6 +149,10 @@ Each service has one BullMQ queue where it receives messages. A message name sta
 
 **Status:** job status lives in PostgreSQL. The queue only delivers work, and nobody reads status from it.
 
+**Model calls:** the AI service passes each step to an internal queue for its deployment. That queue holds the provider's limits, so a slow or limited provider delays only its own steps.
+
+**Cleaning up:** a daily job deletes sent messages after 7 days, IDs of handled messages after 30 days, and saved answers for repeated requests after 24 hours.
+
 ## 3.4 Inside Core
 
 Core is one service with separate modules:
@@ -165,7 +169,9 @@ Core is one service with separate modules:
 
 A module uses another module only through its public functions, never through its tables. An automatic check enforces this. If one module later needs to run separately, it can become a service without a rewrite.
 
-Core, Image and AI each run two processes from the same code: one answers requests and one does background work.
+Every module in Core, Image and AI has the same folders: `http`, `messages`, `use-cases`, `rules` and `data`. [Code structure](docs/architecture/CODE-STRUCTURE.md) explains them and lists the design patterns VIE uses.
+
+Core, Image and AI each run two processes from the same code: one answers requests and one does background work. Both can run in several copies.
 
 ---
 
@@ -731,16 +737,16 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 | Table | Org | Main columns | Unique or indexed | Added in |
 |---|---|---|---|---|
 | `models` | | name, provider, license, commercial_use_approved, capabilities | Unique provider and name | M2 |
-| `model_deployments` | | model_id, name, model_identifier, revision, hosting, endpoint, credential_ref, customer_photos_allowed, input_price_micros, output_price_micros, health_status, enabled | Unique name | M2 |
+| `model_deployments` | | model_id, name, model_identifier, revision, hosting, endpoint, credential_ref, customer_photos_allowed, input_price_micros, output_price_micros, requests_per_minute, max_running_calls, health_status, enabled | Unique name | M2 |
 | `model_executions` | Yes | deployment_id, idempotency_key, task_type, status, raw_output, output, model_revision, input_tokens, output_tokens, cost_micros, latency_ms, error_type | Unique idempotency_key, organization and time | M2 |
 
 ## 12.7 In every database
 
-| Table | Use | Added in |
-|---|---|---|
-| `outbox_messages` | Messages waiting to be sent | M2 |
-| `processed_messages` | Messages already handled | M2 |
-| `idempotency_records` | Saved answers for repeated requests | M2 |
+| Table | Use | Kept for | Added in |
+|---|---|---|---|
+| `outbox_messages` | Messages waiting to be sent | 7 days after sending | M2 |
+| `processed_messages` | Messages already handled | 30 days | M2 |
+| `idempotency_records` | Saved answers for repeated requests | 24 hours | M2 |
 
 ## 12.8 Rules
 
@@ -761,7 +767,7 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 - Companies use an API key. The web app uses a session cookie.
 - Slow work answers `202` with an ID.
 - Lists use a cursor, not page numbers.
-- `POST` requests that create or charge for something accept an `Idempotency-Key` header, so a repeat does not run twice.
+- `POST` requests that create or charge for something accept an `Idempotency-Key` header, so a repeat within 24 hours does not run twice.
 - Errors follow the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) format, with a stable `code`, a clear message and the request ID.
 - `429` answers say when to try again.
 - The documentation is generated from the same contracts the code uses, at `/api/docs`.
@@ -897,6 +903,7 @@ A lawyer must review the terms, the privacy policy and the data agreements befor
 - Failed work is retried with longer waits, then moved to a failed list that an administrator can see.
 - If a provider keeps failing, the AI service stops calling it for a short time.
 - Services finish or hand back current work before stopping.
+- Core is ready for requests when PostgreSQL works. Redis being down does not take Core offline.
 - Every log line has a request ID, and an analysis ID when there is one.
 - From M7, alerts cover failed analyses, waiting work, provider errors, cost and backups.
 
@@ -919,6 +926,10 @@ Plan for 1,000 to 10,000 photos a day. Ten thousand a day is about 7 a minute on
 | Availability, after public launch | 99.9% a month |
 
 Provider limits will be reached before VIE's own. Check them before promising a volume to a customer.
+
+One company's large upload must not delay the others. Core sends work for each organization only up to its plan's limit on running analyses.
+
+[Architecture](docs/architecture/ARCHITECTURE.md#growing) lists what to do at larger volumes.
 
 ---
 
@@ -998,7 +1009,7 @@ vie/
 | `infrastructure` | Storage, message, secret and email interfaces with their adapters |
 | `observability` | Logs and tracing |
 
-Shared packages contain no business rules. Create each folder and interface only when a milestone needs it. `storage/` and model files stay out of git.
+Every module has the shape in [Code structure](docs/architecture/CODE-STRUCTURE.md). Shared packages contain no business rules. Create each folder and interface only when a milestone needs it. `storage/` and model files stay out of git.
 
 ---
 
@@ -1019,6 +1030,7 @@ INTERNAL_AUTH_SECRET=
 
 CORE_DATABASE_URL=postgresql://vie_core_app:vie_local@localhost:5433/vie_core
 CORE_MIGRATION_DATABASE_URL=postgresql://vie_core_owner:vie_local@localhost:5433/vie_core
+CORE_DATABASE_POOL_SIZE=10
 IMAGE_DATABASE_URL=postgresql://vie_image_app:vie_local@localhost:5433/vie_image
 IMAGE_MIGRATION_DATABASE_URL=postgresql://vie_image_owner:vie_local@localhost:5433/vie_image
 AI_DATABASE_URL=postgresql://vie_ai_app:vie_local@localhost:5433/vie_ai
@@ -1065,7 +1077,7 @@ Each milestone ends with something a person can see and test. Do not start the n
 
 - Image service: upload, checks, HEIC, copies, local storage.
 - AI service: Gemini adapter, deployments, model call records, customer photo setting.
-- Messages and internal tokens between services.
+- Messages and internal tokens between services, a queue for each deployment, and daily cleaning up.
 - Core: analyses with one step, output format, a built-in renovation profile.
 - Playground and analysis screens.
 
@@ -1074,6 +1086,9 @@ Each milestone ends with something a person can see and test. Do not start the n
 - JPEG and iPhone HEIC photos both work, and boxes appear in the right place on rotated photos.
 - Damaged and fake image files are rejected clearly.
 - Stopping any service during an analysis does not lose or repeat it.
+- With two copies of every background process running, no message is lost and none has an effect twice.
+- A test with two deployments shows that one at its limit does not delay the other.
+- A check stops a module from querying another module's tables, and has been seen to fail.
 - Real cost and time per photo are recorded.
 
 M2 and M3 run only on this Mac, accept local connections only, and use one test organization. There is no sign-in yet.
@@ -1178,7 +1193,7 @@ If M3 shows that Gemini cannot find objects well enough, move this milestone bef
 | Contract | Each service accepts and sends what `contracts` describes |
 | Adapter | Saved provider answers, including bad ones. Live tests are separate and optional. |
 | Company separation | Attempts to reach another company's data on every endpoint |
-| Architecture | No imports between services, no provider libraries outside adapters, no access to another module's tables |
+| Architecture | No imports between services, no provider libraries outside adapters, no database or framework in business rules, no access to another module's tables |
 | End to end | Upload, analyze, view, correct, publish |
 | Evaluation | Accuracy on a locked dataset. A slow, paid test, so run it on request. |
 | Failure | Stop a service, delay a provider, send a message twice |

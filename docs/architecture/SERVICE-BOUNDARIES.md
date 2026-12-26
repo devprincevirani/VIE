@@ -28,7 +28,7 @@ Only Core is public. The exception is short-lived file links: they point to the 
 
 ## Messages
 
-Each service has one BullMQ queue. A message name starts with its receiver.
+Each service has one BullMQ queue where it receives messages. A message name starts with its receiver.
 
 | Message | From | To | Contains |
 |---|---|---|---|
@@ -44,15 +44,39 @@ Each service has one BullMQ queue. A message name starts with its receiver.
 
 Every message also has an ID, a time, an organization ID and a request ID. Messages never contain photos, file links or keys.
 
+## Queues inside the AI service
+
+When a provider says "too many requests", BullMQ pauses the whole queue. With one queue for every model, a limit at Groq would also stop Gemini, and a cancel message would wait behind slow model calls. So the AI service has one more queue for each deployment:
+
+1. The handler of `ai.run-step.v1` saves the step and passes it to its deployment's queue. This takes milliseconds.
+2. A worker takes the step from that queue and calls the model, unless the step was cancelled or its time has run out.
+3. The queue holds the deployment's limits for calls per minute and calls at once. All AI workers share them.
+
+Core does not know about these queues, so they can change without changing a contract.
+
+## Fair use
+
+Core counts each organization's running analyses and sends new steps only while it is below its plan's `max_running_analyses`. The rest wait in PostgreSQL. One company's large upload therefore cannot fill the queues for everyone. This starts with plans in M5.
+
 ## Reliable delivery
 
 1. The sender saves the message in `outbox_messages`, in the same transaction as its own change.
-2. A background process adds it to the receiver's queue, then marks it sent.
+2. A background process adds it to the receiver's queue, then marks it sent. When several copies run, each locks the rows it takes and skips rows that another copy has locked.
 3. The receiver saves the message ID in `processed_messages`, in the same transaction as its own change.
 4. If the ID is already there, the receiver does nothing.
 5. A message that keeps failing moves to a failed list, where an administrator can retry it.
 
 A model call cannot be part of a database transaction. The AI service therefore saves the call as started, using the step as a unique key, before it contacts the provider. After a crash, a step may be paid for twice, but only one result is kept.
+
+### Cleaning up
+
+A daily job in each service deletes old rows, so these tables stay small:
+
+| Table | Deleted |
+|---|---|
+| `outbox_messages` | 7 days after sending. Unsent messages are never deleted. |
+| `processed_messages` | After 30 days, which is longer than a message can be sent again |
+| `idempotency_records` | After 24 hours |
 
 ## Internal tokens
 
@@ -68,7 +92,7 @@ M2 uses one shared secret. Before hosting in M7, each service gets its own key p
 | Image | Uploads fail. Existing results open without photos. Running analyses retry until their time limit. |
 | AI | New analyses wait until their time limit |
 | Vision | Profiles that use it fail or use their fallback |
-| Redis | New work stays in the database and is sent when Redis returns |
+| Redis | New work stays in the database and is sent when Redis returns. Core still reports that it is ready. |
 
 ## Changing a contract
 

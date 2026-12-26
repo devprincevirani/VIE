@@ -1,0 +1,107 @@
+# Code structure
+
+Where code goes inside a service, and which design patterns VIE uses. How the services fit together is in [Architecture](ARCHITECTURE.md).
+
+**Status:** the checks exist since M1. The first module with this shape comes in M2.
+
+## The shape of a module
+
+Core, Image and AI all use the same shape:
+
+```text
+services/core/src/modules/analyses/
+├── index.ts              the only file other modules may import
+├── analyses.module.ts    connects the parts
+├── http/                 controllers
+├── messages/             message handlers
+├── use-cases/            one file for each action, such as start-analysis.ts
+├── rules/                decisions
+└── data/                 database queries
+```
+
+| Folder | Does | May use |
+|---|---|---|
+| `http/`, `messages/` | Reads the request or message, then calls one use case | `use-cases/` |
+| `use-cases/` | Checks permission, opens the transaction, and calls rules and queries | `rules/`, `data/`, interfaces, another module's `index.ts` |
+| `rules/` | Decides, using only the data it is given | `packages/contracts` and Zod |
+| `data/` | Reads and writes this module's own tables | The database |
+
+- Create a folder when it gets its first file. A small module, such as `status`, stays flat.
+- Tests sit next to the file they test. Rules need no database, so their tests are fast.
+- AI provider code goes in `services/ai/src/adapters/`. Code that several services need goes in `packages/`.
+
+## What is checked
+
+`pnpm check` fails when:
+
+| Rule | Stops |
+|---|---|
+| `no-imports-between-services` | A service importing another service |
+| `modules-use-public-functions` | Importing another module's private files |
+| `rules-stay-pure` | `rules/` using a database, a framework or another folder |
+| `use-cases-do-not-use-entry-points` | `use-cases/` using `http/` or `messages/` |
+| `provider-libraries-only-in-adapters` | AI and hosting libraries outside adapters |
+| `queue-library-only-in-infrastructure` | BullMQ outside `packages/infrastructure` |
+
+The rules are in `.dependency-cruiser.cjs`. From M2, another check stops a module from querying another module's tables.
+
+## Design patterns
+
+Use a pattern to solve a problem you can name. If you cannot name the problem, write the simple version.
+
+### In the code since M1
+
+| Pattern | Where |
+|---|---|
+| Singleton, Dependency Injection | NestJS creates one `Database` and one `RedisConnection`, and passes them to the classes that need them |
+| Factory | `createApp` and `createLoggingModule`, as simple functions |
+| Builder | The API documentation settings in `docs.ts` |
+| Object Pool, Lazy Initialization | Database connections are reused, and the first one opens when it is needed |
+| Adapter | `PrismaPg` connects Prisma to the PostgreSQL driver |
+| Facade | Each module's `index.ts` |
+| Observer | Reacting to Redis connection errors |
+| Chain of Responsibility | A request passes through logging, checks, the controller and error handling |
+
+### Added later
+
+| Pattern | Problem it solves | Where | From |
+|---|---|---|---|
+| Adapter | Every AI provider has its own format | `services/ai/src/adapters/` | M2 |
+| Strategy | One provider must be replaceable by another | `VisionModelAdapter`, `FileStorage` | M2 |
+| Factory | Something must choose the adapter for a deployment, in one place | AI service | M2 |
+| State | A finished analysis must not start running again | One table of allowed changes in `analyses/rules/` | M2 |
+| Command | Work must be saved, sent, repeated and cancelled | Messages such as `ai.run-step.v1` | M2 |
+| Repository | Queries must be easy to find and change | `data/` | M2 |
+| Event-Driven Architecture | Slow work must not block a request | Messages between services | M2 |
+| Outbox and Inbox | A crash must not lose a message, and a repeat must do nothing | `packages/infrastructure` | M2 |
+| Unit of Work | Everything in a transaction must belong to one organization | `Database.asOrganization()` | M2 |
+| Bulkhead | A slow provider must not block the others | One queue for each deployment | M2 |
+| Proxy | A provider that keeps failing must get a pause | Around an adapter in the AI service | M3 |
+| Mediator | Steps must run in the right order without knowing each other | Core `analyses` | M3, M5 |
+| Observer | Customers' systems must hear when an analysis finishes | Webhooks | M5 |
+
+A repository here is a plain class. Create an interface only when there are two real versions, such as files on disk and files in S3.
+
+### Not used
+
+Abstract Factory, Bridge, Composite, CQRS, Event Sourcing, Flyweight, Memento, Prototype, Template Method and Visitor solve problems VIE does not have. A base repository that every module extends is also left out, because it hides what each query does.
+
+## Adding a module
+
+1. Create `modules/<name>/` with `index.ts` and `<name>.module.ts`, and add the module to `app.module.ts`.
+2. Write the rule and its test first, then the use case, the query and the controller.
+3. Export from `index.ts` only what another module needs.
+4. Give every table with customer data an `organization_id` and Row-Level Security in its first migration.
+5. Run `pnpm check`.
+
+## Adding a message
+
+1. Add its format to `packages/contracts`, with a version in the name.
+2. Send it from a use case, in the same transaction as the change that caused it.
+3. Handle it in the receiver's `messages/` folder by calling a use case.
+4. Test that receiving it twice has the same effect as receiving it once.
+5. Add it to the table in [Service boundaries](SERVICE-BOUNDARIES.md#messages).
+
+## Adding an AI provider
+
+Follow [Provider abstraction](PROVIDER-ABSTRACTION.md#adding-a-provider). Nothing outside the AI service changes.

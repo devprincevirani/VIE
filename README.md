@@ -104,6 +104,7 @@ Run `pnpm check` before saving changes to git. More commands and help with probl
 | [Specification](VIE-MASTER-SPECIFICATION.md) | What VIE does and what gets built. Start here. |
 | [Development rules](DEVELOPMENT-RULES.md) | Everyday rules for working on the code |
 | [Architecture](docs/architecture/ARCHITECTURE.md) | How the parts fit together, and why |
+| [Code structure](docs/architecture/CODE-STRUCTURE.md) | Where code goes, and which design patterns are used |
 | [Service boundaries](docs/architecture/SERVICE-BOUNDARIES.md) | What each service owns, and how they talk |
 | [Data flow](docs/architecture/DATA-FLOW.md) | What happens to a photo from upload to result |
 | [AI orchestration](docs/architecture/AI-ORCHESTRATION.md) | How a profile becomes model calls |
