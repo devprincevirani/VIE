@@ -16,7 +16,7 @@ export interface Part {
   name: string;
   purpose: string;
   state: PartState;
-  /** null when unknown. */
+  /** null when it was not measured. */
   latencyMs: number | null;
 }
 
@@ -63,16 +63,23 @@ export function describeStatus(result: StatusResult | null): StatusView {
         "Core is not running",
         "The web app works, but it cannot reach Core. VIE cannot do anything without Core.",
         [
-          START_VIE,
-          { text: "If VIE is already running there, look for an error message from Core." },
+          { text: "If VIE has just started, wait a few seconds. This page keeps checking." },
+          RESTART_VIE,
+          {
+            text: "If this stays, look in Terminal for an error in the lines that start with [core].",
+          },
         ],
       );
-    case "core-silent":
-      return describeCoreProblem(
-        "Core is not answering",
-        `Core did not reply within ${TIME_LIMIT_MS / 1000} seconds. It may still be starting.`,
-        [{ text: "Wait a minute. This page keeps checking." }, RESTART_VIE],
-      );
+    case "silent":
+      return {
+        tone: "bad",
+        headline: "VIE is not answering",
+        detail: `There was no reply within ${TIME_LIMIT_MS / 1000} seconds. VIE may still be starting.`,
+        steps: [{ text: "Wait a minute. This page keeps checking." }, RESTART_VIE],
+        // The web app or Core could be the one that is stuck.
+        parts: listParts(everyPart("unknown")),
+        requestId: null,
+      };
     case "core-invalid":
       return describeCoreProblem(
         "Core is not answering correctly",
@@ -101,12 +108,9 @@ export function describeStatus(result: StatusResult | null): StatusView {
   }
 }
 
-function describeAnswer({
-  status,
-  coreLatencyMs,
-}: Extract<StatusResult, { outcome: "answered" }>): StatusView {
+function describeAnswer({ status }: Extract<StatusResult, { outcome: "answered" }>): StatusView {
   const states = everyPart("working");
-  const latencies: Partial<Record<PartId, number | null>> = { core: coreLatencyMs };
+  const latencies: Partial<Record<PartId, number | null>> = {};
   for (const check of status.checks) {
     if (check.status === "unavailable") states[check.name] = "failed";
     latencies[check.name] = check.latency_ms;

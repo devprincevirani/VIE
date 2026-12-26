@@ -9,6 +9,18 @@ async function openWorkingPage(page: Page) {
   await expect(page.getByRole("heading", { name: "Everything is working" })).toBeVisible();
 }
 
+async function expectAccessible(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations.map(({ id, nodes }) => `${id}: ${nodes.length}`)).toEqual([]);
+}
+
+async function expectNoSidewaysScroll(page: Page) {
+  const extraWidth = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(extraWidth).toBe(0);
+}
+
 test("shows that every part works", async ({ page }) => {
   const problems: string[] = [];
   page.on("console", (message) => {
@@ -61,18 +73,32 @@ for (const colorScheme of ["light", "dark"] as const) {
   test(`has no accessibility problems in ${colorScheme} mode`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await openWorkingPage(page);
-    const { violations } = await new AxeBuilder({ page }).analyze();
-    expect(violations.map(({ id, nodes }) => `${id}: ${nodes.length}`)).toEqual([]);
+    await expectAccessible(page);
+  });
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`explains in ${colorScheme} mode that Core stopped`, async ({ page }) => {
+    // The answer that the web app gives when it cannot reach Core.
+    await page.route("**/api/v1/status", (route) =>
+      route.fulfill({ status: 500, contentType: "text/plain", body: "Internal Server Error" }),
+    );
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Core is not running" })).toBeVisible();
+
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+    await page.addStyleTag({ content: "html { font-size: 200% }" });
+    await expectNoSidewaysScroll(page);
   });
 }
 
 test("fits a very small screen", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await openWorkingPage(page);
-  const extraWidth = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
-  expect(extraWidth).toBe(0);
+  await expectNoSidewaysScroll(page);
 });
 
 test("the API explains an unknown address", async ({ request }) => {

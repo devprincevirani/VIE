@@ -35,10 +35,7 @@ export function SystemStatus() {
             <h2 id="parts" className="text-title font-bold">
               What was checked
             </h2>
-            <p
-              id="last-check"
-              className="flex flex-wrap gap-x-4 pt-1 text-small text-ink-soft tabular-nums"
-            >
+            <p className="flex flex-wrap gap-x-4 pt-1 text-small text-ink-soft tabular-nums">
               {last ? (
                 <span>
                   Last checked{" "}
@@ -54,7 +51,6 @@ export function SystemStatus() {
           </div>
           <button
             type="button"
-            aria-describedby="last-check"
             aria-disabled={askedToCheck}
             onClick={() => void checkNow()}
             className="min-h-11 min-w-30 cursor-pointer rounded-control border border-transparent bg-ink px-4 font-semibold text-ground transition-[background-color,translate] duration-150 hover:bg-ink-soft active:translate-y-px aria-disabled:cursor-default aria-disabled:bg-ink-soft"
@@ -118,7 +114,7 @@ function WhatToDo({ steps }: { steps: Step[] }) {
             {command !== undefined && (
               <>
                 {" "}
-                <code className="rounded-code bg-ground px-2 py-1 font-mono text-small whitespace-nowrap text-ink select-all">
+                <code className="inline-block rounded-code bg-ground px-2 py-1 font-mono text-small text-ink select-all">
                   {command}
                 </code>
               </>

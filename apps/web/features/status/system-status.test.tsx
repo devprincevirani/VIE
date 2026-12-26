@@ -2,6 +2,7 @@ import { type StatusResponse } from "@vie/contracts";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TIME_LIMIT_MS } from "./check-status";
+import { type Tone } from "./describe-status";
 import { REPEAT_AFTER_MS } from "./status-checks";
 import { SystemStatus } from "./system-status";
 
@@ -59,11 +60,12 @@ describe("what the page shows", () => {
   it("shows that everything works, with times and the request ID", async () => {
     await open();
 
-    expectVerdict("Everything is working");
+    expectVerdict("Everything is working", "ok");
     expectParts(["Working", "Working", "Working", "Working"]);
     expect(within(part("PostgreSQL")).getByText("Answered in 3 ms")).toBeTruthy();
     expect(within(part("Redis")).getByText("Answered in under 1 ms")).toBeTruthy();
-    expect(within(part("Core")).getByText(/^Answered in/)).toBeTruthy();
+    // Only the databases are timed on their own.
+    expect(within(part("Core")).queryByText(/^Answered in/)).toBeNull();
     expect(within(part("Web app")).queryByText(/^Answered in/)).toBeNull();
     expect(screen.getByText("req-1")).toBeTruthy();
     expect(screen.getByText(/^Last checked/).querySelector("time")).not.toBeNull();
@@ -78,7 +80,7 @@ describe("what the page shows", () => {
     reply = json(answer(stopped));
     await open();
 
-    expectVerdict(headline);
+    expectVerdict(headline, "warn");
     expectParts(["Working", "Working", ...states]);
     expect(screen.getByText("pnpm infra:up")).toBeTruthy();
   });
@@ -101,8 +103,10 @@ describe("what the page shows", () => {
     reply = broken;
     await open();
 
-    expectVerdict(headline);
+    expectVerdict(headline, "bad");
     expectParts(["Working", "Not working", "Unknown", "Unknown"]);
+    // The web app answered, so VIE still runs in Terminal and must stop before it starts again.
+    expect(screen.getByText(/stop VIE with Control\+C, then run/)).toBeTruthy();
     expect(screen.getByText("pnpm dev")).toBeTruthy();
   });
 
@@ -124,22 +128,22 @@ describe("what the page shows", () => {
     expect(screen.getByText("req-9")).toBeTruthy();
   });
 
-  it("gives up on a silent Core after the time limit", async () => {
+  it("gives up after the time limit, and does not guess which part is stuck", async () => {
     reply = NEVER_ANSWERS;
     await open();
     await wait(TIME_LIMIT_MS - 1);
-    expectVerdict("Checking VIE");
+    expectVerdict("Checking VIE", "idle");
 
     await wait(1);
-    expectVerdict("Core is not answering");
-    expectParts(["Working", "Not working", "Unknown", "Unknown"]);
+    expectVerdict("VIE is not answering", "bad");
+    expectParts(["Unknown", "Unknown", "Unknown", "Unknown"]);
   });
 
   it("says the web app stopped when nothing answers", async () => {
     reply = NO_CONNECTION;
     await open();
 
-    expectVerdict("The web app is not running");
+    expectVerdict("The web app is not running", "bad");
     expectParts(["Not working", "Unknown", "Unknown", "Unknown"]);
   });
 
@@ -147,7 +151,7 @@ describe("what the page shows", () => {
     const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     reply = NO_CONNECTION;
     await open();
-    expectVerdict("This device is offline");
+    expectVerdict("This device is offline", "idle");
     expectParts(["Unknown", "Unknown", "Unknown", "Unknown"]);
 
     onLine.mockReturnValue(true);
@@ -166,6 +170,22 @@ describe("what the page shows", () => {
 });
 
 describe("when it checks", () => {
+  it("never accepts a saved answer", async () => {
+    await open();
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ cache: "no-store" });
+  });
+
+  it("checks at once when the network is lost", async () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    await open();
+
+    onLine.mockReturnValue(false);
+    reply = NO_CONNECTION;
+    fireEvent(window, new Event("offline"));
+    await wait(0);
+    expectVerdict("This device is offline", "idle");
+  });
+
   it("repeats by itself, and shows a failure and the recovery", async () => {
     await open();
     reply = json(answer(["database"]));
@@ -269,6 +289,7 @@ describe("what a screen reader hears", () => {
     // The request ID is new in every answer, as it is in real life.
     reply = () => json({ ...answer(), request_id: `req-${++count}` })();
     await open();
+    expect(screen.getByRole("status").getAttribute("aria-atomic")).toBe("true");
     const changes = watchForChanges(screen.getByRole("status"));
 
     await wait(REPEAT_AFTER_MS * 3);
@@ -281,6 +302,11 @@ describe("what a screen reader hears", () => {
 
     await wait(REPEAT_AFTER_MS * 3);
     expect(changes()).toBe(0);
+  });
+
+  it("hears no clock time on the button that has focus", async () => {
+    await open();
+    expect(checkNowButton().hasAttribute("aria-describedby")).toBe(false);
   });
 });
 
@@ -321,9 +347,10 @@ function setHidden(value: boolean) {
   fireEvent(document, new Event("visibilitychange"));
 }
 
-function expectVerdict(headline: string) {
-  const verdict = within(screen.getByRole("status"));
-  expect(verdict.getByRole("heading", { level: 2 }).textContent).toBe(headline);
+function expectVerdict(headline: string, tone?: Tone) {
+  const verdict = screen.getByRole("status");
+  expect(within(verdict).getByRole("heading", { level: 2 }).textContent).toBe(headline);
+  if (tone !== undefined) expect(verdict.closest(`.bg-${tone}-band`)).not.toBeNull();
 }
 
 /** In the order of the page: web app, Core, PostgreSQL, Redis. */
