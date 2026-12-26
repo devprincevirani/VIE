@@ -45,6 +45,23 @@ module.exports = {
       },
     },
     {
+      name: "rules-stay-pure",
+      comment: "Business rules only decide. Pass them the data they need from a use case.",
+      severity: "error",
+      from: {
+        path: "^(services/[^/]+/src/modules/[^/]+/rules)/",
+        pathNot: "\\.test\\.ts$",
+      },
+      to: { pathNot: "(^$1/|^packages/contracts/|(^|/)node_modules/zod/|^zod)" },
+    },
+    {
+      name: "use-cases-do-not-use-entry-points",
+      comment: "Controllers and message handlers call use cases, never the other way around.",
+      severity: "error",
+      from: { path: "^(services/[^/]+/src/modules/[^/]+)/use-cases/" },
+      to: { path: "^$1/(http|messages)/" },
+    },
+    {
       name: "provider-libraries-only-in-adapters",
       comment: "AI and hosting providers must be replaceable, so their libraries stay in adapters.",
       severity: "error",
@@ -55,6 +72,17 @@ module.exports = {
       to: {
         path: "(^|/)(@google/(genai|generative-ai)|@google-cloud/|@aws-sdk/|@azure/|openai|groq-sdk|ollama|@anthropic-ai/)",
       },
+    },
+    {
+      name: "queue-library-only-in-infrastructure",
+      comment:
+        "Services send and receive through packages/infrastructure, so the queue can change.",
+      severity: "error",
+      from: {
+        path: "^(apps|packages|services)/",
+        pathNot: "^packages/infrastructure/src/",
+      },
+      to: { path: "(^|/)bullmq(/|$)" },
     },
     {
       name: "no-circular-imports",

@@ -36,7 +36,14 @@ describe("boundary rules", () => {
     ["packages-do-not-use-services", "packages/observability/src/uses-core.ts"],
     ["contracts-stay-small", "packages/contracts/src/uses-node.ts"],
     ["modules-use-public-functions", "services/core/src/modules/analyses/bad.ts"],
+    ["rules-stay-pure", "services/core/src/modules/analyses/rules/uses-database.ts"],
+    ["rules-stay-pure", "services/core/src/modules/analyses/rules/uses-framework.ts"],
+    [
+      "use-cases-do-not-use-entry-points",
+      "services/core/src/modules/analyses/use-cases/uses-controller.ts",
+    ],
     ["provider-libraries-only-in-adapters", "services/core/src/calls-gemini.ts"],
+    ["queue-library-only-in-infrastructure", "services/core/src/uses-queue.ts"],
     ["no-circular-imports", "packages/observability/src/circle-a.ts"],
     ["no-missing-imports", "services/core/src/missing.ts"],
   ])("%s catches a violation", (rule, file) => {
@@ -48,7 +55,7 @@ describe("boundary rules", () => {
     expect([...tested].sort()).toEqual(config.forbidden.map((rule) => rule.name).sort());
   });
 
-  it("allows a module's index, an adapter's library and the web app's contracts", () => {
+  it("allows what each place is meant to use", () => {
     const allowed = found.filter(
       (entry) => entry.includes("/good.") && !entry.startsWith("no-missing-imports"),
     );
