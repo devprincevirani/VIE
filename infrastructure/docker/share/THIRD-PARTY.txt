@@ -1,0 +1,54 @@
+PROGRAMS OF OTHERS IN VIE
+
+The full license texts are in the folder "licenses". We did not change any of these programs.
+
+LFM3-VL-2B, the local AI model (Liquid AI, Inc.)
+  License: LFM Open License v1.0. File: LFM-Open-License-1.0.txt
+  Commercial use is allowed only for companies with a yearly revenue below 10 million US dollars.
+  Not in this file: the first start downloads it from https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF
+
+llama.cpp, runs the model
+  License: MIT. File: llama.cpp-MIT.txt
+  Source: https://github.com/ggml-org/llama.cpp (build b13709)
+
+libheif-js 1.23.7, opens HEIC photos (libheif and libde265)
+  License: LGPL-3.0. Files: LGPL-3.0.txt and GPL-3.0.txt
+  Source: https://github.com/catdad-experiments/libheif-js and https://github.com/strukturag/libheif
+  It is a separate library in the image "services", so you may replace it with your own version.
+
+sharp 0.35.6, changes photos
+  License: Apache-2.0. File: Apache-2.0.txt
+  Source: https://github.com/lovell/sharp
+
+libvips 8.18.8 and the libraries inside it, used by sharp
+  License: LGPL-3.0. Files: LGPL-3.0.txt and GPL-3.0.txt
+  Source: https://github.com/libvips/libvips and https://github.com/lovell/sharp-libvips
+  The licenses of the libraries inside it are listed in the second address (THIRD-PARTY-NOTICES.md).
+  It is a separate library in the images "services" and "web", so you may replace it with your own
+  version.
+
+Redis 8, keeps the waiting work
+  License: your choice of RSALv2, SSPLv1 or AGPL-3.0. We share it under AGPL-3.0. File: Redis.txt
+  Source: https://github.com/redis/redis
+
+PostgreSQL 18, the database
+  License: PostgreSQL License. File: PostgreSQL.txt
+  Source: https://www.postgresql.org/ftp/source/
+
+Node.js 26, runs VIE
+  License: MIT and others. File: Node.js.txt
+  Source: https://github.com/nodejs/node
+
+Debian and Ubuntu packages are the base of the images.
+  Licenses: in each image, in /usr/share/doc/<package>/copyright
+  Source: https://sources.debian.org and https://launchpad.net/ubuntu
+
+Next.js and React, show the pages
+  License: MIT. File: Next.js-and-React-MIT.txt
+  Source: https://github.com/vercel/next.js and https://github.com/facebook/react
+
+Atkinson Hyperlegible Next, the letters on the pages
+  License: SIL Open Font License 1.1. File: Atkinson-Hyperlegible-Next-OFL-1.1.txt
+
+Other JavaScript libraries
+  Licenses: in the images "services" and "setup", next to each library in node_modules.

@@ -15,11 +15,15 @@ download() {
     return
   fi
 
-  complete() { echo "$checksum  $file.part" | sha256sum --check --status 2>/dev/null; }
+  complete() { echo "$checksum  $file.part" | sha256sum --check --status >/dev/null 2>&1; }
   # Checked first, because an earlier start may have stopped just after the download.
   if ! complete; then
     echo "Downloading $name. This happens only once."
-    curl --fail --silent --show-error --location --retry 5 --retry-delay 3 --continue-at - \
+    # A progress bar when someone is watching. A connection that stands still for a minute starts again.
+    local progress=(--silent --show-error)
+    if [ -t 2 ]; then progress=(--progress-bar); fi
+    curl --fail "${progress[@]}" --location --retry 5 --retry-delay 3 --continue-at - \
+      --speed-limit 1000 --speed-time 60 \
       --output "$file.part" "$source_url/$name"
     if ! complete; then
       rm -f "$file.part"

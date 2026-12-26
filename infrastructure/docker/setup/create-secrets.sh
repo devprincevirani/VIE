@@ -1,38 +1,49 @@
 #!/usr/bin/env bash
-# Creates random passwords and secrets on the first start. Later starts keep them, because the
-# databases were made with these passwords.
-#   /admin:    for PostgreSQL and the database setup only.
-#   /settings: for Core, Image and AI.
+# Creates random passwords and secrets on the first start. Later starts keep them.
+#   /admin:              for PostgreSQL and the database setup only.
+#   /settings/<service>: for one service only. No service can read the secrets of another one.
 set -euo pipefail
 umask 077
 
-if [ -f /settings/services.env ]; then
+if [ -f /settings/complete ]; then
   echo "The passwords already exist."
   exit 0
 fi
 
 random() { node -p 'require("node:crypto").randomBytes(32).toString("base64url")'; }
-database_password="$(random)"
-url() { echo "postgresql://vie_$1:$database_password@postgres:5432/vie_$2"; }
+url() { echo "postgresql://vie_$1_$2:$3@postgres:5432/vie_$1"; }
 
-random > /admin/postgres-password
-cat > /admin/setup.env <<SETTINGS
-VIE_DATABASE_PASSWORD=$database_password
-CORE_MIGRATION_DATABASE_URL=$(url core_owner core)
-IMAGE_MIGRATION_DATABASE_URL=$(url image_owner image)
-AI_MIGRATION_DATABASE_URL=$(url ai_owner ai)
-SETTINGS
-cat > /settings/services.env.new <<SETTINGS
-CORE_DATABASE_URL=$(url core_app core)
-IMAGE_DATABASE_URL=$(url image_app image)
-AI_DATABASE_URL=$(url ai_app ai)
-IMAGE_LINK_SECRET=$(random)
-INTERNAL_AUTH_SECRET=$(random)
-SETTINGS
+# PostgreSQL keeps the administrator password of its first start, so this one never changes.
+# It reads the file as its own user, 999.
+if [ ! -f /admin/postgres-password ]; then
+  random > /admin/postgres-password.new
+  chown 999 /admin/postgres-password.new
+  mv /admin/postgres-password.new /admin/postgres-password
+fi
 
-# PostgreSQL reads its password as its own user, 999. The services run as the user "node".
-chown 999 /admin/postgres-password
-chown node /settings/services.env.new
+# The databases step gives these passwords to the database users, also to users that already exist.
+internal_secret="$(random)"
+: > /admin/setup.env
+for service in core image ai; do
+  owner_password="$(random)"
+  app_password="$(random)"
+  cat >> /admin/setup.env <<SETTINGS
+VIE_${service^^}_OWNER_PASSWORD=$owner_password
+VIE_${service^^}_APP_PASSWORD=$app_password
+${service^^}_MIGRATION_DATABASE_URL=$(url "$service" owner "$owner_password")
+SETTINGS
+  mkdir -p "/settings/$service"
+  cat > "/settings/$service/service.env" <<SETTINGS
+${service^^}_DATABASE_URL=$(url "$service" app "$app_password")
+INTERNAL_AUTH_SECRET=$internal_secret
+SETTINGS
+done
+echo "IMAGE_LINK_SECRET=$(random)" >> /settings/image/service.env
+# The services run as the user "node".
+chown -R node /settings/core /settings/image /settings/ai
+
+# Until December 2026, one file had the secrets of all services.
+rm -f /settings/services.env
 # Last, so a start that was stopped halfway begins again.
-mv /settings/services.env.new /settings/services.env
+touch /settings/complete
 echo "Created new passwords."

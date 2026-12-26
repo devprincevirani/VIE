@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates the databases and users of every service. Safe to run again: it only adds what is missing.
+# Creates the databases and users of every service. Safe to run again.
 #
 # Each service gets two users:
 #   owner: used only by migrations. Owns the tables.
@@ -7,18 +7,24 @@
 # Two users are needed because Row-Level Security does not apply to a table's owner.
 set -euo pipefail
 
-# On another computer, the setup creates a new password. "vie_local" is only for development.
-password="${VIE_DATABASE_PASSWORD:-vie_local}"
-
 run() {
-  psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --username "$POSTGRES_USER" --set password="$password" "$@"
+  psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --username "$POSTGRES_USER" "$@"
 }
 
 for service in core image ai; do
-  run --dbname postgres --set service="vie_$service" <<'SQL'
-SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', name, :'password')
+  # In Docker, the setup creates these passwords. "vie_local" is only for development.
+  owner_password="VIE_${service^^}_OWNER_PASSWORD"
+  app_password="VIE_${service^^}_APP_PASSWORD"
+  run --dbname postgres --set service="vie_$service" \
+    --set owner_password="${!owner_password:-vie_local}" \
+    --set app_password="${!app_password:-vie_local}" <<'SQL'
+SELECT format('CREATE ROLE %I LOGIN', name)
 FROM unnest(ARRAY[:'service' || '_owner', :'service' || '_app']) AS name
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = name) \gexec
+-- Also for users that already exist, so they always have the password that the services use.
+SELECT format('ALTER ROLE %I PASSWORD %L', name, password)
+FROM (VALUES (:'service' || '_owner', :'owner_password'), (:'service' || '_app', :'app_password'))
+  AS users (name, password) \gexec
 
 -- Prisma uses the shadow database to check migrations. It never holds real data.
 SELECT format('CREATE DATABASE %I OWNER %I', name, :'service' || '_owner')

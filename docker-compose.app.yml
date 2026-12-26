@@ -19,7 +19,7 @@ x-service: &service
     redis:
       condition: service_healthy
 
-# Passwords and secrets are not here. They come from the volume "settings".
+# Passwords and secrets are not here. Each service gets its own from the volume "settings".
 x-environment: &environment
   LOG_LEVEL: ${LOG_LEVEL:-info}
   REDIS_URL: redis://redis:6379
@@ -67,6 +67,7 @@ services:
       POSTGRES_USER: vie_admin
     volumes:
       - admin:/admin:ro
+    networks: [data]
     depends_on:
       postgres:
         condition: service_healthy
@@ -86,6 +87,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql
       - admin:/admin:ro
+    networks: [data]
     restart: unless-stopped
     depends_on:
       secrets:
@@ -100,6 +102,7 @@ services:
     command: ["redis-server", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
     volumes:
       - redis-data:/data
+    networks: [data]
     restart: unless-stopped
     healthcheck:
       <<: *healthcheck
@@ -114,9 +117,16 @@ services:
 
   core:
     <<: *service
-    command: ["node", "--env-file=/settings/services.env", "services/core/dist/main.js"]
+    command: ["node", "--env-file=/settings/service.env", "services/core/dist/main.js"]
     environment: *environment
-    volumes: ["settings:/settings:ro"]
+    volumes:
+      - &core-settings
+        type: volume
+        source: settings
+        target: /settings
+        read_only: true
+        volume: { subpath: core }
+    networks: &inside [data, services]
     healthcheck:
       <<: *healthcheck
       test:
@@ -129,17 +139,24 @@ services:
 
   core-worker:
     <<: *service
-    command: ["node", "--env-file=/settings/services.env", "services/core/dist/worker.js"]
+    command: ["node", "--env-file=/settings/service.env", "services/core/dist/worker.js"]
     environment: *environment
-    volumes: ["settings:/settings:ro"]
+    volumes: [*core-settings]
+    networks: *inside
 
   image:
     <<: *service
-    command: ["node", "--env-file=/settings/services.env", "services/image/dist/main.js"]
+    command: ["node", "--env-file=/settings/service.env", "services/image/dist/main.js"]
     environment: *environment
     volumes: &image-volumes
-      - settings:/settings:ro
+      - &image-settings
+        type: volume
+        source: settings
+        target: /settings
+        read_only: true
+        volume: { subpath: image }
       - photos:/data/photos
+    networks: *inside
     healthcheck:
       <<: *healthcheck
       test:
@@ -152,18 +169,26 @@ services:
 
   image-worker:
     <<: *service
-    command: ["node", "--env-file=/settings/services.env", "services/image/dist/worker.js"]
+    command: ["node", "--env-file=/settings/service.env", "services/image/dist/worker.js"]
     environment: *environment
     volumes: *image-volumes
+    networks: *inside
     # Opening a large photo needs a lot of memory.
     mem_limit: 1g
 
   ai:
     <<: *service
-    command: ["node", "--env-file=/settings/services.env", "services/ai/dist/main.js"]
+    command: ["node", "--env-file=/settings/service.env", "services/ai/dist/main.js"]
     environment: *ai-environment
-    volumes: ["settings:/settings:ro"]
-    networks: &ai-networks [default, local-ai]
+    volumes:
+      - &ai-settings
+        type: volume
+        source: settings
+        target: /settings
+        read_only: true
+        volume: { subpath: ai }
+    # "default" has the internet, for Gemini.
+    networks: &ai-networks [data, services, local-ai, default]
     healthcheck:
       <<: *healthcheck
       test:
@@ -176,9 +201,9 @@ services:
 
   ai-worker:
     <<: *service
-    command: ["node", "--env-file=/settings/services.env", "services/ai/dist/worker.js"]
+    command: ["node", "--env-file=/settings/service.env", "services/ai/dist/worker.js"]
     environment: *ai-environment
-    volumes: ["settings:/settings:ro"]
+    volumes: [*ai-settings]
     networks: *ai-networks
 
   web:
@@ -188,7 +213,9 @@ services:
       dockerfile: infrastructure/docker/web.Dockerfile
     ports:
       # Only from this computer.
-      - "127.0.0.1:3001:3001"
+      - "127.0.0.1:${VIE_PORT:-3001}:3001"
+    # "default" only because an internal network cannot open a port.
+    networks: [services, default]
     restart: unless-stopped
     mem_limit: 512m
     cap_drop: [ALL]
@@ -212,16 +239,23 @@ services:
       image-worker: { condition: service_started }
       ai-worker: { condition: service_started }
 
+# Only "default" has a way to the internet.
 networks:
   default:
-  # No way to the internet. The local AI can only be reached by the AI service.
+  # PostgreSQL and Redis, for the services and the setup.
+  data:
+    internal: true
+  # The web app and the services.
+  services:
+    internal: true
+  # The local AI, only for the AI service.
   local-ai:
     internal: true
 
 volumes:
   # The administrator password of PostgreSQL. Only for the setup.
   admin:
-  # The passwords and secrets of the services.
+  # The passwords and secrets, one folder for each service.
   settings:
   postgres-data:
   redis-data:

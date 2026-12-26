@@ -4,7 +4,7 @@ VIE turns photos into structured data that other software can use.
 
 A company sends a photo and says what it wants to know. VIE asks one or more AI models, checks the answer, and returns it in one standard format. People can correct the results, and those corrections show how accurate VIE really is.
 
-> **Status:** M2, the first analysis, is being finished. You can upload a photo and see what the AI found, on your own computer. There is no sign-in yet.
+> **Status:** M2, the first analysis, is done. You can upload a photo and see what the AI found, on your own computer. There is no sign-in yet, so VIE answers only on the computer where it runs.
 
 ## Example
 
@@ -68,7 +68,7 @@ Main technology: Next.js, NestJS, TypeScript, PostgreSQL, Redis, and Python for 
 | Milestone | Result | Status |
 |---|---|---|
 | M1 | Foundation: the project runs with one command | Done |
-| M2 | Upload a photo and see what a local AI or Gemini found | In progress |
+| M2 | Upload a photo and see what a local AI or Gemini found | Done |
 | M3 | Accuracy test on real photos, then decide whether to continue | Planned |
 | M4 | Accounts, roles and API keys | Planned |
 | M5 | Recognition profiles and public API | Planned |
@@ -86,6 +86,8 @@ docker compose -f docker-compose.app.yml up --build --detach --wait
 ```
 
 Then open http://localhost:3001. The first start takes several minutes, because it also downloads the AI model (1.3 GB). How to stop, update and add a Gemini key is in [Run VIE in Docker](docs/deployment/DOCKER.md).
+
+To give VIE to another person, run `pnpm docker:share`. It makes one file, and the other person needs only Docker Desktop. See [Give VIE to another person](docs/deployment/DOCKER.md#give-vie-to-another-person).
 
 ### The Local AI switch
 

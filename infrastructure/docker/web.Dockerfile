@@ -10,6 +10,9 @@ RUN pnpm install --offline --frozen-lockfile --filter vie --filter "@vie/web..."
 RUN pnpm exec tsc -b packages/contracts
 # Next.js saves these addresses in its output. They are the names of the services in Docker.
 ENV CORE_URL=http://core:4000 IMAGE_URL=http://image:4001 NEXT_TELEMETRY_DISABLED=1
+# "1" in the file for another person: the pages then name start.sh and settings.txt, not this project.
+ARG NEXT_PUBLIC_VIE_SHARED=
+ENV NEXT_PUBLIC_VIE_SHARED=$NEXT_PUBLIC_VIE_SHARED
 RUN pnpm --filter @vie/web build
 
 FROM node:26-slim

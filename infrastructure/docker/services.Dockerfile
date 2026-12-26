@@ -28,10 +28,18 @@ COPY services services
 RUN find packages services -mindepth 2 -maxdepth 2 ! -name package.json -exec rm -r {} +
 # The scripts only create the Prisma client, which the build step has already done.
 RUN pnpm install --offline --frozen-lockfile --prod --ignore-scripts --filter "{./services/*}..."
+# Smaller: drops the parts of Prisma for other databases, and files that only an editor or a debugger reads.
+RUN find node_modules/.pnpm/@prisma+client*/node_modules/@prisma/client/runtime -type f \
+    \( -name "query_compiler_small_*" -o -name "query_compiler_fast_*" ! -name "*.postgresql.*" -o -name "wasm-compiler-edge*" \) -delete \
+  && find node_modules -type f \( -name "*.map" -o -name "*.d.ts" -o -name "*.d.mts" -o -name "*.d.cts" \) -delete
 
 FROM pnpm AS setup-libraries
 COPY services services
 RUN find services -mindepth 2 -maxdepth 2 ! -name package.json ! -name "prisma*" -exec rm -r {} +
+# Without the first line, pnpm also installs the test and lint tools of the whole project.
+# The scripts only create the Prisma client, which migrations do not need.
+RUN rm package.json \
+  && for service in services/*; do npm pkg delete scripts --prefix "$service"; done
 RUN pnpm install --offline --frozen-lockfile --dev --filter "./services/*"
 
 FROM base AS setup

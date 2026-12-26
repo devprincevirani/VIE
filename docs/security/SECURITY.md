@@ -14,6 +14,8 @@ The main risks and when each protection is built. The rules are in [section 15 o
 
 Vision has no internet access when hosted. The AI service can reach approved providers.
 
+In Docker, each service has its own file with only its own passwords and secrets. PostgreSQL, Redis, the local AI, Core and Image have no way to the internet. Only the AI service does, for Gemini, and the web app, because Docker needs it to open a port.
+
 ## Main risks
 
 | Risk | Protection |
@@ -21,7 +23,7 @@ Vision has no internet access when hosted. The AI service can reach approved pro
 | A company sees another company's data | Organization taken from the session or key, checks in the code, Row-Level Security, and tests on every endpoint |
 | A stolen API key | Hashed storage, limited scopes, expiry, quick removal, last-used date |
 | A stolen session | HttpOnly cookie, expiry, and sign-out on all devices |
-| A harmful file | Real content check, size and pixel limits, processing in a separate service with limited memory |
+| A harmful file | Real content check, limits on size, pixels and the longest side, one photo at a time, processing in a separate service with limited memory |
 | Private details in photos | Location removed from copies, private files, deletion after a set time |
 | Photos sent to an unsuitable provider | "Customer photos allowed" is off by default and checked before each call |
 | Instructions hidden in a photo | Models have no tools or secrets, and output is treated as data |
@@ -32,7 +34,11 @@ Vision has no internet access when hosted. The AI service can reach approved pro
 
 ## Before M4
 
-There is no sign-in until M4. Until then, all services accept connections only from the computer they run on, use one test organization, and must not hold customer photos.
+There is no sign-in until M4. Until then:
+
+- All services accept connections only from the computer they run on. In Docker, only the web app does.
+- Core refuses a request that another website sends through the browser, and a request under another name than `localhost`. Otherwise any website that a person opens could read their photos.
+- There is one test organization, and it must not hold customer photos.
 
 ## When each protection is built
 

@@ -314,6 +314,8 @@ Every adapter must:
 | `invalid_credentials` | No. Mark the connection unhealthy and alert an administrator. |
 | `unsupported_task` | No |
 | `content_blocked` | No |
+| `image_unavailable`, VIE could not load the photo | Yes, waiting longer each time |
+| `image_deleted` | No |
 
 ## 5.3 Models and deployments
 
@@ -444,7 +446,8 @@ An analysis fails if a required step fails. Results from finished steps are stil
 
 ## 7.4 Limits and fallback
 
-- Each step and each analysis has a time limit.
+- Each call to a model has a time limit: 15 minutes for the local AI and 3 minutes for the online AI. Waiting for its turn does not count, and has its own limit of 6 hours.
+- An analysis fails if its photo is not ready within an hour, or is deleted.
 - Core checks the expected cost before each step, and stops when the profile's limit would be passed.
 - Only the AI service retries provider errors, so retries do not multiply.
 - A fallback runs only if the profile names it and it supports the same task. The result says that it was used.
@@ -525,7 +528,7 @@ An analysis can be requested before step 4 finishes. It waits, and fails with a 
 ## 9.2 Checks
 
 - **Formats:** JPEG, PNG, WebP and HEIC. The real content is checked, not the file name.
-- **Size:** 20 MB and 50 megapixels at most, to start.
+- **Size:** 20 MB, 50 megapixels and 30,000 pixels on one side at most, to start.
 - **Damaged files:** rejected with a reason the user can understand.
 
 iPhones often save photos as HEIC. Sharp's standard build cannot open them, and most browsers cannot show them. The Image service therefore uses libheif-js, a separate decoder with the LGPL-3.0 license. HEIC files use HEVC compression, which has patents. A lawyer must check these before M7.

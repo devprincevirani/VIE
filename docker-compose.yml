@@ -62,6 +62,10 @@ services:
       # No downloads: the model files are already in the volume.
       - --offline
       - --no-ui
+      # Other websites in the browser must not use it, and nobody may read the running questions.
+      - --cors-origins
+      - localhost
+      - --no-slots
       # One photo at a time. More would need more memory and make each one slower.
       - --parallel
       - "1"

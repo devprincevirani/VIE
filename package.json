@@ -12,6 +12,7 @@
     "env:init": "node scripts/init-env.mjs",
     "infra:up": "docker compose up -d --wait && docker compose exec -T postgres /docker-entrypoint-initdb.d/create-databases.sh",
     "infra:down": "docker compose down",
+    "docker:share": "node scripts/share.mjs",
     "db:migrate": "pnpm --filter \"./services/*\" db:migrate",
     "build:packages": "tsc -b",
     "check": "tsc -b && concurrently --group --timings=false \"pnpm:check:format\" \"pnpm:check:lint\" \"pnpm:check:types:web\" \"pnpm:check:boundaries\" \"pnpm:test\"",
