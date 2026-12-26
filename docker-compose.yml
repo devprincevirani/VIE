@@ -1,0 +1,43 @@
+name: vie
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: vie_admin
+      POSTGRES_PASSWORD: vie_local
+      POSTGRES_DB: postgres
+    ports:
+      # 5433, because 5432 is often used by another PostgreSQL. Reachable only from this computer.
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./infrastructure/docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # vie_core_shadow is created last, so this passes only after setup has finished.
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -h 127.0.0.1 -U vie_admin -d vie_core_shadow && psql -h 127.0.0.1 -U vie_admin -d vie_core_shadow -c 'select 1' >/dev/null",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:8
+    # BullMQ needs noeviction, so Redis never drops waiting work.
+    command: ["redis-server", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  postgres-data:
+  redis-data:
