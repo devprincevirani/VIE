@@ -3,12 +3,18 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "prepare": "prisma generate --no-hints",
+    "generate": "prisma generate --no-hints",
+    "db:migrate": "pnpm generate && prisma migrate deploy",
+    "dev": "node --watch-path=dist --watch-path=../../packages/contracts/dist --watch-path=../../packages/observability/dist --watch-path=../../packages/service-kit/dist --env-file=../../.env.local dist/main.js",
+    "start": "node --env-file-if-exists=../../.env.local dist/main.js"
+  },
   "dependencies": {
     "@nestjs/common": "12.7.6",
     "@nestjs/core": "12.7.6",
     "@nestjs/platform-express": "12.7.6",
     "@nestjs/swagger": "12.2.0",
-    "@nestjs/terminus": "12.2.1",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "@vie/contracts": "workspace:*",

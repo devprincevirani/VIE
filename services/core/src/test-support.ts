@@ -1,0 +1,117 @@
+import { type AddressInfo, connect, createServer, type Socket } from "node:net";
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import { loadSettings } from "@vie/service-kit";
+import { z } from "zod";
+import { createApp } from "./app.js";
+import type { AppOptions } from "./app.module.js";
+
+/** From .env.local. Tests never use the development database. */
+export const testSettings = loadSettings(
+  z.object({
+    CORE_TEST_DATABASE_URL: z.url(),
+    CORE_TEST_MIGRATION_DATABASE_URL: z.url(),
+    REDIS_URL: z.url(),
+  }),
+  process.env,
+);
+
+export type LogLine = Record<string, unknown> & { msg?: string };
+/** Every line logged in this test file. The logger is shared by all apps in one process. */
+export const logLines: LogLine[] = [];
+
+export interface RunningCore {
+  app: NestExpressApplication;
+  url: string;
+}
+
+/** Starts Core on a free port, with PostgreSQL and Redis working unless told otherwise. */
+export async function startCore(options: Partial<AppOptions> = {}): Promise<RunningCore> {
+  const app = await createApp({
+    LOG_LEVEL: "info",
+    CORE_DATABASE_URL: testSettings.CORE_TEST_DATABASE_URL,
+    REDIS_URL: testSettings.REDIS_URL,
+    logDestination: {
+      write(line) {
+        logLines.push(JSON.parse(line) as LogLine);
+      },
+    },
+    ...options,
+  });
+  await app.listen(0, "127.0.0.1");
+  return { app, url: await app.getUrl() };
+}
+
+/** Points a connection address at another port on this computer. */
+export function withPort(url: string, port: number): string {
+  const changed = new URL(url);
+  changed.host = `127.0.0.1:${port}`;
+  return changed.href;
+}
+
+export interface FakeDependency {
+  port: number;
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  /** Keeps connections open but lets nothing through, until thaw(). */
+  freeze(): void;
+  thaw(): void;
+}
+
+/** Accepts connections and never answers. */
+export function createSilentServer(): Promise<FakeDependency> {
+  return createFakeDependency(() => undefined);
+}
+
+/** Passes connections on to the real dependency, so a test can take it away and bring it back. */
+export function createProxy(url: string): Promise<FakeDependency> {
+  const target = new URL(url);
+  return createFakeDependency((socket, track) => {
+    const upstream = connect(Number(target.port), target.hostname);
+    track(upstream);
+    socket.pipe(upstream).pipe(socket);
+  });
+}
+
+async function createFakeDependency(
+  onConnection: (socket: Socket, track: (socket: Socket) => void) => void,
+): Promise<FakeDependency> {
+  const sockets = new Set<Socket>();
+  let frozen = false;
+  const track = (socket: Socket): void => {
+    sockets.add(socket);
+    socket.on("error", () => socket.destroy());
+    socket.on("close", () => sockets.delete(socket));
+  };
+  const server = createServer((socket) => {
+    track(socket);
+    onConnection(socket, track);
+    if (frozen) for (const each of sockets) each.pause();
+  });
+  const listen = (port: number): Promise<void> =>
+    new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, "127.0.0.1", resolve);
+    });
+
+  await listen(0);
+  const { port } = server.address() as AddressInfo;
+  return {
+    port,
+    start: () => listen(port),
+    stop: () =>
+      new Promise((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+        for (const socket of sockets) socket.destroy();
+      }),
+    freeze: () => {
+      frozen = true;
+      for (const socket of sockets) socket.pause();
+    },
+    thaw: () => {
+      frozen = false;
+      for (const socket of sockets) socket.resume();
+    },
+  };
+}

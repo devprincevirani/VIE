@@ -1,0 +1,39 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrganizationKind {
+  internal
+  customer
+
+  @@map("organization_kind")
+}
+
+enum OrganizationStatus {
+  active
+  suspended
+  deleting
+
+  @@map("organization_status")
+}
+
+model Organization {
+  id                 String             @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name               String
+  kind               OrganizationKind
+  status             OrganizationStatus @default(active)
+  /// The migration also checks that this is positive.
+  photoRetentionDays Int                @default(90) @map("photo_retention_days")
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("organizations")
+}

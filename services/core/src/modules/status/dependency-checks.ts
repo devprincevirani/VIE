@@ -1,0 +1,58 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common";
+import type { DependencyCheck, DependencyName } from "@vie/contracts";
+import { Database, RedisConnection } from "../../infrastructure/index.js";
+
+const TIMEOUT_MS = 1_500;
+
+@Injectable()
+export class DependencyChecks implements OnApplicationBootstrap {
+  readonly #logger = new Logger(DependencyChecks.name);
+  readonly #unavailable = new Set<DependencyName>();
+
+  constructor(
+    private readonly database: Database,
+    private readonly redis: RedisConnection,
+  ) {}
+
+  /** Puts a dependency that is down when Core starts in the log. */
+  async onApplicationBootstrap(): Promise<void> {
+    await this.run();
+  }
+
+  async run(): Promise<DependencyCheck[]> {
+    return Promise.all([this.#check("database", this.database), this.#check("redis", this.redis)]);
+  }
+
+  async #check(
+    name: DependencyName,
+    dependency: { ping(): Promise<void> },
+  ): Promise<DependencyCheck> {
+    const startedAt = performance.now();
+    try {
+      await withTimeout(dependency.ping());
+      const latency = performance.now() - startedAt;
+      if (this.#unavailable.delete(name)) this.#logger.log(`${name} is available again`);
+      return { name, status: "working", latency_ms: Math.round(latency * 10) / 10 };
+    } catch (error) {
+      // Only the change is logged, because a status page asks again every few seconds.
+      if (!this.#unavailable.has(name)) {
+        this.#unavailable.add(name);
+        this.#logger.warn({ err: error }, `${name} is unavailable`);
+      }
+      return { name, status: "unavailable", latency_ms: null };
+    }
+  }
+}
+
+async function withTimeout(work: Promise<void>): Promise<void> {
+  const timer = new AbortController();
+  const timeout = delay(TIMEOUT_MS, undefined, { signal: timer.signal }).then(() => {
+    throw new Error(`No answer within ${TIMEOUT_MS} ms`);
+  });
+  try {
+    await Promise.race([work, timeout]);
+  } finally {
+    timer.abort();
+  }
+}
