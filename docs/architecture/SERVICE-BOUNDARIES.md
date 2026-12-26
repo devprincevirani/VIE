@@ -70,13 +70,13 @@ A model call cannot be part of a database transaction. The AI service therefore 
 
 ### Cleaning up
 
-A daily job in each service deletes old rows, so these tables stay small:
+The worker of each service deletes old rows every hour, so these tables stay small:
 
 | Table | Deleted |
 |---|---|
 | `outbox_messages` | 7 days after sending. Unsent messages are never deleted. |
 | `processed_messages` | After 30 days, which is longer than a message can be sent again |
-| `idempotency_records` | After 24 hours |
+| `idempotency_records`, from M5 | After 24 hours |
 
 ## Internal tokens
 

@@ -2,7 +2,7 @@
 
 The main risks and when each protection is built. The rules are in [section 15 of the specification](../../VIE-MASTER-SPECIFICATION.md#15-security-and-privacy).
 
-**Status:** the M1 part is built. The rest is design.
+**Status:** the M1 and M2 parts are built. The rest is design.
 
 ## Who can reach what
 
@@ -32,7 +32,7 @@ Vision has no internet access when hosted. The AI service can reach approved pro
 
 ## Before M4
 
-There is no sign-in until M4. Until then, all services accept connections only from this Mac, use one test organization, and must not hold customer photos.
+There is no sign-in until M4. Until then, all services accept connections only from the computer they run on, use one test organization, and must not hold customer photos.
 
 ## When each protection is built
 

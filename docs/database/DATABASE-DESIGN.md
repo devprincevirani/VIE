@@ -12,7 +12,7 @@ How VIE's databases work. The full list of tables, columns and indexes is in [se
 | `vie_image` | 2 | M2 |
 | `vie_ai` | 3 | M2 |
 
-From M2, each database also has `outbox_messages`, `processed_messages` and `idempotency_records`. All three databases run on one PostgreSQL server.
+From M2, each database also has `outbox_messages` and `processed_messages`. M5 adds `idempotency_records` to Core. All three databases run on one PostgreSQL server.
 
 ## Core
 
@@ -125,4 +125,4 @@ Ten thousand photos a day, analyzed one at a time, is about 3.7 million analyses
 |---|---|---|
 | `model_executions` | Uses the most space, because of `raw_output` | Move old raw answers to file storage |
 | `detected_objects` | Has the most rows. At 10 objects a photo, that is about 37 million a year. | Split it by time. UUIDv7 IDs are in time order, so the IDs do not change. |
-| Message tables | Every message adds rows | A [daily job](../architecture/SERVICE-BOUNDARIES.md#cleaning-up) deletes old ones from M2 |
+| Message tables | Every message adds rows | An [hourly job](../architecture/SERVICE-BOUNDARIES.md#cleaning-up) deletes old ones |

@@ -11,8 +11,8 @@ flowchart LR
   Core -->|deployment and task| Run[AI service]
   Run --> Check[Check ability, photo permission and limits]
   Check --> Adapter
+  Adapter --> L[Local AI in llama.cpp, or Ollama, Groq, vLLM]
   Adapter --> G[Gemini]
-  Adapter --> O[Groq, Ollama, vLLM]
   Adapter --> V[Vision service]
 ```
 
@@ -22,7 +22,7 @@ The task types and the `VisionModelAdapter` interface are in [section 5.1 of the
 
 | Difference | How VIE handles it |
 |---|---|
-| Box order and scale | The adapter converts to 0–1 from the top left. Gemini uses `[ymin, xmin, ymax, xmax]` from 0 to 1000. |
+| Box order and scale | The adapter converts to 0–1 from the top left. Both use 0 to 1000, but Gemini writes `[ymin, xmin, ymax, xmax]` and the local model `[xmin, ymin, xmax, ymax]`. |
 | Confidence | `null` unless the model gives a score. The ability list says what kind of score it is. |
 | JSON support | Strict where the provider offers it. The output is checked either way. |
 | Sending photos | Some accept links and some need the file itself. The adapter reads the model copy and sends what is needed. |

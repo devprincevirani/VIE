@@ -2,7 +2,7 @@
 
 Where code goes inside a service, and which design patterns VIE uses. How the services fit together is in [Architecture](ARCHITECTURE.md).
 
-**Status:** the checks exist since M1. The first module with this shape comes in M2.
+**Status:** built. Good examples are `analyses` in Core, `images` in Image and `executions` in AI.
 
 ## The shape of a module
 
@@ -43,7 +43,9 @@ services/core/src/modules/analyses/
 | `provider-libraries-only-in-adapters` | AI and hosting libraries outside adapters |
 | `queue-library-only-in-infrastructure` | BullMQ outside `packages/infrastructure` |
 
-The rules are in `.dependency-cruiser.cjs`. From M2, another check stops a module from querying another module's tables.
+The rules are in `.dependency-cruiser.cjs`.
+
+Another check stops a module from using another module's tables, in a query, a relation or SQL. The comment `/// Module: analyses` above a model in `schema.prisma` says whose table it is, and a table without it is an error. The check is in `tests/architecture/table-rules.mjs` and runs with ESLint.
 
 ## Design patterns
 
@@ -62,7 +64,7 @@ Use a pattern to solve a problem you can name. If you cannot name the problem, w
 | Observer | Reacting to Redis connection errors |
 | Chain of Responsibility | A request passes through logging, checks, the controller and error handling |
 
-### Added later
+### Added since M2
 
 | Pattern | Problem it solves | Where | From |
 |---|---|---|---|
@@ -91,7 +93,7 @@ Abstract Factory, Bridge, Composite, CQRS, Event Sourcing, Flyweight, Memento, P
 1. Create `modules/<name>/` with `index.ts` and `<name>.module.ts`, and add the module to `app.module.ts`.
 2. Write the rule and its test first, then the use case, the query and the controller.
 3. Export from `index.ts` only what another module needs.
-4. Give every table with customer data an `organization_id` and Row-Level Security in its first migration.
+4. Write `/// Module: <name>` above each of its tables in `schema.prisma`, and give every table with customer data an `organization_id` and Row-Level Security in its first migration.
 5. Run `pnpm check`.
 
 ## Adding a message

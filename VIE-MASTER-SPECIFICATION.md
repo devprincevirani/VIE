@@ -9,9 +9,9 @@ VIE turns photos into structured data that other software can use.
 | First users | Outside companies, through an API and a web app |
 | First industry | Renovation |
 | Architecture | Four services: Core, Image, AI and Vision |
-| First AI provider | Google Gemini |
-| Development | On a Mac first, hosted online before the first company gets access |
-| Status | M1 is built. Everything after it is still design. |
+| First AI | A model on the user's own computer. Google Gemini is the online choice. |
+| Development | On a Mac first, and in Docker for other test users. Hosted online before the first company gets access. |
+| Status | M1 and M2 are built. Everything after them is still design. |
 
 Version 1 is kept in [docs/archive](docs/archive/VIE-MASTER-SPECIFICATION-v1.md). [Section 24](#24-changes-from-version-1) lists what changed and why.
 
@@ -96,6 +96,7 @@ flowchart LR
   Core --> Image
   Core --> AI
   AI --> Image
+  AI --> Local[Local AI, llama.cpp]
   AI --> Cloud[Gemini and other providers]
   AI --> Vision[Vision, Python]
 ```
@@ -109,7 +110,7 @@ flowchart LR
 | AI | 4002 | `vie_ai` | Models, provider keys, model calls | It is the only place with provider keys, and it waits on slow providers | M2 |
 | Vision | 8000 | None | Hugging Face and other Python models | It uses Python and may need a GPU | M8 |
 
-The web app runs on port 3001 and talks only to Core. It is not one of the four services.
+The web app runs on port 3001 and talks only to Core. It is not one of the four services. It also passes file links on to the Image service, so only port 3001 needs to be open.
 
 ## 3.2 Service rules
 
@@ -151,7 +152,7 @@ Each service has one BullMQ queue where it receives messages. A message name sta
 
 **Model calls:** the AI service passes each step to an internal queue for its deployment. That queue holds the provider's limits, so a slow or limited provider delays only its own steps.
 
-**Cleaning up:** a daily job deletes sent messages after 7 days, IDs of handled messages after 30 days, and saved answers for repeated requests after 24 hours.
+**Cleaning up:** every hour, each service deletes sent messages after 7 days and IDs of handled messages after 30 days. From M5, also saved answers for repeated requests after 24 hours.
 
 ## 3.4 Inside Core
 
@@ -167,7 +168,7 @@ Core is one service with separate modules:
 | `usage` | Plans, usage and limits |
 | `webhooks` | Webhooks and deliveries |
 
-A module uses another module only through its public functions, never through its tables. An automatic check enforces this. If one module later needs to run separately, it can become a service without a rewrite.
+A module uses another module only through its public functions, never through its tables. An automatic check enforces this: each table names its module in `schema.prisma`. If one module later needs to run separately, it can become a service without a rewrite.
 
 Every module in Core, Image and AI has the same folders: `http`, `messages`, `use-cases`, `rules` and `data`. [Code structure](docs/architecture/CODE-STRUCTURE.md) explains them and lists the design patterns VIE uses.
 
@@ -185,13 +186,14 @@ Core, Image and AI each run two processes from the same code: one answers reques
 | Database | PostgreSQL, one database per service |
 | Database access | Prisma |
 | Messages and background work | BullMQ on Redis |
-| Image processing | Sharp, plus a separate HEIC decoder |
+| Image processing | Sharp, and libheif-js for HEIC |
+| Local AI | llama.cpp in Docker, with the model LFM3-VL-2B |
 | Validation | Zod, and JSON Schema for customer formats |
 | Tests | Vitest, Playwright |
 | Logs and tracing | Pino, OpenTelemetry |
 | Error reporting | Sentry or similar, from M7 |
 | Repository | One repository with pnpm workspaces |
-| Local environment | Docker Compose |
+| Local environment | Docker Compose, for the databases or for the whole of VIE |
 | Automatic checks | GitHub Actions, from the first push |
 
 Pin exact versions. As of December 2026 use TypeScript 6.0 and Prisma 7.10, because the newest major versions do not yet work with the rest of this list.
@@ -289,8 +291,8 @@ One `extract` task can answer several questions in one call, which usually costs
 
 | Adapter | Covers | Added in |
 |---|---|---|
+| OpenAI-compatible | llama.cpp on the user's computer, Ollama, and later Groq, vLLM and similar services | M2 |
 | Gemini | Google Gemini API | M2 |
-| OpenAI-compatible | Groq and Ollama, and later vLLM and similar services | M3 |
 | Vision service | VIE's own Python models | M8 |
 
 Services that share the OpenAI format still differ in limits and JSON support, so test each one separately.
@@ -329,10 +331,13 @@ Only VIE administrators can add models or change deployments. Provider keys stay
 
 | Stage | Model | Notes |
 |---|---|---|
-| M2 | Gemini 3.8 Flash | Stable, reads photos, supports structured output, has a free tier |
-| M3 | Gemini 3.5 Flash-Lite | The cheaper Gemini option |
+| M2 | LFM3-VL-2B, on the user's computer | The normal choice. Free, no limit, and photos stay on the computer. About 35 to 55 seconds a photo on the development Mac. |
+| M2 | Gemini 3.5 Flash-Lite | The online choice, only with a key |
+| M3 | Gemini 3.8 Flash | To compare. Better and more expensive. |
 | M3 | Qwen 3.8 27B on Groq | A preview model with low limits, so for testing only |
-| M3, optional | A small vision model in Ollama | Runs on the Mac, slowly |
+| M3, optional | Qwen3.5 4B, on the user's computer | A larger local model, if LFM3-VL-2B is not accurate enough |
+
+**The switch.** Every analysis says which AI looks at the photo: `local` or `online`. `local` is the default. VIE never changes this by itself: if the local AI does not work, the analysis fails with a clear message, and the photo does not go online.
 
 Check for newer models at the start of each milestone.
 
@@ -351,7 +356,7 @@ Do not use Ultralytics YOLO without buying its Enterprise License. Its free lice
 
 | Where it runs | Suits |
 |---|---|
-| Ollama on the Mac | Small models that understand photos and text |
+| llama.cpp in Docker, or Ollama | Small models that understand photos and text |
 | Vision service | Models that find objects, outline them or read text |
 | Rented GPU server | Models too large for the Mac |
 
@@ -360,11 +365,13 @@ Before adding a model:
 1. Check its license, including the license of the model file itself.
 2. Check that it fits the computer's memory.
 3. Fix its exact version.
-4. Accept only `safetensors` files or another format that cannot run code, and never turn on remote code.
+4. Accept only `safetensors`, `GGUF` or another format that cannot run code, check the fingerprint of the file, and never turn on remote code.
 5. Test it on a dataset, not on a few examples.
 6. Get approval before downloading it. Model files never go into git.
 
-The development Mac has 16 GB of memory and no usable GPU. Local models there are for testing, not for customers.
+The development Mac has 16 GB of memory and no usable GPU, so the local AI looks at one photo at a time.
+
+In Docker, the local AI has no internet access. The model is downloaded once at the first start.
 
 ---
 
@@ -521,7 +528,7 @@ An analysis can be requested before step 4 finishes. It waits, and fails with a 
 - **Size:** 20 MB and 50 megapixels at most, to start.
 - **Damaged files:** rejected with a reason the user can understand.
 
-iPhones often save photos as HEIC. Sharp's standard build cannot open them, and most browsers cannot show them. The Image service therefore needs a separate decoder. Check its license and patent terms in M2 before choosing one.
+iPhones often save photos as HEIC. Sharp's standard build cannot open them, and most browsers cannot show them. The Image service therefore uses libheif-js, a separate decoder with the LGPL-3.0 license. HEIC files use HEVC compression, which has patents. A lawyer must check these before M7.
 
 ## 9.3 Copies
 
@@ -536,7 +543,7 @@ Location and other hidden details are removed from every copy. The original keep
 
 ## 9.4 Duplicates
 
-VIE compares a file fingerprint (SHA-256) within one organization and tells the user about an exact match. It never compares across organizations, because that would reveal what another company uploaded. Similar photos of the same room are not duplicates.
+VIE saves a fingerprint (SHA-256) of each file. From M5 it compares them within one organization and tells the user about an exact match. It never compares across organizations, because that would reveal what another company uploaded. Similar photos of the same room are not duplicates.
 
 ## 9.5 Storage
 
@@ -545,20 +552,19 @@ import type { Readable } from "node:stream";
 
 type UploadTarget = {
   url: string;
-  method: "PUT" | "POST";
+  method: "PUT";
   headers: Record<string, string>;
-  fields?: Record<string, string>;
+  expiresAt: Date;
 };
 
 interface FileStorage {
   createUploadTarget(input: {
     key: string;
-    contentType: string;
     maxBytes: number;
     expiresInSeconds: number;
-  }): Promise<UploadTarget>;
-  createDownloadUrl(input: { key: string; expiresInSeconds: number }): Promise<string>;
-  write(input: { key: string; content: Readable; contentType: string }): Promise<void>;
+  }): UploadTarget;
+  createDownloadUrl(input: { key: string; expiresInSeconds: number }): string;
+  write(input: { key: string; content: Readable }): Promise<void>;
   read(key: string): Promise<Readable>;
   getInfo(key: string): Promise<{ sizeBytes: number; contentType: string } | null>;
   delete(key: string): Promise<void>;
@@ -566,9 +572,11 @@ interface FileStorage {
 ```
 
 - Files are streamed, so a large photo does not fill the memory.
-- The database stores a key such as `organizations/{id}/images/{id}/original`, never a path or a link.
+- The database stores a key such as `originals/{organization}/{image}`, never a path or a link.
 - Only the Image service uses this interface. Others ask it for a link that expires within minutes.
-- M2 stores files on the Mac. M7 adds the hosted version.
+- Deleting a photo deletes its files first and its record last, so no file stays behind. Finished analyses stay, without the photo.
+- A photo whose file never arrived is deleted after a day.
+- M2 stores files on the user's computer. M7 adds the hosted version.
 
 ---
 
@@ -746,7 +754,7 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 |---|---|---|---|
 | `outbox_messages` | Messages waiting to be sent | 7 days after sending | M2 |
 | `processed_messages` | Messages already handled | 30 days | M2 |
-| `idempotency_records` | Saved answers for repeated requests | 24 hours | M2 |
+| `idempotency_records`, only in Core | Saved answers for repeated requests | 24 hours | M5 |
 
 ## 12.8 Rules
 
@@ -767,7 +775,7 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 - Companies use an API key. The web app uses a session cookie.
 - Slow work answers `202` with an ID.
 - Lists use a cursor, not page numbers.
-- `POST` requests that create or charge for something accept an `Idempotency-Key` header, so a repeat within 24 hours does not run twice.
+- `POST` requests that create or charge for something accept an `Idempotency-Key` header, so a repeat within 24 hours does not run twice. Added in M5, together with API keys.
 - Errors follow the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) format, with a stable `code`, a clear message and the request ID.
 - `429` answers say when to try again.
 - The documentation is generated from the same contracts the code uses, at `/api/docs`.
@@ -779,8 +787,10 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 | `GET /status` | M1 |
 | `POST /images`, creates a photo and returns an upload link | M2 |
 | `POST /images/:id/complete` | M2 |
-| `GET /images`, `GET /images/:id`, `DELETE /images/:id` | M2 |
+| `GET /images/:id`, `DELETE /images/:id` | M2 |
 | `POST /analyses`, `GET /analyses`, `GET /analyses/:id` | M2 |
+| `GET /ai-options`, says which AI can be used | M2 |
+| `GET /images` | M5 |
 | `POST /datasets`, `GET /datasets`, `GET /datasets/:id` | M3 |
 | `POST /datasets/:id/versions`, `POST /datasets/:id/versions/:number/lock` | M3 |
 | `POST /datasets/:id/versions/:number/items`, `GET /datasets/:id/versions/:number/items` | M3 |
@@ -947,7 +957,7 @@ Example, assuming 3,000 input and 1,000 output tokens per photo:
 | Gemini 3.8 Flash, from 1 January 2027 | $1.50 and $7.50 | $0.0120 | $120 |
 | Gemini 3.5 Flash-Lite | $0.30 and $2.50 | $0.0034 | $34 |
 
-By default, one image uses 1,120 input tokens on Gemini 3 models. Output includes the model's thinking, so the real figure may be higher. M2 measures it.
+By default, one image uses 1,120 input tokens on Gemini 3 models. Output includes the model's thinking, so the real figure may be higher. M3 measures it on real photos. The local AI costs nothing for each photo.
 
 ---
 
@@ -975,9 +985,9 @@ vie/
 │   ├── image/
 │   ├── ai/
 │   │   └── src/adapters/
-│   │       ├── gemini/
-│   │       ├── openai-compatible/
-│   │       └── vision-service/
+│   │       ├── openai-compatible.ts
+│   │       ├── gemini.ts
+│   │       └── vision-service.ts
 │   └── vision/
 ├── packages/
 │   ├── contracts/
@@ -997,6 +1007,7 @@ vie/
 ├── docs/
 ├── scripts/
 ├── docker-compose.yml
+├── docker-compose.app.yml
 ├── .env.example
 ├── package.json
 └── pnpm-workspace.yaml
@@ -1005,8 +1016,8 @@ vie/
 | Package | Holds |
 |---|---|
 | `contracts` | API, message and output formats |
-| `service-kit` | Settings, health checks, error format, internal tokens |
-| `infrastructure` | Storage, message, secret and email interfaces with their adapters |
+| `service-kit` | Settings, health checks, error format |
+| `infrastructure` | Messages, queues, internal calls and their tokens. Later also secrets and email. |
 | `observability` | Logs and tracing |
 
 Every module has the shape in [Code structure](docs/architecture/CODE-STRUCTURE.md). Shared packages contain no business rules. Create each folder and interface only when a milestone needs it. `storage/` and model files stay out of git.
@@ -1015,39 +1026,23 @@ Every module has the shape in [Code structure](docs/architecture/CODE-STRUCTURE.
 
 # 19. Settings
 
-```env
-APP_ENV=local
-LOG_LEVEL=debug
+[.env.example](.env.example) lists every setting, with an explanation. The most important ones:
 
-WEB_PORT=3001
-CORE_PORT=4000
-IMAGE_PORT=4001
-AI_PORT=4002
-
-IMAGE_SERVICE_URL=http://localhost:4001
-AI_SERVICE_URL=http://localhost:4002
-INTERNAL_AUTH_SECRET=
-
-CORE_DATABASE_URL=postgresql://vie_core_app:vie_local@localhost:5433/vie_core
-CORE_MIGRATION_DATABASE_URL=postgresql://vie_core_owner:vie_local@localhost:5433/vie_core
-CORE_DATABASE_POOL_SIZE=10
-IMAGE_DATABASE_URL=postgresql://vie_image_app:vie_local@localhost:5433/vie_image
-IMAGE_MIGRATION_DATABASE_URL=postgresql://vie_image_owner:vie_local@localhost:5433/vie_image
-AI_DATABASE_URL=postgresql://vie_ai_app:vie_local@localhost:5433/vie_ai
-AI_MIGRATION_DATABASE_URL=postgresql://vie_ai_owner:vie_local@localhost:5433/vie_ai
-REDIS_URL=redis://localhost:6380
-
-STORAGE_PROVIDER=local
-LOCAL_STORAGE_PATH=./storage
-
-GEMINI_API_KEY=
-GROQ_API_KEY=
-OLLAMA_BASE_URL=http://localhost:11434
-```
+| Setting | Use |
+|---|---|
+| `WEB_PORT`, `CORE_PORT`, `IMAGE_PORT`, `AI_PORT` | Ports: 3001, 4000, 4001 and 4002 |
+| `CORE_URL`, `IMAGE_URL`, `AI_URL` | Where the services find each other |
+| `CORE_DATABASE_URL` and the same for Image and AI | The running service. It cannot change the structure of its database. |
+| `CORE_MIGRATION_DATABASE_URL` and the same for Image and AI | Only for migrations |
+| `REDIS_URL` | Messages and queues |
+| `IMAGE_STORAGE_DIR` | Folder for photos |
+| `INTERNAL_AUTH_SECRET`, `IMAGE_LINK_SECRET` | Random values that sign internal calls and file links |
+| `LOCAL_AI_URL`, `LOCAL_AI_MODEL` | The AI on this computer |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | The online AI. Without a key, only the local AI works. |
 
 - Add each setting in the milestone that needs it.
 - A service reads only its own settings, and stops with a clear message if one is missing.
-- Real keys go in `.env.local`, which git ignores. Hosted environments use a secret store.
+- Real keys go in `.env.local` for development and in `.env` for Docker. Git ignores both. Hosted environments use a secret store.
 - PostgreSQL uses port 5433 and Redis uses 6380, because this Mac's usual ports hold another project's data. The web app uses 3001 for the same reason.
 
 ---
@@ -1073,13 +1068,14 @@ Each milestone ends with something a person can see and test. Do not start the n
 
 ## M2: First analysis
 
-**Result:** upload a photo and see what Gemini found, drawn on the photo.
+**Result:** upload a photo and see what the AI found, drawn on the photo. A switch chooses the AI on this computer or Gemini.
 
 - Image service: upload, checks, HEIC, copies, local storage.
-- AI service: Gemini adapter, deployments, model call records, customer photo setting.
+- AI service: adapters for the local AI and for Gemini, deployments, model call records, customer photo setting.
 - Messages and internal tokens between services, a queue for each deployment, and daily cleaning up.
 - Core: analyses with one step, output format, a built-in renovation profile.
 - Playground and analysis screens.
+- The whole of VIE in Docker, and one file to share it with a test user who has only Docker.
 
 **Done when:**
 
@@ -1090,8 +1086,10 @@ Each milestone ends with something a person can see and test. Do not start the n
 - A test with two deployments shows that one at its limit does not delay the other.
 - A check stops a module from querying another module's tables, and has been seen to fail.
 - Real cost and time per photo are recorded.
+- With the local AI, no photo leaves the computer.
+- VIE starts from the shared file on an empty computer, and the file holds no keys, settings or photos.
 
-M2 and M3 run only on this Mac, accept local connections only, and use one test organization. There is no sign-in yet.
+M2 and M3 accept connections only from the computer they run on, and use one test organization. There is no sign-in yet.
 
 ## M3: Accuracy test
 
@@ -1099,7 +1097,7 @@ M2 and M3 run only on this Mac, accept local connections only, and use one test 
 
 - Label guide, tools for marking correct answers, and locked dataset versions.
 - Steps that run in parallel.
-- OpenAI-compatible adapter, used with Qwen on Groq and optionally Ollama.
+- Qwen on Groq, through the OpenAI-compatible adapter of M2, and optionally a larger local model.
 - Evaluations, measures and a comparison report.
 
 **Done when:**
@@ -1221,14 +1219,15 @@ At the end of each milestone, report what was built, files, libraries, migration
 
 | Decision | Suggestion | Needed by |
 |---|---|---|
-| HEIC decoder | Compare options and their patent terms | M2 |
+| HEIC patents | Ask a lawyer about HEVC before VIE goes online | M7 |
+| License of the local model | LFM Open License: check its limit for companies before customers use it | M7 |
 | Renovation label list | Proposed after looking at the photos | M3 |
 | Accuracy targets | Start from section 1.5 and agree them with a likely customer | M3 |
 | Hosting provider and budget | Compare AWS with a simpler host | M7 |
 | Paid AI account | Gemini, before any customer photo is sent | M7 |
 | Photo deletion period | 90 days | M7 |
 | Terms and privacy | Review by a lawyer | M7 |
-| Price for customers | Set after M2 measures the real cost | M7 |
+| Price for customers | Set after M3 measures the real cost | M7 |
 
 ---
 
@@ -1272,7 +1271,7 @@ Checked on 26 December 2026. Check prices, limits and licenses again before rely
 
 - Gemini: [3.8 Flash](https://aistudio.google.com/docs/models/gemini-3.8-flash), [3.5 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite), [prices](https://aistudio.google.com/docs/pricing), [image tokens](https://aistudio.google.com/docs/media-resolution), [boxes](https://aistudio.google.com/docs/image-understanding), [data terms](https://aistudio.google.com/docs/terms)
 - Groq: [Qwen 3.8 27B](https://console.groq.com/docs/model/qwen/qwen3.8-27b), [limits](https://console.groq.com/docs/rate-limits), [data](https://console.groq.com/docs/your-data)
-- Ollama: [OpenAI-compatible API](https://docs.ollama.com/openai)
+- Local AI: [LFM3-VL-2B](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF), [llama.cpp](https://github.com/ggml-org/llama.cpp), [Ollama](https://docs.ollama.com/openai)
 - Licenses: [RF-DETR](https://github.com/roboflow/rf-detr), [Grounding DINO](https://github.com/IDEA-Research/GroundingDINO), [SAM 3](https://github.com/facebookresearch/sam3/blob/main/LICENSE), [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), [Ultralytics](https://www.ultralytics.com/license)
 - Sharp: [formats](https://sharp.pixelplumbing.com/install), [HEIC](https://sharp.pixelplumbing.com/api-output)
 - BullMQ: [production settings](https://docs.bullmq.io/guide/going-to-production), [Amazon ElastiCache](https://docs.bullmq.io/guide/redis-tm-hosting/aws-elasticache)

@@ -13,6 +13,7 @@ flowchart LR
   Core --> Image
   Core --> AI
   AI --> Image
+  AI --> Local[Local AI, llama.cpp]
   AI --> Cloud[Gemini and other providers]
   AI --> Vision[Vision, Python]
 ```
