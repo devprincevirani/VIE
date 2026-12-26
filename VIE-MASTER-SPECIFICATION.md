@@ -1,0 +1,1263 @@
+# VIE: Vision Intelligence Engine
+
+## Product and engineering specification, version 2
+
+VIE turns photos into structured data that other software can use.
+
+| | |
+|---|---|
+| First users | Outside companies, through an API and a web app |
+| First industry | Renovation |
+| Architecture | Four services: Core, Image, AI and Vision |
+| First AI provider | Google Gemini |
+| Development | On a Mac first, hosted online before the first company gets access |
+| Status | Design only. No application code exists yet. |
+
+Version 1 is kept in [docs/archive](docs/archive/VIE-MASTER-SPECIFICATION-v1.md). [Section 24](#24-changes-from-version-1) lists what changed and why.
+
+---
+
+# 1. Product
+
+## 1.1 The problem
+
+Companies collect many photos but cannot search, count or compare what is in them. People look at each photo and type the details by hand.
+
+VIE does that work through one API. A company describes what it wants to know, sends photos, and gets data in a fixed format. People can correct the results, and those corrections show how accurate VIE really is.
+
+## 1.2 Who uses it
+
+| User | Needs |
+|---|---|
+| Developer at a customer company | A clear API, predictable results and useful errors |
+| Operations person at a customer company | To see results, correct them and trust them |
+| VIE administrator | To control models, customers, cost and quality |
+
+## 1.3 Renovation comes first
+
+The first recognition profile answers four questions about a photo:
+
+1. What type of room is it?
+2. Which fixtures and materials can be seen?
+3. What condition are they in?
+4. How many of each are there?
+
+These questions are data in a profile. Renovation words and rules must never appear in the code of Core, Image, AI or Vision. A second industry should need a new profile, not new code.
+
+## 1.4 First release
+
+The first release is the private beta in M7. It includes:
+
+- Uploading photos, including iPhone photos.
+- Recognition with Gemini, using a profile the company can change.
+- An API, API keys, webhooks and documentation.
+- Human review and corrections.
+- Accuracy tests before a new profile version is published.
+- Usage limits.
+
+It does not include open sign-up, online payment, model training, customers' own AI keys, or mobile apps.
+
+## 1.5 How we measure success
+
+Agree the targets with a likely customer before anyone sees the M3 results. These are starting suggestions:
+
+| Measure | Starting target |
+|---|---|
+| Room type correct | 90% |
+| Fixtures: how many reported items are really there (precision) | 85% |
+| Fixtures: how many real items are found (recall) | 80% |
+| Condition correct | 80% |
+| Count exactly right | 85% |
+| AI cost per photo | Below $0.02 |
+| Time from request to result | 95% within 60 seconds |
+| Data seen by the wrong company | Never |
+
+---
+
+# 2. Principles
+
+1. **Prove accuracy early.** Do not build a platform around results nobody has measured.
+2. **Local first.** Everything needed for development runs on a Mac. Only cloud AI models need the internet.
+3. **Replaceable providers.** AI and hosting providers sit behind interfaces. Their code stays in adapters.
+4. **Separate companies.** Every customer record belongs to one organization, and both the code and the database enforce it.
+5. **Never change history.** Published profiles do not change, and each analysis records exactly what it used.
+6. **Corrections are not training.** They are stored separately and used to measure quality. Training needs its own project and permission.
+7. **Valid is not correct.** A well-formed answer can still be wrong about the photo.
+8. **Add things when they are needed.** No service, interface, table or library is added for a future that may not come.
+
+---
+
+# 3. Architecture
+
+```mermaid
+flowchart LR
+  Web[Web app] --> Core
+  Customer[Customer systems] --> Core
+  Core --> Image
+  Core --> AI
+  AI --> Image
+  AI --> Cloud[Gemini and other providers]
+  AI --> Vision[Vision, Python]
+```
+
+## 3.1 Services
+
+| Service | Port | Database | Owns | Why it is separate | Added in |
+|---|---|---|---|---|---|
+| Core | 4000 | `vie_core` | Public API, accounts, profiles, analyses, reviews, datasets, usage, webhooks | These rules share data closely, so they belong together | M1 |
+| Image | 4001 | `vie_image` | Uploads, stored files, resizing, thumbnails | It does heavy work on files from strangers | M2 |
+| AI | 4002 | `vie_ai` | Models, provider keys, model calls | It is the only place with provider keys, and it waits on slow providers | M2 |
+| Vision | 8000 | None | Hugging Face and other Python models | It uses Python and may need a GPU | M8 |
+
+The web app runs on port 3000 and talks only to Core. It is not one of the four services.
+
+## 3.2 Service rules
+
+1. Only Core is public, apart from short-lived file links.
+2. A service never reads another service's database or imports its code.
+3. Every call and message carries the organization, the user or API key, and a request ID.
+4. Every service checks the organization itself, even when Core has already checked.
+5. Internal calls carry a signed token that lasts 60 seconds and names the service it is for.
+6. Every call has a time limit.
+7. Contracts between services live in `packages/contracts` and have versions.
+8. Do not add, split or merge services without approval.
+
+## 3.3 HTTP or message
+
+| Situation | Use |
+|---|---|
+| The caller needs a quick answer | Internal HTTP |
+| The work is slow, or can happen later | A message |
+
+Each service has one BullMQ queue where it receives messages. A message name starts with the service that receives it:
+
+| Message | From | To |
+|---|---|---|
+| `core.image-ready.v1` | Image | Core |
+| `core.image-rejected.v1` | Image | Core |
+| `ai.run-step.v1` | Core | AI |
+| `ai.cancel-step.v1` | Core | AI |
+| `core.step-completed.v1` | AI | Core |
+| `core.step-failed.v1` | AI | Core |
+| `image.delete-organization.v1` | Core | Image |
+| `ai.delete-organization.v1` | Core | AI |
+| `core.organization-data-deleted.v1` | Image, AI | Core |
+
+**Sending:** a service saves the message in its own database together with the change that caused it. A background process then sends it, so a crash cannot lose it.
+
+**Receiving:** a message can arrive twice. The receiver records its ID and ignores repeats.
+
+**Status:** job status lives in PostgreSQL. The queue only delivers work, and nobody reads status from it.
+
+## 3.4 Inside Core
+
+Core is one service with separate modules:
+
+| Module | Owns |
+|---|---|
+| `accounts` | Users, sessions, organizations, members, API keys, audit log |
+| `profiles` | Recognition profiles and versions |
+| `analyses` | Analyses, steps, results |
+| `reviews` | Reviews and corrections |
+| `quality` | Datasets, correct answers, evaluations |
+| `usage` | Plans, usage and limits |
+| `webhooks` | Webhooks and deliveries |
+
+A module uses another module only through its public functions, never through its tables. An automatic check enforces this. If one module later needs to run separately, it can become a service without a rewrite.
+
+Core, Image and AI each run two processes from the same code: one answers requests and one does background work.
+
+---
+
+# 4. Technology
+
+| Part | Choice |
+|---|---|
+| Web app | Next.js, React, TypeScript, Tailwind CSS |
+| Core, Image, AI | NestJS, TypeScript |
+| Vision | Python, FastAPI, PyTorch, Transformers |
+| Database | PostgreSQL, one database per service |
+| Database access | Prisma |
+| Messages and background work | BullMQ on Redis |
+| Image processing | Sharp, plus a separate HEIC decoder |
+| Validation | Zod, and JSON Schema for customer formats |
+| Tests | Vitest, Playwright |
+| Logs and tracing | Pino, OpenTelemetry |
+| Error reporting | Sentry or similar, from M7 |
+| Repository | One repository with pnpm workspaces |
+| Local environment | Docker Compose |
+| Automatic checks | GitHub Actions, from the first push |
+
+Pin exact versions. As of December 2026 use TypeScript 6.0 and Prisma 7.10, because the newest major versions do not yet work with the rest of this list.
+
+---
+
+# 5. AI models
+
+## 5.1 Tasks
+
+Models do different jobs and need different inputs, so each job has its own type.
+
+| Task | Input | Output |
+|---|---|---|
+| `classify` | One photo, allowed labels | Labels |
+| `detect` | One photo, labels to find, optional attributes | Objects with boxes |
+| `segment` | One photo, and boxes or labels | Outlines |
+| `read_text` | One photo, optional areas | Text with positions |
+| `extract` | One or more photos, instructions, a JSON Schema, earlier results | Data in that schema |
+
+```ts
+type JsonSchema = { [key: string]: unknown };
+
+/** All values are 0 to 1, measured from the top left of the upright photo. */
+type Box = { x: number; y: number; width: number; height: number };
+type Point = { x: number; y: number };
+
+type ImageInput = {
+  imageId: string;
+  url: string;
+  contentType: "image/jpeg" | "image/png" | "image/webp";
+  width: number;
+  height: number;
+};
+
+type AttributeDefinition = { name: string; allowedValues: string[] };
+
+type VisionTask =
+  | { type: "classify"; image: ImageInput; labels: string[]; allowMultiple: boolean }
+  | { type: "detect"; image: ImageInput; labels: string[]; attributes?: AttributeDefinition[] }
+  | { type: "segment"; image: ImageInput; target: { boxes: Box[] } | { labels: string[] } }
+  | { type: "read_text"; image: ImageInput; areas?: Box[] }
+  | {
+      type: "extract";
+      images: ImageInput[];
+      instructions: string;
+      schema: JsonSchema;
+      earlierResults?: TaskOutput[];
+    };
+
+/** null means the model gave no real score. */
+type Confidence = number | null;
+
+type TaskOutput =
+  | { type: "classify"; labels: { label: string; confidence: Confidence }[] }
+  | {
+      type: "detect";
+      objects: { label: string; box: Box; attributes: Record<string, string>; confidence: Confidence }[];
+    }
+  | { type: "segment"; objects: { label: string | null; box: Box; outline: Point[]; confidence: Confidence }[] }
+  | { type: "read_text"; texts: { text: string; box: Box | null; confidence: Confidence }[] }
+  | { type: "extract"; data: unknown };
+
+type TaskResult = {
+  output: TaskOutput;
+  rawOutput: unknown;
+  modelRevision: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  latencyMs: number;
+};
+
+type ModelCapability = {
+  task: VisionTask["type"];
+  maxImages: number;
+  maxImageBytes: number;
+  supportsAttributes: boolean;
+  scoreType: "none" | "self_reported" | "model_score";
+};
+
+type HealthStatus = { healthy: boolean; checkedAt: Date; message?: string };
+
+interface VisionModelAdapter {
+  getCapabilities(): ModelCapability[];
+  run(task: VisionTask, options: { signal: AbortSignal; timeoutMs: number }): Promise<TaskResult>;
+  checkHealth(): Promise<HealthStatus>;
+}
+```
+
+A profile cannot be published if it asks a model for a task the model does not support.
+
+One `extract` task can answer several questions in one call, which usually costs less than separate tasks. M3 measures whether it is also as accurate.
+
+## 5.2 Adapters
+
+| Adapter | Covers | Added in |
+|---|---|---|
+| Gemini | Google Gemini API | M2 |
+| OpenAI-compatible | Groq and Ollama, and later vLLM and similar services | M3 |
+| Vision service | VIE's own Python models | M8 |
+
+Services that share the OpenAI format still differ in limits and JSON support, so test each one separately.
+
+Every adapter must:
+
+1. Change a VIE task into the provider's request, and the answer into a `TaskOutput`.
+2. Keep the raw answer unchanged.
+3. Convert positions to VIE's format. Gemini returns `[ymin, xmin, ymax, xmax]` from 0 to 1000.
+4. Report tokens and time. The AI service calculates cost from them.
+5. Use the shared error types.
+
+| Error type | Try again? |
+|---|---|
+| `rate_limited` | Yes, after the wait the provider asks for |
+| `timeout` | Yes, if the analysis still has time |
+| `provider_unavailable` | Yes, waiting longer each time |
+| `invalid_output` | Once |
+| `invalid_credentials` | No. Mark the connection unhealthy and alert an administrator. |
+| `unsupported_task` | No |
+| `content_blocked` | No |
+
+## 5.3 Models and deployments
+
+A **model** is what it is: its name, maker, license and abilities. A **deployment** is one place it runs: its address, version, key, price and health. One model can have several deployments.
+
+Each deployment has a **customer photos allowed** setting:
+
+- It is off by default, and stays off for every free tier.
+- An administrator turns it on only after checking the provider's data terms.
+- The AI service refuses to send a customer's photo to a deployment where it is off.
+
+Only VIE administrators can add models or change deployments. Provider keys stay in the secret store, and the database holds only a reference to them.
+
+## 5.4 Models to use
+
+| Stage | Model | Notes |
+|---|---|---|
+| M2 | Gemini 3.8 Flash | Stable, reads photos, supports structured output, has a free tier |
+| M3 | Gemini 3.5 Flash-Lite | The cheaper Gemini option |
+| M3 | Qwen 3.8 27B on Groq | A preview model with low limits, so for testing only |
+| M3, optional | A small vision model in Ollama | Runs on the Mac, slowly |
+
+Check for newer models at the start of each milestone.
+
+M8 adds specialized models only for tasks where the models above miss the target. Candidates:
+
+| Model | Task | License |
+|---|---|---|
+| RF-DETR | Detect, segment | Apache 2.0 for Nano to Large detection and all segmentation sizes. Other detection sizes have a different license. |
+| Grounding DINO | Detect from text | Apache 2.0 |
+| SAM 3 | Detect and segment from text | SAM License. Needs a legal check, and Meta must grant access to the files. |
+| PaddleOCR | Read text | Apache 2.0 |
+
+Do not use Ultralytics YOLO without buying its Enterprise License. Its free license would require publishing VIE's source code.
+
+## 5.5 Local and Hugging Face models
+
+| Where it runs | Suits |
+|---|---|
+| Ollama on the Mac | Small models that understand photos and text |
+| Vision service | Models that find objects, outline them or read text |
+| Rented GPU server | Models too large for the Mac |
+
+Before adding a model:
+
+1. Check its license, including the license of the model file itself.
+2. Check that it fits the computer's memory.
+3. Fix its exact version.
+4. Accept only `safetensors` files or another format that cannot run code, and never turn on remote code.
+5. Test it on a dataset, not on a few examples.
+6. Get approval before downloading it. Model files never go into git.
+
+The development Mac has 16 GB of memory and no usable GPU. Local models there are for testing, not for customers.
+
+---
+
+# 6. Recognition profiles
+
+A profile tells VIE what to look for. A company can have several.
+
+## 6.1 What a version contains
+
+- The tasks, with their labels, attributes and instructions.
+- The deployment for each task, and an optional fallback.
+- The order of tasks and any conditions.
+- The JSON Schema for the company's own data fields.
+- Rules that check the result, such as "a kitchen has at most two sinks".
+- When a person should review the result.
+- Limits on time and cost.
+
+Prompts and schemas are part of the version. They have no separate versions of their own, so one number identifies everything.
+
+## 6.2 Version states
+
+| State | Meaning |
+|---|---|
+| Draft | Can be edited |
+| Testing | Fixed while it is evaluated. Starting an evaluation moves a draft here, and it can go back to draft. |
+| Published | Can never change |
+| Archived | Cannot be used for new analyses |
+
+- A profile has one active published version. New analyses use it unless the request names another published version.
+- Rolling back makes an older published version active again. It does not copy or change anything.
+- From M6, publishing shows the evaluation results next to those of the active version.
+
+---
+
+# 7. Running an analysis
+
+## 7.1 Steps
+
+1. Core receives the request, checks permission and limits, and saves an analysis as `queued`.
+2. Core answers with `202` and the analysis ID.
+3. When the photos are ready, Core turns the profile version into steps.
+4. Core sends each ready step to the AI service.
+5. The AI service calls the model and sends back the result.
+6. Core saves it and starts the steps that were waiting for it.
+7. When every step is done, Core combines and checks the results, then saves them.
+8. Core records usage, opens a review if needed, and sends webhooks.
+
+Progress is saved after each step, so a restart continues where it stopped. A regular check finds steps that have waited too long.
+
+## 7.2 Order
+
+| Mode | How it works | Added in |
+|---|---|---|
+| Single | One step | M2 |
+| Parallel | Steps that do not depend on each other run together | M3 |
+| Sequential | A step uses an earlier step's output | M5 |
+| Conditional | A step runs only if an earlier result meets a condition | M5 |
+
+Conditions come from a fixed list, such as "this label was found". Customers cannot write code in a profile.
+
+Sequential example: `detect` finds a sink and returns its box. `segment` uses that box to draw the outline.
+
+If parallel models disagree, VIE keeps both answers and asks for a review. Choosing a winner automatically needs evidence from an evaluation first.
+
+## 7.3 States
+
+`queued` → `running` → `completed`, `failed` or `cancelled`.
+
+An analysis fails if a required step fails. Results from finished steps are still kept and shown.
+
+## 7.4 Limits and fallback
+
+- Each step and each analysis has a time limit.
+- Core checks the expected cost before each step, and stops when the profile's limit would be passed.
+- Only the AI service retries provider errors, so retries do not multiply.
+- A fallback runs only if the profile names it and it supports the same task. The result says that it was used.
+- Cancelling stops steps that have not started. A model call already in progress may still finish and cost money.
+
+---
+
+# 8. Output format
+
+Every analysis returns this format, whichever model ran.
+
+```json
+{
+  "contract_version": "1.0",
+  "id": "0199a3c2-5b1e-7c44-9d0a-3f6e2b7a1c01",
+  "status": "completed",
+  "profile": { "id": "0199a3c0-1111-7aaa-8bbb-000000000001", "version": 3 },
+  "images": [
+    {
+      "id": "0199a3c1-2222-7aaa-8bbb-000000000002",
+      "classifications": [
+        { "label": "kitchen", "confidence": null, "execution_id": "0199a3c3-3333-7aaa-8bbb-000000000003" }
+      ],
+      "objects": [
+        {
+          "id": "0199a3c4-4444-7aaa-8bbb-000000000004",
+          "label": "ceiling_fan",
+          "attributes": { "condition": "good" },
+          "box": { "x": 0.25, "y": 0.12, "width": 0.3, "height": 0.28 },
+          "outline": null,
+          "confidence": null,
+          "execution_id": "0199a3c3-3333-7aaa-8bbb-000000000003"
+        }
+      ],
+      "texts": []
+    }
+  ],
+  "data": { "renovation_priority": "low" },
+  "executions": [
+    {
+      "id": "0199a3c3-3333-7aaa-8bbb-000000000003",
+      "task": "detect",
+      "model": "gemini-3.8-flash",
+      "revision": "gemini-3.8-flash",
+      "status": "completed",
+      "used_fallback": false
+    }
+  ],
+  "validation": { "schema_valid": true, "rule_violations": [] },
+  "review": { "status": "not_required", "reasons": [] },
+  "error": null
+}
+```
+
+- `images`, `classifications`, `objects` and `texts` are the same for every customer.
+- `data` follows the JSON Schema in the company's profile.
+- Counts come from the list of objects. A model's own count is not trusted when the two differ.
+- `confidence` is `null` when the model gives no real score. Never compare scores between models.
+- Every answer points to the model call that produced it.
+- Corrections are returned separately, and never replace the model's answer.
+- What VIE pays the provider is never in the response.
+
+A new optional field does not change `contract_version`. Removing a field or changing its meaning does.
+
+---
+
+# 9. Photos
+
+## 9.1 Upload
+
+1. The client asks Core for an upload link.
+2. The client sends the file to that link.
+3. The client tells Core the upload is complete.
+4. The Image service checks and processes the file, then marks it `ready` or `rejected`.
+
+An analysis can be requested before step 4 finishes. It waits, and fails with a clear reason if the photo is rejected.
+
+## 9.2 Checks
+
+- **Formats:** JPEG, PNG, WebP and HEIC. The real content is checked, not the file name.
+- **Size:** 20 MB and 50 megapixels at most, to start.
+- **Damaged files:** rejected with a reason the user can understand.
+
+iPhones often save photos as HEIC. Sharp's standard build cannot open them, and most browsers cannot show them. The Image service therefore needs a separate decoder. Check its license and patent terms in M2 before choosing one.
+
+## 9.3 Copies
+
+| Copy | Use |
+|---|---|
+| Original | Kept unchanged, and never sent to a model |
+| Model copy | Upright, resized, JPEG |
+| Display copy | For the web app |
+| Thumbnail | For lists |
+
+Location and other hidden details are removed from every copy. The original keeps them, so only people with permission can download it.
+
+## 9.4 Duplicates
+
+VIE compares a file fingerprint (SHA-256) within one organization and tells the user about an exact match. It never compares across organizations, because that would reveal what another company uploaded. Similar photos of the same room are not duplicates.
+
+## 9.5 Storage
+
+```ts
+import type { Readable } from "node:stream";
+
+type UploadTarget = {
+  url: string;
+  method: "PUT" | "POST";
+  headers: Record<string, string>;
+  fields?: Record<string, string>;
+};
+
+interface FileStorage {
+  createUploadTarget(input: {
+    key: string;
+    contentType: string;
+    maxBytes: number;
+    expiresInSeconds: number;
+  }): Promise<UploadTarget>;
+  createDownloadUrl(input: { key: string; expiresInSeconds: number }): Promise<string>;
+  write(input: { key: string; content: Readable; contentType: string }): Promise<void>;
+  read(key: string): Promise<Readable>;
+  getInfo(key: string): Promise<{ sizeBytes: number; contentType: string } | null>;
+  delete(key: string): Promise<void>;
+}
+```
+
+- Files are streamed, so a large photo does not fill the memory.
+- The database stores a key such as `organizations/{id}/images/{id}/original`, never a path or a link.
+- Only the Image service uses this interface. Others ask it for a link that expires within minutes.
+- M2 stores files on the Mac. M7 adds the hosted version.
+
+---
+
+# 10. Accuracy and review
+
+## 10.1 Correct answers
+
+Accuracy is measured against answers marked by a person, called annotations.
+
+- Write a short guide that defines each label, with examples of difficult cases.
+- Two people mark at least 20 of the same photos. If they often disagree, fix the guide first.
+- Split photos into **development**, used to improve prompts, and **test**, used only to measure.
+- Photos of the same property stay in the same group.
+
+## 10.2 How many photos
+
+| Test photos | If 90% are correct, the true figure is about |
+|---|---|
+| 80 | 83% to 97% |
+| 300 | 87% to 93% |
+
+Fewer than 100 photos is enough to begin M3. Collect at least 300 before promising accuracy to a customer.
+
+Every report shows the number of photos and the range, not only the percentage.
+
+## 10.3 Measures
+
+| Task | Measure |
+|---|---|
+| `classify` | Percent correct, and results for each label |
+| `detect` | Precision, recall and F1, counting a box as right when it overlaps the correct one by at least half |
+| `segment` | Overlap between outlines |
+| `read_text` | Character errors |
+| `extract` | Percent correct for each field |
+| Counts | Percent exactly right, and average error |
+| All | Cost per photo, time, failures, and how often people correct the result |
+
+Use mean average precision only for models with a real score. It needs scores to rank results, and Gemini does not give reliable ones.
+
+## 10.4 Evaluations
+
+An evaluation runs one profile version on one locked dataset version and saves every result. It uses the same code path as a normal analysis, so it measures what customers will get.
+
+Model answers can vary between runs. Before trusting a small difference, repeat the evaluation.
+
+## 10.5 When a person reviews
+
+A profile can ask for a review when:
+
+- A required answer is missing.
+- A rule is broken.
+- Two models disagree.
+- A model with a tested score is below its limit.
+- The photo is part of a random sample.
+
+The random sample is always on, at 5% to start. Without it, VIE would never find the mistakes it is confident about.
+
+## 10.6 Corrections
+
+Reviewers can add, change or remove objects, labels, attributes, text and data fields, then approve or reject the result. VIE records who changed what, and why.
+
+An approved result can be added to a dataset. It goes to the development group unless someone checks it without seeing the model's answer first, because people tend to accept what they are shown.
+
+## 10.7 Improving results
+
+1. Improve instructions, labels or the photo copy sent to the model.
+2. Try another model.
+3. Add a specialized model for the weak task.
+4. Consider training a model, only with enough approved data and permission from its owner.
+
+Corrections do not train Gemini or any other provider's model.
+
+---
+
+# 11. Organizations and permissions
+
+## 11.1 Roles
+
+| Action | Owner | Admin | Developer | Reviewer | Viewer |
+|---|---|---|---|---|---|
+| Delete the organization | Yes | | | | |
+| Manage members | Yes | Yes | | | |
+| Manage API keys and webhooks | Yes | Yes | Yes | | |
+| Edit profiles and datasets | Yes | Yes | Yes | | |
+| Publish profiles | Yes | Yes | | | |
+| Upload and analyze photos | Yes | Yes | Yes | Yes | |
+| Review results | Yes | Yes | | Yes | |
+| View results | Yes | Yes | Yes | Yes | Yes |
+
+VIE staff have a separate platform role: Super Admin, AI Admin or Support. These roles do not give access to customer photos. Support access needs the customer's permission, a time limit and an audit record.
+
+Roles are a fixed list in code. Custom roles can come later if customers ask.
+
+## 11.2 Keeping companies apart
+
+1. Every customer record has an `organization_id`.
+2. The organization comes from the session or API key, never from the request body.
+3. Database code cannot run a customer query without an organization.
+4. PostgreSQL Row-Level Security blocks the query again if the code is wrong. It is part of the migration that creates each table.
+5. Automatic tests try to read, change and delete another company's data through every endpoint.
+6. A request for another company's record gets `404`, so it does not reveal that the record exists.
+
+---
+
+# 12. Database
+
+Each service has its own database and migrations. IDs are UUIDv7. Every table has `id` and `created_at`, and most have `updated_at`. "Org" means the table has an `organization_id`.
+
+## 12.1 Core: accounts
+
+| Table | Org | Main columns | Unique or indexed | Added in |
+|---|---|---|---|---|
+| `organizations` | Is the org | name, kind (internal, customer), status, plan_id, photo_retention_days | | M1 |
+| `users` | | email, password_hash, name, platform_role, email_verified_at, mfa_secret_encrypted, disabled_at | Unique email | M4 |
+| `sessions` | | user_id, token_hash, expires_at, revoked_at | Unique token_hash | M4 |
+| `memberships` | Yes | user_id, role | Unique organization and user | M4 |
+| `invitations` | Yes | email, role, token_hash, expires_at, accepted_at | Unique token_hash | M4 |
+| `api_keys` | Yes | name, prefix, key_hash, scopes, expires_at, revoked_at, last_used_at | Unique prefix | M4 |
+| `audit_logs` | Optional | actor_type, actor_id, action, resource_type, resource_id, details, ip_address | Organization and time | M4 |
+
+## 12.2 Core: recognition
+
+| Table | Org | Main columns | Unique or indexed | Added in |
+|---|---|---|---|---|
+| `recognition_profiles` | Yes | name, description, active_version_id, archived_at | Unique organization and name | M2 |
+| `profile_versions` | Yes | profile_id, version_number, status, definition, definition_hash, published_by, published_at | Unique profile and number | M2 |
+| `analyses` | Yes | profile_version_id, status, source, customer_reference, review_status, error_code, provider_cost_micros, started_at, finished_at | Organization and time, organization and status | M2 |
+| `analysis_images` | Yes | analysis_id, image_id, position | Unique analysis and image | M2 |
+| `analysis_steps` | Yes | analysis_id, step_key, image_id, attempt, status, execution_id, used_fallback, started_at, finished_at | Unique analysis, step, image and attempt | M2 |
+| `analysis_results` | Yes | analysis_id, contract_version, result, schema_valid, rule_violations | Unique analysis | M2 |
+| `detected_objects` | Yes | analysis_id, image_id, label, attributes, box_x, box_y, box_width, box_height, outline, confidence, execution_id | Analysis, organization and label | M2 |
+
+`analysis_results.result` is the exact response customers receive. `detected_objects` holds the same objects as rows for searching and counting. Both are written together.
+
+## 12.3 Core: quality
+
+| Table | Org | Main columns | Unique or indexed | Added in |
+|---|---|---|---|---|
+| `datasets` | Yes | name, description | Unique organization and name | M3 |
+| `dataset_versions` | Yes | dataset_id, version_number, status (draft, locked), content_hash, locked_at | Unique dataset and number | M3 |
+| `dataset_items` | Yes | dataset_version_id, image_id, split (development, test), group_key, source_review_id | Unique version and image | M3 |
+| `annotations` | Yes | dataset_item_id, type, label, box, value, created_by | Dataset item | M3 |
+| `evaluation_runs` | Yes | dataset_version_id, profile_version_id, definition_hash, status, code_version, started_at, finished_at | Organization and time | M3 |
+| `evaluation_metrics` | Yes | evaluation_run_id, task, label, metric, value, sample_size, range_low, range_high | Evaluation run | M3 |
+| `reviews` | Yes | analysis_id, reasons, status, assigned_to, reviewed_by, reviewed_at | One open review per analysis, organization and status | M6 |
+| `corrections` | Yes | review_id, target_type, target_id, action, value_before, value_after, reason, created_by | Review | M6 |
+
+## 12.4 Core: business
+
+| Table | Org | Main columns | Unique or indexed | Added in |
+|---|---|---|---|---|
+| `plans` | | name, monthly_photo_limit, requests_per_minute, max_running_analyses | Unique name | M5 |
+| `usage_records` | Yes | analysis_id, api_key_id, photo_count, occurred_at | Unique analysis, organization and time | M5 |
+| `webhooks` | Yes | url, secret_encrypted, events, disabled_at | Organization | M5 |
+| `webhook_deliveries` | Yes | webhook_id, event_type, payload, attempt, status, response_code, next_attempt_at | Status and next attempt | M5 |
+
+## 12.5 Image
+
+| Table | Org | Main columns | Unique or indexed | Added in |
+|---|---|---|---|---|
+| `images` | Yes | status, storage_key, original_name, content_type, size_bytes, width, height, sha256, rejected_reason, delete_after | Organization and time, organization and sha256, delete_after | M2 |
+| `image_derivatives` | Yes | image_id, kind (model, display, thumbnail), storage_key, width, height, size_bytes | Unique image and kind | M2 |
+
+## 12.6 AI
+
+| Table | Org | Main columns | Unique or indexed | Added in |
+|---|---|---|---|---|
+| `models` | | name, provider, license, commercial_use_approved, capabilities | Unique provider and name | M2 |
+| `model_deployments` | | model_id, name, model_identifier, revision, hosting, endpoint, credential_ref, customer_photos_allowed, input_price_micros, output_price_micros, health_status, enabled | Unique name | M2 |
+| `model_executions` | Yes | deployment_id, idempotency_key, task_type, status, raw_output, output, model_revision, input_tokens, output_tokens, cost_micros, latency_ms, error_type | Unique idempotency_key, organization and time | M2 |
+
+## 12.7 In every database
+
+| Table | Use | Added in |
+|---|---|---|
+| `outbox_messages` | Messages waiting to be sent | M2 |
+| `processed_messages` | Messages already handled | M2 |
+| `idempotency_records` | Saved answers for repeated requests | M2 |
+
+## 12.8 Rules
+
+- Foreign keys exist only inside one database. An ID from another service has no foreign key, and the code handles a missing record.
+- Published profile versions and locked dataset versions cannot change. The database enforces this.
+- Money is stored in millionths of a dollar, as whole numbers.
+- Prices can change, so each model call saves its cost at the time.
+- Use columns for anything that is searched or counted. Use JSON for profile definitions, attributes and raw answers.
+- Migrations run as their own step, never when a service starts.
+
+---
+
+# 13. Public API
+
+## 13.1 Rules
+
+- The base path is `/api/v1`.
+- Companies use an API key. The web app uses a session cookie.
+- Slow work answers `202` with an ID.
+- Lists use a cursor, not page numbers.
+- `POST` requests that create or charge for something accept an `Idempotency-Key` header, so a repeat does not run twice.
+- Errors follow the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) format, with a stable `code`, a clear message and the request ID.
+- `429` answers say when to try again.
+- The documentation is generated from the same contracts the code uses, at `/api/docs`.
+
+## 13.2 Endpoints
+
+| Endpoint | Added in |
+|---|---|
+| `GET /status` | M1 |
+| `POST /images`, creates a photo and returns an upload link | M2 |
+| `POST /images/:id/complete` | M2 |
+| `GET /images`, `GET /images/:id`, `DELETE /images/:id` | M2 |
+| `POST /analyses`, `GET /analyses`, `GET /analyses/:id` | M2 |
+| `POST /datasets`, `GET /datasets`, `GET /datasets/:id` | M3 |
+| `POST /datasets/:id/versions`, `POST /datasets/:id/versions/:number/lock` | M3 |
+| `POST /datasets/:id/versions/:number/items`, `GET /datasets/:id/versions/:number/items` | M3 |
+| `PUT /dataset-items/:id/annotations`, `DELETE /dataset-items/:id` | M3 |
+| `POST /evaluations`, `GET /evaluations`, `GET /evaluations/:id` | M3 |
+| `POST /auth/sign-up`, by invitation until M9 | M4 |
+| `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | M4 |
+| `POST /auth/password-reset`, `POST /auth/password-reset/confirm` | M4 |
+| `GET /organization`, `PATCH /organization` | M4 |
+| `GET /members`, `PATCH /members/:id`, `DELETE /members/:id` | M4 |
+| `POST /invitations`, `GET /invitations`, `DELETE /invitations/:id` | M4 |
+| `GET /api-keys`, `POST /api-keys`, `DELETE /api-keys/:id` | M4 |
+| `GET /audit-logs` | M4 |
+| `GET /models`, `GET /models/:id` | M5 |
+| `POST /recognition-profiles`, `GET /recognition-profiles` | M5 |
+| `GET /recognition-profiles/:id`, `PATCH /recognition-profiles/:id` | M5 |
+| `POST /recognition-profiles/:id/versions`, `GET /recognition-profiles/:id/versions` | M5 |
+| `PATCH /recognition-profiles/:id/versions/:number`, edits a draft or changes a version's state | M5 |
+| `POST /recognition-profiles/:id/versions/:number/publish` | M5 |
+| `POST /recognition-profiles/:id/rollback` | M5 |
+| `POST /analyses/:id/cancel` | M5 |
+| `GET /usage` | M5 |
+| `POST /webhooks`, `GET /webhooks`, `PATCH /webhooks/:id`, `DELETE /webhooks/:id` | M5 |
+| `POST /webhooks/:id/test`, `GET /webhooks/:id/deliveries` | M5 |
+| `GET /reviews`, `GET /reviews/:id`, `POST /reviews` | M6 |
+| `POST /reviews/:id/corrections`, `POST /reviews/:id/approve`, `POST /reviews/:id/reject` | M6 |
+| `POST /reviews/:id/add-to-dataset` | M6 |
+| `GET /datasets/:id/versions/:number/export` | M6 |
+| `POST /auth/mfa/setup`, `POST /auth/mfa/verify` | M7 |
+| `DELETE /organization` | M7 |
+| `GET /admin/organizations`, `PATCH /admin/organizations/:id` | M7 |
+| `GET /admin/deployments`, `PATCH /admin/deployments/:id`, `POST /admin/deployments/:id/test` | M7 |
+| `GET /admin/usage` | M7 |
+
+## 13.3 Webhooks
+
+Events: `analysis.completed`, `analysis.failed` and, from M6, `review.completed`.
+
+- VIE signs each webhook with a secret and a time. The documentation shows how to check the signature.
+- A webhook contains IDs and status. The company fetches the full result with its API key.
+- Failed deliveries are tried again for 24 hours, waiting longer each time.
+- Addresses must use HTTPS and must not lead to a private network.
+
+---
+
+# 14. Screens
+
+## 14.1 First release
+
+| Screen | For | Added in |
+|---|---|---|
+| System status | Development only | M1 |
+| Playground: upload a photo and see the result drawn on it | Customer | M2 |
+| Analyses: history and details | Customer | M2 |
+| Correct answers and accuracy report | VIE team | M3 |
+| Team: members, roles, organization settings | Customer | M4 |
+| API keys | Customer | M4 |
+| Profiles: edit, versions, publish, roll back | Customer | M5 |
+| Webhooks | Customer | M5 |
+| Usage | Customer | M5 |
+| Review | Customer | M6 |
+| Organizations | VIE admin | M7 |
+| Models: health, on or off, customer photos allowed | VIE admin | M7 |
+| Usage and cost for all customers | VIE admin | M7 |
+
+That is eight customer screens and three admin screens, plus two that only the VIE team uses. Sign-in pages are extra.
+
+A full comparison lab, billing screens and other admin tools wait until M9. Until then, the M3 report covers model comparison.
+
+## 14.2 Design rules
+
+- Design for phones first, then tablets and computers.
+- Every screen has loading, empty and error states.
+- Every button does something real. Do not ship mock screens.
+- Boxes on a photo also appear as a list, so nobody needs to see colors or use a mouse.
+- Show when a result was corrected, and by whom.
+- Use plain words, and explain what to do when something fails.
+
+---
+
+# 15. Security and privacy
+
+## 15.1 Security
+
+| Area | Rule |
+|---|---|
+| Passwords | Argon2id |
+| Web sessions | Random token in a Secure, HttpOnly, SameSite cookie. The database stores only its hash. |
+| Two-step sign-in | Required for VIE staff and organization owners before M7 |
+| API keys | Shown once, stored as a hash, limited by scope, and can be revoked |
+| Uploads | Checked by content, limited in size, and processed away from the public service |
+| Files | Private, opened only through links that expire within minutes |
+| Provider keys | Only the AI service can read them |
+| Webhooks and custom addresses | HTTPS only, with private networks blocked on every request |
+| Text in photos | Treated as untrusted. Models get no tools or secrets, and their output is checked as data. |
+| Audit log | Records sign-ins, permission changes, publishing, keys, deletion and support access |
+| Logs | Never contain passwords, keys, file links, photos or full prompts |
+
+## 15.2 Privacy
+
+Photos of homes can show people, addresses and belongings.
+
+- Photos are deleted after 90 days by default. Each organization can choose another period.
+- Deleting a photo removes every copy. Results stay, without the photo, unless the organization deletes them too.
+- A dataset photo is kept longer only if its organization agrees. A deletion request still wins, and the dataset version is then marked incomplete.
+- Deleting an organization removes its data from Core, Image and AI, and Core confirms that each one finished. Backups expire on their own schedule.
+- Customers can see which AI providers receive their photos.
+- One company's photos never help another company, or train a shared model, without written permission.
+- Free AI tiers may use what they receive. Send them only test photos with no people, addresses or documents.
+
+A lawyer must review the terms, the privacy policy and the data agreements before M7.
+
+---
+
+# 16. Reliability and speed
+
+## 16.1 Reliability
+
+- Repeated requests and messages have no extra effect.
+- Failed work is retried with longer waits, then moved to a failed list that an administrator can see.
+- If a provider keeps failing, the AI service stops calling it for a short time.
+- Services finish or hand back current work before stopping.
+- Every log line has a request ID, and an analysis ID when there is one.
+- From M7, alerts cover failed analyses, waiting work, provider errors, cost and backups.
+
+| Service down | Effect |
+|---|---|
+| Core | The product is unavailable |
+| Image | Uploads fail. Existing results still open, without photos. |
+| AI | New analyses wait until their time limit |
+| Vision | Profiles that use it fail or use their fallback. Others work. |
+| Redis | New work is saved and starts when Redis returns |
+
+## 16.2 Load
+
+Plan for 1,000 to 10,000 photos a day. Ten thousand a day is about 7 a minute on average, so design for peaks of 60 a minute.
+
+| Measure | Target |
+|---|---|
+| API answer, not counting the analysis | 95% within 500 ms |
+| Analysis of one photo | 95% within 60 seconds |
+| Availability, after public launch | 99.9% a month |
+
+Provider limits will be reached before VIE's own. Check them before promising a volume to a customer.
+
+---
+
+# 17. Usage and cost
+
+- Companies are charged by photo analyzed. A failed analysis is not counted.
+- Each plan has a monthly photo limit, a request limit and a limit on analyses running at once.
+- During the private beta, VIE counts usage and the owner sends invoices. Online payment comes in M9.
+- VIE records what it pays for each model call, and only administrators can see it.
+
+Example, assuming 3,000 input and 1,000 output tokens per photo:
+
+| Model | Price per million tokens, input and output | Per photo | 10,000 photos a day |
+|---|---|---|---|
+| Gemini 3.8 Flash, from 1 January 2027 | $1.50 and $7.50 | $0.0120 | $120 |
+| Gemini 3.5 Flash-Lite | $0.30 and $2.50 | $0.0034 | $34 |
+
+By default, one image uses 1,120 input tokens on Gemini 3 models. Output includes the model's thinking, so the real figure may be higher. M2 measures it.
+
+---
+
+# 18. Repository
+
+```text
+vie/
+├── apps/
+│   └── web/
+├── services/
+│   ├── core/
+│   │   ├── prisma/
+│   │   ├── src/
+│   │   │   ├── modules/
+│   │   │   │   ├── accounts/
+│   │   │   │   ├── profiles/
+│   │   │   │   ├── analyses/
+│   │   │   │   ├── reviews/
+│   │   │   │   ├── quality/
+│   │   │   │   ├── usage/
+│   │   │   │   └── webhooks/
+│   │   │   ├── main.ts
+│   │   │   └── worker.ts
+│   │   └── test/
+│   ├── image/
+│   ├── ai/
+│   │   └── src/adapters/
+│   │       ├── gemini/
+│   │       ├── openai-compatible/
+│   │       └── vision-service/
+│   └── vision/
+├── packages/
+│   ├── contracts/
+│   ├── service-kit/
+│   ├── infrastructure/
+│   └── observability/
+├── infrastructure/
+│   ├── docker/
+│   └── deployment/
+├── tests/
+│   ├── architecture/
+│   ├── contract/
+│   ├── integration/
+│   ├── e2e/
+│   └── evaluation/
+├── storage/
+├── docs/
+├── scripts/
+├── docker-compose.yml
+├── .env.example
+├── package.json
+└── pnpm-workspace.yaml
+```
+
+| Package | Holds |
+|---|---|
+| `contracts` | API, message and output formats |
+| `service-kit` | Settings, health checks, error format, internal tokens |
+| `infrastructure` | Storage, message, secret and email interfaces with their adapters |
+| `observability` | Logs and tracing |
+
+Shared packages contain no business rules. Create each folder and interface only when a milestone needs it. `storage/` and model files stay out of git.
+
+---
+
+# 19. Settings
+
+```env
+APP_ENV=local
+LOG_LEVEL=debug
+
+WEB_PORT=3000
+CORE_PORT=4000
+IMAGE_PORT=4001
+AI_PORT=4002
+
+IMAGE_SERVICE_URL=http://localhost:4001
+AI_SERVICE_URL=http://localhost:4002
+INTERNAL_AUTH_SECRET=
+
+CORE_DATABASE_URL=postgresql://vie_core_app:vie_local@localhost:5433/vie_core
+CORE_MIGRATION_DATABASE_URL=postgresql://vie_core_owner:vie_local@localhost:5433/vie_core
+IMAGE_DATABASE_URL=postgresql://vie_image_app:vie_local@localhost:5433/vie_image
+IMAGE_MIGRATION_DATABASE_URL=postgresql://vie_image_owner:vie_local@localhost:5433/vie_image
+AI_DATABASE_URL=postgresql://vie_ai_app:vie_local@localhost:5433/vie_ai
+AI_MIGRATION_DATABASE_URL=postgresql://vie_ai_owner:vie_local@localhost:5433/vie_ai
+REDIS_URL=redis://localhost:6380
+
+STORAGE_PROVIDER=local
+LOCAL_STORAGE_PATH=./storage
+
+GEMINI_API_KEY=
+GROQ_API_KEY=
+OLLAMA_BASE_URL=http://localhost:11434
+```
+
+- Add each setting in the milestone that needs it.
+- A service reads only its own settings, and stops with a clear message if one is missing.
+- Real keys go in `.env.local`, which git ignores. Hosted environments use a secret store.
+- PostgreSQL uses port 5433 and Redis uses 6380, because this Mac's usual ports hold another project's data.
+
+---
+
+# 20. Build order
+
+Each milestone ends with something a person can see and test. Do not start the next one while a serious problem is open.
+
+## M1: Foundation
+
+**Result:** one command starts the web app, Core, PostgreSQL and Redis, and a status page shows that they work.
+
+- Workspace, code style, type checks, tests and automatic boundary checks.
+- Docker Compose for PostgreSQL and Redis.
+- Core with settings, health checks, logs, request IDs and its first migration.
+- A web status page that uses Core.
+
+**Done when:**
+
+- A new copy of the project runs by following the README.
+- The page shows a failure when PostgreSQL or Redis stops, and recovers when it returns.
+- All checks pass, and each one has been seen to fail when it should.
+
+## M2: First analysis
+
+**Result:** upload a photo and see what Gemini found, drawn on the photo.
+
+- Image service: upload, checks, HEIC, copies, local storage.
+- AI service: Gemini adapter, deployments, model call records, customer photo setting.
+- Messages and internal tokens between services.
+- Core: analyses with one step, output format, a built-in renovation profile.
+- Playground and analysis screens.
+
+**Done when:**
+
+- JPEG and iPhone HEIC photos both work, and boxes appear in the right place on rotated photos.
+- Damaged and fake image files are rejected clearly.
+- Stopping any service during an analysis does not lose or repeat it.
+- Real cost and time per photo are recorded.
+
+M2 and M3 run only on this Mac, accept local connections only, and use one test organization. There is no sign-in yet.
+
+## M3: Accuracy test
+
+**Result:** a report shows how accurate each model is on real renovation photos.
+
+- Label guide, tools for marking correct answers, and locked dataset versions.
+- Steps that run in parallel.
+- OpenAI-compatible adapter, used with Qwen on Groq and optionally Ollama.
+- Evaluations, measures and a comparison report.
+
+**Done when:**
+
+- Targets were agreed before the results were seen.
+- At least two models from two providers were compared on the same test photos.
+- Running the report again from saved results gives the same numbers.
+
+**Decision:** continue if the targets are met. If not, improve and test again up to twice. If results are still too low, reduce what VIE promises or stop. The owner decides.
+
+## M4: Accounts
+
+**Result:** several companies can use the same system without seeing each other's data.
+
+- Sign-up by invitation, sign-in, password reset, members and roles.
+- API keys with scopes.
+- Audit log.
+- Tests that try to cross between companies on every endpoint.
+
+**Done when:** every cross-company test is blocked by the code, and separately by the database.
+
+## M5: Profiles and public API
+
+**Result:** a company sets up its own recognition and calls it from its own software.
+
+- Profile editor, versions, publishing and rollback.
+- Custom data fields.
+- Sequential and conditional steps, fallbacks and cancelling.
+- Webhooks, documentation, plans, limits and usage.
+
+**Done when:**
+
+- A developer who has not seen VIE before gets a result using only the documentation.
+- A second, non-renovation profile works without code changes.
+- Limits and repeated requests behave as documented.
+
+## M6: Review and quality
+
+**Result:** people correct results, and quality is checked before a new version is published.
+
+- Review screen, review rules and random samples.
+- Corrections, and adding approved results to datasets.
+- Evaluation results shown when publishing.
+
+**Done when:** a correction never changes the model's answer, and a worse profile version is clearly shown as worse before publishing.
+
+## M7: Hosting and private beta
+
+**Result:** three to five invited companies use VIE online.
+
+- Hosting for all services, hosted file storage and a secret store.
+- Backups, monitoring, alerts and error reporting.
+- Two-step sign-in, photo deletion rules and organization deletion.
+- Admin screens.
+- Paid AI account, legal terms and a support process.
+
+**Done when:**
+
+- A backup has been restored successfully.
+- A test at 60 photos a minute meets the speed targets.
+- A security review has no serious open problems.
+- The owner has approved the monthly cost.
+
+## M8: Specialized models
+
+**Result:** weak tasks become more accurate.
+
+- Vision service, and the models chosen by testing.
+- GPU hosting, if a model needs it and the owner approves the cost.
+
+**Done when:** each added model beats the current one on the same test photos by enough to justify its cost.
+
+If M3 shows that Gemini cannot find objects well enough, move this milestone before M4.
+
+## M9: Public launch
+
+**Result:** any company can sign up and pay.
+
+- Open sign-up, online payment and protection against abuse.
+- Full comparison lab and more admin tools.
+- More industries, customers' own AI keys and other requests that beta companies have shown they need.
+
+---
+
+# 21. Testing
+
+| Type | Checks |
+|---|---|
+| Unit | Rules, conversions, limits, cost and conditions |
+| Integration | Real PostgreSQL and Redis, storage, messages |
+| Contract | Each service accepts and sends what `contracts` describes |
+| Adapter | Saved provider answers, including bad ones. Live tests are separate and optional. |
+| Company separation | Attempts to reach another company's data on every endpoint |
+| Architecture | No imports between services, no provider libraries outside adapters, no access to another module's tables |
+| End to end | Upload, analyze, view, correct, publish |
+| Evaluation | Accuracy on a locked dataset. A slow, paid test, so run it on request. |
+| Failure | Stop a service, delay a provider, send a message twice |
+
+Every bug gets a test that fails before the fix.
+
+---
+
+# 22. Development rules
+
+1. Work on one milestone at a time, and get the plan approved before starting it.
+2. Read the existing code before changing it, and never overwrite work without checking.
+3. Use TypeScript strict mode, and check everything that comes from outside a service.
+4. Change databases only through migrations.
+5. Never put keys or passwords in code, logs or git.
+6. Do not say something works until it has been tested.
+7. Update the documents when the design changes.
+8. Ask before deleting data, spending money, deploying, downloading models or changing the architecture.
+
+At the end of each milestone, report what was built, files, libraries, migrations, test results, open problems, how to run it, and decisions that changed.
+
+---
+
+# 23. Open decisions
+
+| Decision | Suggestion | Needed by |
+|---|---|---|
+| HEIC decoder | Compare options and their patent terms | M2 |
+| Renovation label list | Proposed after looking at the photos | M3 |
+| Accuracy targets | Start from section 1.5 and agree them with a likely customer | M3 |
+| Hosting provider and budget | Compare AWS with a simpler host | M7 |
+| Paid AI account | Gemini, before any customer photo is sent | M7 |
+| Photo deletion period | 90 days | M7 |
+| Terms and privacy | Review by a lawyer | M7 |
+| Price for customers | Set after M2 measures the real cost | M7 |
+
+---
+
+# 24. Changes from version 1
+
+| Version 1 section | What happened | Now in |
+|---|---|---|
+| 1. Project overview | Kept, with first users, one first industry and measurable targets | 1 |
+| 2. Architectural principles | Kept. The single app became four services. | 2, 3 |
+| 3. Technology stack | Kept, with versions that work together. Terraform waits for a hosting decision. | 4 |
+| 4. Local-first environment | Kept, with separate ports for this Mac | 9.5, 19 |
+| 5. Infrastructure interfaces | Corrected. Storage streams files and has expiring links. Job status moved from the queue to the database. Interfaces are added only when needed. | 3.3, 9.5 |
+| 6. AWS migration | Moved from last to M7, and AWS is one option. The SQS and Google Cloud versions were removed. | 20 |
+| 7. AI providers | Corrected. One general function became five typed tasks. The model list was updated, with licenses. | 5 |
+| 8. AI orchestrator | Kept. All four modes use one list of steps. | 7 |
+| 9. Recognition profiles | Simplified. Prompts and schemas are part of the profile version. | 6 |
+| 10. Image pipeline | Kept, with HEIC support and location removal. Photo groups were removed, because one analysis can include several photos. | 9 |
+| 11. AI output | Corrected. It now covers text, outlines, categories, several photos, errors and customer fields. Confidence can be empty. | 8 |
+| 12. Accuracy and improvement | Moved from M7 to M3 and M6, with sample sizes, random reviews and suitable measures | 10 |
+| 13. Multi-tenant design | Kept. Roles are a fixed list. | 11 |
+| 14. Database | Reduced from 43 tables to 31, plus three technical tables in each database. Training tables were removed until needed. | 12 |
+| 15. API | Added accounts, members, keys, errors, limits and webhook rules | 13 |
+| 16. Dashboards | Reduced from 32 modules to 11 screens for the first release | 14 |
+| 17. Comparison lab | A report in M3, and a full lab in M9 | 14, 20 |
+| 18. Security | Kept, with privacy rules for photos of homes | 15 |
+| 19. Reliability | Kept, with what happens when each service stops | 16 |
+| 20. Project structure | Rebuilt for four services | 18 |
+| 21. Configuration | Kept, with settings for each service | 19 |
+| 22. Roadmap | Reordered so that results, accuracy and hosting come earlier | 20 |
+| 23. Testing | Kept, with tests for company separation and failures | 21 |
+| 24. Performance | Kept, with peak load | 16.2 |
+| 25. Development rules | Shortened | 22 |
+| 26. Initial task | Assessment finished. Results are in [Local development](docs/deployment/LOCAL-DEVELOPMENT.md). | |
+| 27. Definition of success | Replaced by product targets and a finish line for each milestone | 1.5, 20 |
+
+---
+
+# 25. Sources
+
+Checked on 26 December 2026. Check prices, limits and licenses again before relying on them.
+
+- Gemini: [3.8 Flash](https://aistudio.google.com/docs/models/gemini-3.8-flash), [3.5 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite), [prices](https://aistudio.google.com/docs/pricing), [image tokens](https://aistudio.google.com/docs/media-resolution), [boxes](https://aistudio.google.com/docs/image-understanding), [data terms](https://aistudio.google.com/docs/terms)
+- Groq: [Qwen 3.8 27B](https://console.groq.com/docs/model/qwen/qwen3.8-27b), [limits](https://console.groq.com/docs/rate-limits), [data](https://console.groq.com/docs/your-data)
+- Ollama: [OpenAI-compatible API](https://docs.ollama.com/openai)
+- Licenses: [RF-DETR](https://github.com/roboflow/rf-detr), [Grounding DINO](https://github.com/IDEA-Research/GroundingDINO), [SAM 3](https://github.com/facebookresearch/sam3/blob/main/LICENSE), [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), [Ultralytics](https://www.ultralytics.com/license)
+- Sharp: [formats](https://sharp.pixelplumbing.com/install), [HEIC](https://sharp.pixelplumbing.com/api-output)
+- BullMQ: [production settings](https://docs.bullmq.io/guide/going-to-production), [Amazon ElastiCache](https://docs.bullmq.io/guide/redis-tm-hosting/aws-elasticache)
