@@ -32,11 +32,18 @@ class TestController {
         request: { headers: { Authorization: "leak-2", cookie: "leak-3", "x-api-key": "leak-4" } },
         response: { headers: { "set-cookie": ["leak-5"] } },
         deep: [{ deeper: { access_token: "leak-6", clientSecret: { value: "leak-7" } } }],
+        rawHeaders: ["Cookie", "leak-11"],
+        pwd: "leak-12",
+        accessTokens: ["leak-13"],
+        databaseUrl: "postgresql://app:leak-14@db.example/vie",
         usage: { input_tokens: 12 },
       },
       "Calling a provider",
     );
     this.#logger.error(Object.assign(new Error("Provider failed"), { apiKey: "leak-8" }));
+    this.#logger.error(
+      new Error("Cannot reach redis://:x@leak-15/@cache.example:6379 with bearer leak-16.x"),
+    );
   }
 
   @Get("health/live")
@@ -160,6 +167,7 @@ describe("log lines", () => {
     expect(rawOutput).not.toContain("leak-");
     expect(rawOutput).toContain("[redacted]");
     expect(rawOutput).toContain("Provider failed");
+    expect(rawOutput).toContain("postgresql://[redacted]@db.example/vie");
     expect(lines).toContainEqual(expect.objectContaining({ usage: { input_tokens: 12 } }));
   });
 });

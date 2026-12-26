@@ -4,7 +4,6 @@ import { z } from "zod";
 export const problemCodeSchema = z.enum([
   "invalid_request",
   "not_found",
-  "method_not_allowed",
   "payload_too_large",
   "unsupported_media_type",
   "service_unavailable",

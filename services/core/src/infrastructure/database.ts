@@ -12,7 +12,7 @@ export class Database implements OnApplicationShutdown {
         connectionString: url,
         connectionTimeoutMillis: 1_500,
         // Also drops a connection that has gone silent, so it cannot block the pool.
-        query_timeout: 10_000,
+        query_timeout: 5_000,
       }),
       errorFormat: "minimal",
     });

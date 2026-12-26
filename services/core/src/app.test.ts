@@ -1,3 +1,4 @@
+import { connect } from "node:net";
 import {
   PROBLEM_CONTENT_TYPE,
   problemSchema,
@@ -8,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { AppOptions } from "./app.module.js";
 import { RedisConnection } from "./infrastructure/index.js";
+import { coreSettingsSchema } from "./settings.js";
 import {
+  createLoadingRedis,
   createProxy,
   createSilentServer,
   type FakeDependency,
@@ -157,6 +160,37 @@ describe("with a dependency down", () => {
     );
   }, 10_000);
 
+  it("replaces connections that went silent for good", async () => {
+    const database = await use(createProxy(databaseUrl));
+    const redis = await use(createProxy(redisUrl));
+    const { url } = await start({
+      CORE_DATABASE_URL: withPort(databaseUrl, database.port),
+      REDIS_URL: withPort(redisUrl, redis.port),
+    });
+    expect((await getStatus(url)).status).toBe("working");
+
+    database.freezeOpenConnections();
+    redis.freezeOpenConnections();
+    expect((await getStatus(url)).status).toBe("degraded");
+    await vi.waitFor(
+      async () => {
+        expect((await getStatus(url)).status).toBe("working");
+      },
+      { timeout: 8_000 },
+    );
+  }, 12_000);
+
+  it("starts while Redis is still loading its data", async () => {
+    const { port } = await use(createLoadingRedis(redisUrl));
+    const startedAt = performance.now();
+    const { url } = await start({ REDIS_URL: withPort(redisUrl, port) });
+    expect(performance.now() - startedAt).toBeLessThan(3_000);
+    expect(summarize(await getStatus(url))).toMatchObject({
+      database: "working",
+      redis: "unavailable",
+    });
+  });
+
   it("recovers without a restart, and logs each change once", async () => {
     const database = await use(createProxy(databaseUrl));
     const redis = await use(createProxy(redisUrl));
@@ -191,6 +225,25 @@ describe("with a dependency down", () => {
     }
     expect(logLines.filter((line) => line.level === "error")).toEqual([]);
   });
+});
+
+describe("settings", () => {
+  const valid = { CORE_DATABASE_URL: databaseUrl, REDIS_URL: redisUrl };
+
+  it("accept a password with a special character that is written as a code", () => {
+    const settings = { ...valid, REDIS_URL: "redis://user:50%25@127.0.0.1:6380" };
+    expect(coreSettingsSchema.safeParse(settings).success).toBe(true);
+  });
+
+  it.each(["CORE_DATABASE_URL", "REDIS_URL"] as const)(
+    "name %s when its password has a raw %%, without showing it",
+    (name) => {
+      const settings = { ...valid, [name]: valid[name].replace(/\/\/.*@|\/\//, "//user:leak%zz@") };
+      const { error } = coreSettingsSchema.safeParse(settings);
+      expect(error?.issues.map(({ path }) => path)).toEqual([[name]]);
+      expect(JSON.stringify(error?.issues)).not.toContain("leak");
+    },
+  );
 });
 
 describe("documentation", () => {
@@ -253,4 +306,17 @@ describe("shutdown", () => {
     });
     await expect(fetch(`${url}/health/live`)).rejects.toThrow();
   });
+
+  it("does not wait forever for a client that never finishes its request", async () => {
+    const { app, url } = await startCore();
+    const client = connect(Number(new URL(url).port), "127.0.0.1");
+    cleanups.push(() => Promise.resolve(client.destroy()));
+    client.on("error", () => undefined);
+    client.write("GET /health/live HTTP/1.1\r\nHost: core\r\n");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    const startedAt = performance.now();
+    await app.close();
+    expect(performance.now() - startedAt).toBeLessThan(7_000);
+  }, 10_000);
 });

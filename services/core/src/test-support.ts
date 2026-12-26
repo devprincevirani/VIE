@@ -55,6 +55,8 @@ export interface FakeDependency {
   /** Keeps connections open but lets nothing through, until thaw(). */
   freeze(): void;
   thaw(): void;
+  /** Lets nothing through the connections that are open now. New ones work. */
+  freezeOpenConnections(): void;
 }
 
 /** Accepts connections and never answers. */
@@ -64,12 +66,27 @@ export function createSilentServer(): Promise<FakeDependency> {
 
 /** Passes connections on to the real dependency, so a test can take it away and bring it back. */
 export function createProxy(url: string): Promise<FakeDependency> {
-  const target = new URL(url);
   return createFakeDependency((socket, track) => {
-    const upstream = connect(Number(target.port), target.hostname);
-    track(upstream);
-    socket.pipe(upstream).pipe(socket);
+    socket.pipe(connectTo(url, track)).pipe(socket);
   });
+}
+
+/** The real Redis, except that it always says that it is still loading its data from disk. */
+export function createLoadingRedis(url: string): Promise<FakeDependency> {
+  return createFakeDependency((socket, track) => {
+    const upstream = connectTo(url, track).setEncoding("latin1");
+    socket.pipe(upstream);
+    upstream.on("data", (text: string) => {
+      socket.write(text.replace("loading:0", "loading:1"), "latin1");
+    });
+  });
+}
+
+function connectTo(url: string, track: (socket: Socket) => void): Socket {
+  const { hostname, port } = new URL(url);
+  const upstream = connect(Number(port), hostname);
+  track(upstream);
+  return upstream;
 }
 
 async function createFakeDependency(
@@ -107,6 +124,9 @@ async function createFakeDependency(
       }),
     freeze: () => {
       frozen = true;
+      for (const socket of sockets) socket.pause();
+    },
+    freezeOpenConnections: () => {
       for (const socket of sockets) socket.pause();
     },
     thaw: () => {

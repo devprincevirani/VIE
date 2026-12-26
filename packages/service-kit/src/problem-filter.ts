@@ -17,7 +17,6 @@ import { PROBLEM_TEXTS, ProblemException } from "./problem-exception.js";
 const CODES_BY_STATUS = new Map<number, ProblemCode>([
   [400, "invalid_request"],
   [404, "not_found"],
-  [405, "method_not_allowed"],
   [413, "payload_too_large"],
   [415, "unsupported_media_type"],
   [503, "service_unavailable"],

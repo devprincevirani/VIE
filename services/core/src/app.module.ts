@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from "@nestjs/common";
 import { createLoggingModule, type LoggingOptions } from "@vie/observability";
+import { ShutdownLimit } from "@vie/service-kit";
 import { InfrastructureModule } from "./infrastructure/index.js";
 import { StatusModule } from "./modules/status/index.js";
 import type { CoreSettings } from "./settings.js";
@@ -25,6 +26,7 @@ export class AppModule {
         }),
         StatusModule,
       ],
+      providers: [ShutdownLimit],
     };
   }
 }

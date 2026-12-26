@@ -103,7 +103,6 @@ function post(body: string, headers: Record<string, string> = {}): Promise<Respo
 describe("errors thrown by the service", () => {
   it.each([
     ["notFound", 404, "not_found"],
-    ["method", 405, "method_not_allowed"],
     ["unavailable", 503, "service_unavailable"],
     ["forbidden", 403, "invalid_request"],
     ["internal", 500, "internal_error"],

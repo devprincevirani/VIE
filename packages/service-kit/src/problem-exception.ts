@@ -18,12 +18,7 @@ export const PROBLEM_TEXTS: Record<ProblemCode, ProblemText> = {
   not_found: {
     status: 404,
     title: "Not found",
-    detail: "There is nothing at this address.",
-  },
-  method_not_allowed: {
-    status: 405,
-    title: "Method not allowed",
-    detail: "This address does not accept this method.",
+    detail: "There is nothing at this address for this method.",
   },
   payload_too_large: {
     status: 413,
