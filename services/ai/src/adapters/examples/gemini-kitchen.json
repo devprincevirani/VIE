@@ -1,0 +1,24 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {
+            "text": "[{\"box_2d\": [10, 120, 480, 390], \"label\": \"window\", \"attributes\": {\"condition\": \"good\"}}, {\"box_2d\": [500, 0, 990, 1000], \"label\": \"kitchen_cabinet\", \"attributes\": {\"condition\": \"worn\"}}]"
+          }
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 1290,
+    "candidatesTokenCount": 82,
+    "totalTokenCount": 1390,
+    "thoughtsTokenCount": 18
+  },
+  "modelVersion": "gemini-3.5-flash-lite",
+  "responseId": "example"
+}
