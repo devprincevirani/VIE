@@ -7,7 +7,7 @@
     "prepare": "prisma generate --no-hints",
     "generate": "prisma generate --no-hints",
     "db:migrate": "pnpm generate && prisma migrate deploy",
-    "dev": "node --watch-path=dist --watch-path=../../packages/contracts/dist --watch-path=../../packages/observability/dist --watch-path=../../packages/service-kit/dist --env-file=../../.env.local dist/main.js",
+    "dev": "node --watch-path=dist --watch-path=../../packages/contracts/dist --watch-path=../../packages/observability/dist --watch-path=../../packages/service-kit/dist scripts/dev.mjs",
     "start": "node --env-file-if-exists=../../.env.local dist/main.js"
   },
   "dependencies": {
