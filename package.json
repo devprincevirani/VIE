@@ -22,7 +22,7 @@
     "check:boundaries": "depcruise --config .dependency-cruiser.cjs apps packages services",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:e2e": "playwright test --config tests/e2e/pages.config.ts && playwright test"
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.11.0",
