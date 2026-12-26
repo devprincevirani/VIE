@@ -6,6 +6,7 @@ import { ImagesController } from "./http/images.controller.js";
 import { CompleteUpload } from "./use-cases/complete-upload.js";
 import { CreateImage } from "./use-cases/create-image.js";
 import { CreateModelLinks } from "./use-cases/create-model-links.js";
+import { DeleteImage } from "./use-cases/delete-image.js";
 import { GetImage } from "./use-cases/get-image.js";
 import { ProcessingQueue } from "./use-cases/processing-queue.js";
 import { SaveUpload } from "./use-cases/save-upload.js";
@@ -19,6 +20,7 @@ import { SaveUpload } from "./use-cases/save-upload.js";
     SaveUpload,
     CompleteUpload,
     GetImage,
+    DeleteImage,
     CreateModelLinks,
     {
       provide: ProcessingQueue,

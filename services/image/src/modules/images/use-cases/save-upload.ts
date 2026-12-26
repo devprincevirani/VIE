@@ -21,7 +21,7 @@ export class SaveUpload {
     /** Runs work only if the upload was not marked complete, and keeps it that way meanwhile. */
     const whileWaiting = (work: () => Promise<void>): Promise<void> =>
       this.database.asOrganization(owner.organizationId, async (tx) => {
-        if (!(await this.images.lockWaitingForUpload(tx, owner.imageId))) {
+        if (!(await this.images.lock(tx, owner.imageId, "waiting_for_upload"))) {
           throw new ProblemException("conflict", "This upload is already complete.");
         }
         await work();

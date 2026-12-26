@@ -56,6 +56,14 @@ describe("photos", () => {
     expect(imageSchema.parse(await shown.json())).toEqual(fake.images.get(image.id));
   });
 
+  it("can be deleted once", async () => {
+    const { id } = fake.addImage();
+    const deleted = await send("DELETE", `/images/${id}`);
+    expect([deleted.status, await deleted.text()]).toEqual([204, ""]);
+    expect(fake.images.has(id)).toBe(false);
+    expect((await problemOf(await send("DELETE", `/images/${id}`))).code).toBe("not_found");
+  });
+
   it.each([
     [{ size_bytes: 1000 }, ["file_name"]],
     [{ file_name: "a.jpg", size_bytes: 21 * 1024 * 1024 }, ["size_bytes"]],

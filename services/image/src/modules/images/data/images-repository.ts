@@ -1,11 +1,16 @@
 import { Injectable } from "@nestjs/common";
 import type { ImageRejectedReason } from "@vie/contracts";
-import type { Prisma } from "../../../generated/prisma/client.js";
+import type { ImageStatus, Prisma } from "../../../generated/prisma/client.js";
 import { Database, type Tx } from "../../../infrastructure/index.js";
 
 export type ImageWithCopies = Prisma.ImageGetPayload<{ include: { derivatives: true } }>;
 
-/** Every query needs a transaction of one organization, except findForgotten. */
+export interface ImageOwner {
+  id: string;
+  organizationId: string;
+}
+
+/** Every query needs a transaction of one organization, except findForgotten and findLeftOver. */
 @Injectable()
 export class ImagesRepository {
   constructor(private readonly database: Database) {}
@@ -23,51 +28,58 @@ export class ImagesRepository {
   }
 
   /**
-   * Tells whether the photo still waits for its upload. If so, nobody else can change that until
-   * the transaction ends.
+   * Tells whether the photo exists and has this status. If so, nobody else can change or delete it
+   * until the transaction ends.
    */
-  async lockWaitingForUpload(tx: Tx, id: string): Promise<boolean> {
-    const rows = await tx.$queryRaw<unknown[]>`
-      SELECT 1 FROM images WHERE id = ${id}::uuid AND status = 'waiting_for_upload' FOR UPDATE`;
-    return rows.length > 0;
+  async lock(tx: Tx, id: string, status?: ImageStatus): Promise<boolean> {
+    const rows = await tx.$queryRaw<{ status: ImageStatus }[]>`
+      SELECT status FROM images WHERE id = ${id}::uuid FOR UPDATE`;
+    return rows.some((row) => !status || row.status === status);
   }
 
   async startProcessing(tx: Tx, id: string, sizeBytes: number): Promise<void> {
     await tx.image.update({ where: { id }, data: { status: "processing", sizeBytes } });
   }
 
-  /** Returns false if another job was faster. Then nothing changes. */
   async markReady(
     tx: Tx,
     id: string,
     data: { contentType: string; width: number; height: number; sha256: string },
     copies: Prisma.ImageDerivativeCreateManyInput[],
-  ): Promise<boolean> {
-    const { count } = await tx.image.updateMany({
-      where: { id, status: "processing" },
-      data: { ...data, status: "ready" },
-    });
-    if (count > 0) await tx.imageDerivative.createMany({ data: copies });
-    return count > 0;
+  ): Promise<void> {
+    await tx.image.update({ where: { id }, data: { ...data, status: "ready" } });
+    await tx.imageDerivative.createMany({ data: copies });
   }
 
-  /** Returns false if another job was faster. Then nothing changes. */
   async markRejected(
     tx: Tx,
     id: string,
     rejectedReason: ImageRejectedReason,
     sha256: string,
-  ): Promise<boolean> {
-    const { count } = await tx.image.updateMany({
-      where: { id, status: "processing" },
+  ): Promise<void> {
+    await tx.image.update({
+      where: { id },
       data: { status: "rejected", rejectedReason, sha256 },
     });
-    return count > 0;
+  }
+
+  /** Also deletes the rows of its copies. */
+  async delete(tx: Tx, id: string): Promise<void> {
+    await tx.image.delete({ where: { id } });
   }
 
   /** Photos of every organization that have been processing for more than a minute. Only the IDs. */
-  findForgotten(): Promise<{ id: string; organizationId: string }[]> {
+  findForgotten(): Promise<ImageOwner[]> {
     return this.database.client.$queryRaw`
       SELECT id, organization_id AS "organizationId" FROM images_to_process LIMIT 100`;
+  }
+
+  /**
+   * Photos of every organization that never got a file, or whose time to be kept is over. Only the
+   * IDs.
+   */
+  findLeftOver(): Promise<ImageOwner[]> {
+    return this.database.client.$queryRaw`
+      SELECT id, organization_id AS "organizationId" FROM images_to_delete LIMIT 100`;
   }
 }

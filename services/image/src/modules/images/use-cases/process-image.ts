@@ -12,8 +12,8 @@ import { copyKey } from "../rules/storage-keys.js";
 import type { ProcessingJob } from "./processing-queue.js";
 
 /**
- * Safe to run twice for one photo, even at the same time: the copies are the same, and only the
- * first job changes the database and sends a message.
+ * Safe to run twice for one photo, even at the same time: only the first job saves something. If
+ * the photo is deleted meanwhile, nothing is saved.
  *
  * Any error except PhotoRejected, such as a full disk, says nothing about the photo. It stays
  * `processing`, also after the last attempt, and the regular check adds it again.
@@ -42,7 +42,8 @@ export class ProcessImage {
       if (!(error instanceof PhotoRejected)) throw error;
       const { reason } = error;
       await this.database.asOrganization(organizationId, async (tx) => {
-        if (!(await this.images.markRejected(tx, imageId, reason, sha256))) return;
+        if (!(await this.images.lock(tx, imageId, "processing"))) return;
+        await this.images.markRejected(tx, imageId, reason, sha256);
         await saveMessage(tx, {
           name: "core.image-rejected.v1",
           organizationId,
@@ -54,15 +55,15 @@ export class ProcessImage {
     }
 
     const { contentType, width, height } = photo;
-    const copies: Prisma.ImageDerivativeCreateManyInput[] = [];
-    for (const { data, ...copy } of photo.copies) {
-      const storageKey = copyKey(organizationId, imageId, copy.kind);
-      await this.storage.write({ key: storageKey, content: Readable.from([data]) });
-      copies.push({ ...copy, organizationId, imageId, storageKey, sizeBytes: data.length });
-    }
     await this.database.asOrganization(organizationId, async (tx) => {
-      const details = { contentType, width, height, sha256 };
-      if (!(await this.images.markReady(tx, imageId, details, copies))) return;
+      if (!(await this.images.lock(tx, imageId, "processing"))) return;
+      const copies: Prisma.ImageDerivativeCreateManyInput[] = [];
+      for (const { data, ...copy } of photo.copies) {
+        const storageKey = copyKey(organizationId, imageId, copy.kind);
+        await this.storage.write({ key: storageKey, content: Readable.from([data]) });
+        copies.push({ ...copy, organizationId, imageId, storageKey, sizeBytes: data.length });
+      }
+      await this.images.markReady(tx, imageId, { contentType, width, height, sha256 }, copies);
       await saveMessage(tx, {
         name: "core.image-ready.v1",
         organizationId,

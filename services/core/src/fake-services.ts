@@ -71,6 +71,11 @@ export async function startFakeServices(secret: string): Promise<FakeServices> {
         answerProblem(404, "not_found", "There is no photo with this ID.");
         return;
       }
+      if (request.method === "DELETE") {
+        fake.images.delete(id);
+        response.writeHead(204).end();
+        return;
+      }
       if (action === "complete") image.status = "processing";
       answer(200, image);
       fake.afterImageAnswer(image);

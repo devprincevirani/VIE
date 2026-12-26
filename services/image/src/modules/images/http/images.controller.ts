@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, UseGuards } from "@nestjs/common";
 import {
   type CreateImageRequest,
   createImageRequestSchema,
@@ -10,11 +10,13 @@ import {
 } from "@vie/contracts";
 import { type Caller, InternalCaller } from "@vie/infrastructure";
 import { RequestId } from "@vie/observability";
+import { ProblemException } from "@vie/service-kit";
 import { z } from "zod";
 import { InternalGuard } from "../../../infrastructure/index.js";
 import { CompleteUpload } from "../use-cases/complete-upload.js";
 import { CreateImage } from "../use-cases/create-image.js";
 import { CreateModelLinks } from "../use-cases/create-model-links.js";
+import { DeleteImage } from "../use-cases/delete-image.js";
 import { GetImage } from "../use-cases/get-image.js";
 
 const imageId = { schema: z.uuid() };
@@ -27,6 +29,7 @@ export class ImagesController {
     private readonly createImage: CreateImage,
     private readonly completeUpload: CompleteUpload,
     private readonly getImage: GetImage,
+    private readonly deleteImage: DeleteImage,
     private readonly createModelLinks: CreateModelLinks,
   ) {}
 
@@ -63,5 +66,16 @@ export class ImagesController {
     @Param("id", imageId) id: string,
   ): Promise<Image> {
     return this.completeUpload.run(organizationId, id, requestId);
+  }
+
+  @Delete(":id")
+  @HttpCode(204)
+  async delete(
+    @InternalCaller() { organizationId }: Caller,
+    @Param("id", imageId) id: string,
+  ): Promise<void> {
+    if (!(await this.deleteImage.run(organizationId, id))) {
+      throw new ProblemException("not_found", "There is no such photo.");
+    }
   }
 }

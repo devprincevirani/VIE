@@ -11,6 +11,7 @@ import {
 } from "@vie/contracts";
 import { type Job, Queue, UnrecoverableError, type Worker } from "bullmq";
 import { setOrganization, type Transaction, type TransactionClient } from "./database.js";
+import { deleteOldMessages } from "./old-messages.js";
 import { ProblemLog } from "./problem-log.js";
 import { SendingConnection, startWorker, stopWorker } from "./redis.js";
 
@@ -22,6 +23,8 @@ const queueName = (receiver: ServiceName): string => `${receiver}-messages`;
  */
 const ATTEMPTS = 1_500;
 const backoff = (attemptsMade: number): number => Math.min(250 * 2 ** attemptsMade, 60_000);
+
+const CLEANING_INTERVAL_MS = 60 * 60 * 1000;
 
 export interface NewMessage<Name extends MessageName> {
   name: Name;
@@ -60,7 +63,10 @@ export interface OutboxSenderOptions<Tx extends Transaction> {
   batchSize?: number | undefined;
 }
 
-/** Sends saved messages. Several copies can run at once, because each one locks what it sends. */
+/**
+ * Sends saved messages, and deletes old ones once an hour. Several copies can run at once, because
+ * each one locks what it sends. Also needs the table processed_messages.
+ */
 export class OutboxSender<Tx extends Transaction> implements OnModuleInit, OnApplicationShutdown {
   readonly #client: TransactionClient<Tx>;
   readonly #prefix: string;
@@ -70,6 +76,7 @@ export class OutboxSender<Tx extends Transaction> implements OnModuleInit, OnApp
   readonly #queues = new Map<ServiceName, Queue>();
   readonly #stopping = new AbortController();
   readonly #problems = new ProblemLog(new Logger("OutboxSender"), "Sending messages");
+  #nextCleaning = 0;
   #loop = Promise.resolve();
 
   constructor({
@@ -103,6 +110,10 @@ export class OutboxSender<Tx extends Transaction> implements OnModuleInit, OnApp
       let sent = 0;
       try {
         sent = await this.sendPending();
+        if (Date.now() >= this.#nextCleaning) {
+          this.#nextCleaning = Date.now() + CLEANING_INTERVAL_MS;
+          await deleteOldMessages(this.#client);
+        }
         this.#problems.worked();
       } catch (error) {
         if (!this.#stopping.signal.aborted) this.#problems.failed(error);

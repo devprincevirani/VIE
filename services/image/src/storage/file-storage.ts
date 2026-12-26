@@ -22,4 +22,6 @@ export abstract class FileStorage {
   abstract read(key: string): Promise<Readable>;
   /** null when there is no such file. */
   abstract getInfo(key: string): Promise<{ sizeBytes: number; contentType: string } | null>;
+  /** No error when there is no such file. */
+  abstract delete(key: string): Promise<void>;
 }

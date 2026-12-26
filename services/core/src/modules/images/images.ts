@@ -9,6 +9,7 @@ import {
 import { InternalCallError } from "@vie/infrastructure";
 import { ProblemException } from "@vie/service-kit";
 import { ImageService } from "../../infrastructure/index.js";
+import { z } from "zod";
 import type { RequestContext } from "../../request-context.js";
 
 /** Problems that the caller can solve. The others are ours. */
@@ -42,6 +43,12 @@ export class Images {
 
   get(context: RequestContext, id: string): Promise<Image> {
     return this.#answer(this.imageService.request(imageSchema, `/images/${id}`, context));
+  }
+
+  delete(context: RequestContext, id: string): Promise<void> {
+    return this.#answer(
+      this.imageService.request(z.undefined(), `/images/${id}`, { ...context, method: "DELETE" }),
+    );
   }
 
   /** null when the organization has no such photo. */

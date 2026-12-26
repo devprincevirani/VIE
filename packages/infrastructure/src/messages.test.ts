@@ -126,6 +126,29 @@ describe("OutboxSender", () => {
     expect(logs).toEqual([]);
   });
 
+  it("deletes old messages, but never one that was not sent", async () => {
+    const id = (number: number): string => `00000000-0000-7000-8000-00000000000${number}`;
+    await database.query(`
+      INSERT INTO outbox_messages (id, name, message, created_at, sent_at) VALUES
+        ('${id(1)}', 'x', '{}', now() - interval '9 days', now() - interval '8 days'),
+        ('${id(2)}', 'x', '{}', now() - interval '9 days', now() - interval '6 days');
+      INSERT INTO processed_messages (id, processed_at) VALUES
+        ('${id(3)}', now() - interval '31 days'), ('${id(4)}', now() - interval '29 days');`);
+    await save();
+    await database.query(
+      "UPDATE outbox_messages SET created_at = now() - interval '1 year' WHERE sent_at IS NULL",
+    );
+    createSender().onModuleInit();
+    await vi.waitFor(async () => {
+      expect(await database.query("SELECT id FROM processed_messages")).toEqual([{ id: id(4) }]);
+    }, patient);
+    expect(await database.query("SELECT id FROM outbox_messages WHERE name = 'x'")).toEqual([
+      { id: id(2) },
+    ]);
+    // The unsent one was sent first, and is kept for a week from now.
+    expect(await database.query("SELECT 1 FROM outbox_messages")).toHaveLength(2);
+  });
+
   it("adds no second job when it crashed after sending and before noting it", async () => {
     await save();
     const crashing: TransactionClient<Transaction> = {

@@ -1,5 +1,11 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post } from "@nestjs/common";
-import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post } from "@nestjs/common";
+import {
+  ApiCreatedResponse,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from "@nestjs/swagger";
 import {
   type CreateImageRequest,
   createImageRequestSchema,
@@ -57,5 +63,20 @@ export class ImagesController {
     @RequestId() requestId: string,
   ): Promise<Image> {
     return this.images.get({ organizationId: TEST_ORGANIZATION_ID, requestId }, id);
+  }
+
+  @Delete(":id")
+  @HttpCode(204)
+  @ApiOperation({
+    summary: "Delete a photo",
+    description:
+      "Deletes the file and its smaller copies for good. Finished analyses of the photo stay, without the photo.",
+  })
+  @ApiNoContentResponse({ description: "The photo is deleted." })
+  delete(
+    @Param({ schema: idParamsSchema }) { id }: IdParams,
+    @RequestId() requestId: string,
+  ): Promise<void> {
+    return this.images.delete({ organizationId: TEST_ORGANIZATION_ID, requestId }, id);
   }
 }

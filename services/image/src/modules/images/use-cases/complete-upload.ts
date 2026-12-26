@@ -19,7 +19,7 @@ export class CompleteUpload {
 
   async run(organizationId: string, imageId: string, requestId: string): Promise<Image> {
     const image = await this.database.asOrganization(organizationId, async (tx) => {
-      if (await this.images.lockWaitingForUpload(tx, imageId)) {
+      if (await this.images.lock(tx, imageId, "waiting_for_upload")) {
         const file = await this.storage.getInfo(originalKey(organizationId, imageId));
         if (!file) throw new ProblemException("conflict", "The file was not uploaded yet.");
         await this.images.startProcessing(tx, imageId, file.sizeBytes);

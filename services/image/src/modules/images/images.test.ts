@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { text } from "node:stream/consumers";
 import type { INestApplicationContext } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
@@ -17,12 +18,13 @@ import {
 import { InternalCallError, InternalClient, signInternalToken } from "@vie/infrastructure";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { z } from "zod";
+import { z } from "zod";
 import { createApp, createWorker } from "../../app.js";
 import type { AppOptions } from "../../app.module.js";
 import { Database } from "../../infrastructure/index.js";
 import { FileStorage, LocalFileStorage } from "../../storage/index.js";
 import { cleanUp, colorAt, createTestOptions, drawPhoto, isRed } from "../../test-support.js";
+import { DeleteLeftOvers } from "./use-cases/delete-left-overs.js";
 import { ProcessImage } from "./use-cases/process-image.js";
 import { RequeueForgotten } from "./use-cases/requeue-forgotten.js";
 
@@ -82,6 +84,13 @@ const get = (id: string, as?: string): Promise<Image> => call(imageSchema, `/${i
 const complete = (id: string, as?: string): Promise<Image> =>
   call(imageSchema, `/${id}/complete`, {}, as);
 
+const deletePhoto = (id: string, as = organizationId): Promise<void> =>
+  client.request(z.undefined(), `/images/${id}`, {
+    method: "DELETE",
+    organizationId: as,
+    requestId: "test-1",
+  });
+
 const put = (url: string, body: NonNullable<RequestInit["body"]>): Promise<Response> =>
   fetch(baseUrl + url, {
     method: "PUT",
@@ -130,6 +139,15 @@ async function problemOf(work: Promise<unknown>): Promise<string | undefined> {
   );
   if (!(error instanceof InternalCallError)) throw new Error("The call did not fail");
   return error.problem?.code;
+}
+
+/** Every file of one photo, wherever it is. */
+async function filesOf(id: string): Promise<string[]> {
+  const files = await readdir(options.IMAGE_STORAGE_DIR, { recursive: true, withFileTypes: true });
+  return files
+    .filter((file) => file.isFile())
+    .map((file) => join(file.parentPath, file.name))
+    .filter((path) => path.includes(id));
 }
 
 const temporaryFiles = (): Promise<string[]> =>
@@ -452,6 +470,89 @@ describe("an upload", () => {
       expect(await temporaryFiles()).toEqual([]);
     });
     expect(await problemOf(complete(image.id))).toBe("conflict");
+  });
+});
+
+describe("a deleted photo", () => {
+  it("is gone with all its files and links", async () => {
+    await startWorker();
+    const id = await upload(await drawPhoto(200, 100).jpeg().toBuffer());
+    const { display_url } = await waitUntilDone(id);
+    expect(await filesOf(id)).toHaveLength(4);
+
+    expect(await problemOf(deletePhoto(id, randomUUID()))).toBe("not_found");
+    expect(await filesOf(id)).toHaveLength(4);
+
+    await deletePhoto(id);
+    expect(await filesOf(id)).toEqual([]);
+    expect(await problemOf(get(id))).toBe("not_found");
+    expect((await fetch(`${baseUrl}${display_url}`)).status).toBe(404);
+    expect(await problemOf(deletePhoto(id))).toBe("not_found");
+  }, 20_000);
+
+  it("leaves no copies when it is deleted while a job works on it", async () => {
+    const file = await drawPhoto(200, 100).jpeg().toBuffer();
+    const id = await upload(file);
+    const read = vi.spyOn(LocalFileStorage.prototype, "read").mockImplementation(async () => {
+      await deletePhoto(id).catch(() => undefined);
+      return Readable.from([file]);
+    });
+    try {
+      const processImage = (await startWorker()).get(ProcessImage, { strict: false });
+      await processImage.run({ imageId: id, organizationId, requestId: "test-1" });
+      expect(read).toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+    expect(await filesOf(id)).toEqual([]);
+    expect(await messagesAbout(id)).toEqual([]);
+  }, 20_000);
+
+  it("does not come back through its upload link", async () => {
+    const { image, upload } = await create(10);
+    await put(upload.url, "first");
+    await deletePhoto(image.id);
+    expect(await codeOf(await put(upload.url, "second"))).toEqual([409, "conflict"]);
+    expect(await filesOf(image.id)).toEqual([]);
+  });
+});
+
+describe("the regular cleaning", () => {
+  it("deletes only old photos without a file, photos past their time, and old temporary files", async () => {
+    const { client } = app.get(Database);
+    const change = (id: string, sql: string): Promise<number> =>
+      client.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.organization_id', ${organizationId}, true)`;
+        return tx.$executeRawUnsafe(`UPDATE images SET ${sql} WHERE id = $1::uuid`, id);
+      });
+    const [abandoned, justCreated, expired, kept] = await Promise.all([
+      create(10).then(({ image }) => image.id),
+      create(10).then(({ image }) => image.id),
+      upload(Buffer.from("expired")),
+      upload(Buffer.from("kept")),
+    ]);
+    await change(abandoned, "created_at = now() - interval '25 hours'");
+    await change(expired, "delete_after = now() - interval '1 minute'");
+    await change(kept, "created_at = now() - interval '25 hours'");
+    const temporary = join(options.IMAGE_STORAGE_DIR, "temporary");
+    await writeFile(join(temporary, "old"), "");
+    await utimes(join(temporary, "old"), 0, 0);
+    await writeFile(join(temporary, "new"), "");
+
+    const cleaning = (await startWorker()).get(DeleteLeftOvers, { strict: false });
+    await Promise.all([cleaning.run(), cleaning.run()]);
+
+    const missing = await Promise.all(
+      [abandoned, justCreated, expired, kept].map((id) =>
+        get(id).then(
+          () => false,
+          () => true,
+        ),
+      ),
+    );
+    expect(missing).toEqual([true, false, true, false]);
+    expect(await temporaryFiles()).toEqual(["new"]);
+    await rm(join(temporary, "new"));
   });
 });
 

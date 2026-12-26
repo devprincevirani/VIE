@@ -1,4 +1,5 @@
-type CopyKind = "model" | "display" | "thumbnail";
+export const COPY_KINDS = ["model", "display", "thumbnail"] as const;
+type CopyKind = (typeof COPY_KINDS)[number];
 
 export const originalKey = (organizationId: string, imageId: string): string =>
   `originals/${organizationId}/${imageId}`;

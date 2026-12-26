@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { createFileLink, type FileLink, readFileLink } from "./file-links.js";
@@ -10,15 +10,22 @@ export class FileTooLargeError extends Error {
   override readonly name = "FileTooLargeError";
 }
 
+function ignoreMissing(error: unknown): null {
+  if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+  throw error;
+}
+
 const inSeconds = (seconds: number): number => Math.round(Date.now() / 1000 + seconds);
 
 /** Keeps files in a folder on this computer. The Image service itself answers the links. */
 export class LocalFileStorage implements FileStorage {
   readonly #folder: string;
+  readonly #temporaryFolder: string;
   readonly #linkSecret: string;
 
   constructor(folder: string, linkSecret: string) {
     this.#folder = resolve(folder);
+    this.#temporaryFolder = join(this.#folder, "temporary");
     this.#linkSecret = linkSecret;
   }
 
@@ -70,8 +77,8 @@ export class LocalFileStorage implements FileStorage {
     keep: (save: () => Promise<void>) => Promise<void>;
   }): Promise<void> {
     const path = this.#path(key);
-    const temporary = join(this.#folder, "temporary", randomUUID());
-    await mkdir(dirname(temporary), { recursive: true });
+    const temporary = join(this.#temporaryFolder, randomUUID());
+    await mkdir(this.#temporaryFolder, { recursive: true });
     try {
       await writeWithLimit(temporary, content, maxBytes);
       await keep(async () => {
@@ -88,14 +95,24 @@ export class LocalFileStorage implements FileStorage {
   }
 
   async getInfo(key: string): Promise<{ sizeBytes: number; contentType: string } | null> {
-    try {
-      const { size } = await stat(this.#path(key));
-      // Every copy is a JPEG. An original has no known type, and never gets a download link.
-      const contentType = key.endsWith(".jpg") ? "image/jpeg" : "application/octet-stream";
-      return { sizeBytes: size, contentType };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-      throw error;
+    const file = await stat(this.#path(key)).catch(ignoreMissing);
+    if (!file) return null;
+    // Every copy is a JPEG. An original has no known type, and never gets a download link.
+    const contentType = key.endsWith(".jpg") ? "image/jpeg" : "application/octet-stream";
+    return { sizeBytes: file.size, contentType };
+  }
+
+  async delete(key: string): Promise<void> {
+    await rm(this.#path(key), { force: true });
+  }
+
+  /** A process that is killed during an upload leaves its temporary file behind. */
+  async deleteOldTemporaryFiles(olderThanMs: number): Promise<void> {
+    const names = await readdir(this.#temporaryFolder).catch(ignoreMissing);
+    for (const name of names ?? []) {
+      const path = join(this.#temporaryFolder, name);
+      const file = await stat(path).catch(ignoreMissing);
+      if (file && file.mtimeMs < Date.now() - olderThanMs) await rm(path, { force: true });
     }
   }
 
