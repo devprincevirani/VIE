@@ -89,7 +89,7 @@ describe("the local model", () => {
       type: "image_url",
       image_url: { url: `data:image/jpeg;base64,${photo}` },
     });
-    expect(text).toContain("- sink: A basin for washing.");
+    expect(text).toContain("window, kitchen_cabinet, sink");
   });
 
   it("gives objects, tokens and the unchanged answer", async () => {

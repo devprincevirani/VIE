@@ -64,9 +64,9 @@ export function HistoryPage() {
   const canLoad = problem !== null || typeof nextCursor === "string";
 
   return (
-    <main className="mx-auto max-w-page px-5 py-10 sm:px-8 sm:py-14">
-      <h1 className="text-verdict font-bold">History</h1>
-      <p className="pt-3 pb-8 text-lead text-ink-soft">
+    <main className="mx-auto max-w-page px-5 pt-4 pb-12 sm:px-8 sm:pt-8">
+      <h1 className="text-title font-bold">History</h1>
+      <p className="pt-1 pb-6 text-ink-soft">
         {isEmpty ? "No photo has been analyzed yet." : "Every analyzed photo, newest first."}
       </p>
 

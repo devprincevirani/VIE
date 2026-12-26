@@ -1,6 +1,6 @@
 # Local development
 
-**Status:** works since M1.
+**Status:** works since M1. To use VIE without changing its code, see [Run VIE in Docker](DOCKER.md).
 
 ## This Mac
 
@@ -18,7 +18,7 @@ Checked on 26 December 2026.
 | Docker | 29.9.3, Compose 5.7.0 | Installed. Docker Desktop was not running. |
 | Python | 3.14.10 | Not needed until M8, and Vision has its own version in Docker |
 | Git and GitHub CLI | 2.50.1 and 2.104.0 | Yes |
-| Ollama | Not installed | Optional in M3 |
+| Local AI model | LFM3-VL 2B in Docker, about 1.4 GB of memory | Yes, 40 to 55 seconds for each photo |
 
 ### Other data on this Mac
 
@@ -28,15 +28,14 @@ The Renovation Intelligence containers start with Docker Desktop and use port 30
 
 ### AI models on this Mac
 
+- LFM3-VL 2B runs in Docker with llama.cpp, on the processor. It looks at one photo at a time.
+- Any server with the OpenAI format can take its place, such as Ollama. Set `LOCAL_AI_URL` and `LOCAL_AI_MODEL`.
 - Gemini and Groq run on their own servers, so this Mac's speed does not matter.
-- Ollama can run small models for testing, but probably slowly.
 - PyTorch no longer publishes new versions for Intel Macs, so the Vision service runs in a Linux container.
 
 ## How it runs
 
-PostgreSQL and Redis run in Docker. The web app and services run directly on the Mac, which is faster and uses less memory. About 4 GB of memory for Docker is enough.
-
-Running everything inside Docker comes in M7, when VIE is prepared for hosting.
+PostgreSQL, Redis and the local AI run in Docker. The web app and services run directly on the Mac, so a change in the code shows at once. Each service has two processes: one answers requests, and a worker does the slow work.
 
 ## Ports
 
@@ -48,6 +47,7 @@ Running everything inside Docker comes in M7, when VIE is prepared for hosting.
 | 4002 | AI | M2 |
 | 5433 | PostgreSQL | M1 |
 | 6380 | Redis | M1 |
+| 8081 | Local AI | M2 |
 | 8000 | Vision | M8 |
 
 ## Commands
@@ -55,13 +55,13 @@ Running everything inside Docker comes in M7, when VIE is prepared for hosting.
 | Command | Does |
 |---|---|
 | `pnpm install` | Installs libraries |
-| `pnpm env:init` | Creates `.env.local`, and never replaces an existing one |
-| `pnpm dev` | Starts everything: databases, migrations, Core and the web app |
+| `pnpm env:init` | Creates `.env.local`, or adds settings that are missing in it. Never changes a setting that is there. |
+| `pnpm dev` | Starts everything: databases, the local AI, migrations, all services and the web app |
 | `pnpm check` | Runs every check except the browser tests |
 | `pnpm test:e2e` | Tests the real app in a browser. It stops and starts VIE's databases. |
 | `pnpm format` | Fixes code formatting |
-| `pnpm infra:up` | Starts only PostgreSQL and Redis |
-| `pnpm infra:down` | Stops PostgreSQL and Redis, and keeps their data |
+| `pnpm infra:up` | Starts only PostgreSQL, Redis and the local AI |
+| `pnpm infra:down` | Stops them, and keeps their data |
 | `pnpm db:migrate` | Updates the databases |
 
 The first time you run the browser tests, run `pnpm exec playwright install chromium`.
@@ -72,10 +72,10 @@ The first time you run the browser tests, run `pnpm exec playwright install chro
 |---|---|
 | "Cannot connect to the Docker daemon" | Open Docker Desktop and wait until it says it is running |
 | "Port is already allocated" or "address already in use" | Another program uses that port. `lsof -nP -iTCP:3001 -sTCP:LISTEN` shows which one. |
-| A setting is missing | Compare `.env.local` with `.env.example` |
+| A setting is missing, for example after an update | Run `pnpm env:init` |
 | The status page says a database has stopped | Run `pnpm infra:up` |
-| You want an empty database | `docker compose down --volumes` **deletes all of VIE's local data**. Then run `pnpm dev`. |
+| You want an empty database | `docker compose down --volumes` **deletes all of VIE's local data**, and the AI model, which is downloaded again. Then run `pnpm dev`. |
 
 ## Keys
 
-Put AI keys in `.env.local`, which git ignores. Never put them in chat, screenshots or `.env.example`.
+Put AI keys in `.env.local`, which git ignores. For Gemini, write your key after `GEMINI_API_KEY=`, save the file and restart `pnpm dev`. Never put them in chat, screenshots or `.env.example`.

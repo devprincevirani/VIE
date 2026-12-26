@@ -1,12 +1,15 @@
 import type { TaskDefinition } from "@vie/contracts";
 
-/** For the small local model. Short, because it follows long instructions badly and reads slowly. */
+/**
+ * For the small local model. It gets the names without their descriptions: with them, it missed
+ * large objects such as doors and cabinets, and reported damage in rooms without any.
+ */
 export function createLocalPrompt({ labels, attributes }: TaskDefinition): string {
   const example = ['"label": "..."', '"bbox_2d": [xmin, ymin, xmax, ymax]'];
   for (const { name } of attributes) example.push(`"${name}": "..."`);
   return [
     "Detect all objects in this photo that match these labels:",
-    ...labels.map(({ name, description }) => `- ${name}: ${description}`),
+    labels.map(({ name }) => name).join(", "),
     "Give one entry for each separate object that you can clearly see. Leave out labels that are not in the photo.",
     ...attributes.map(({ name, allowed_values }) => `${name}: ${allowed_values.join(", ")}.`),
     `Answer only with JSON in this format: [{${example.join(", ")}}]. Coordinates are 0 to 1000.`,

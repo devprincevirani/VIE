@@ -4,7 +4,7 @@ VIE turns photos into structured data that other software can use.
 
 A company sends a photo and says what it wants to know. VIE asks one or more AI models, checks the answer, and returns it in one standard format. People can correct the results, and those corrections show how accurate VIE really is.
 
-> **Status:** M1, the foundation, is built. VIE cannot read photos yet. That starts in M2.
+> **Status:** M2, the first analysis, is being finished. You can upload a photo and see what the AI found, on your own computer. There is no sign-in yet.
 
 ## Example
 
@@ -33,7 +33,7 @@ Renovation is the first industry. What VIE looks for is set in a **recognition p
 ## What it will do
 
 - Read photos, including HEIC photos from iPhones.
-- Use Google Gemini first, and support other providers, local models and Hugging Face models.
+- Use a free AI model on your own computer, or Google Gemini. Other providers and Hugging Face models can be added.
 - Let each company choose what to recognize and which data it gets back.
 - Let people review and correct results.
 - Measure accuracy on real photos before a new profile version is published.
@@ -49,6 +49,7 @@ flowchart LR
   Core --> Image
   Core --> AI
   AI --> Image
+  AI --> Local[Local AI, on this computer]
   AI --> Cloud[Gemini and other providers]
   AI --> Vision[Vision, Python]
 ```
@@ -67,7 +68,7 @@ Main technology: Next.js, NestJS, TypeScript, PostgreSQL, Redis, and Python for 
 | Milestone | Result | Status |
 |---|---|---|
 | M1 | Foundation: the project runs with one command | Done |
-| M2 | Upload a photo and see what Gemini found | Next |
+| M2 | Upload a photo and see what a local AI or Gemini found | In progress |
 | M3 | Accuracy test on real photos, then decide whether to continue | Planned |
 | M4 | Accounts, roles and API keys | Planned |
 | M5 | Recognition profiles and public API | Planned |
@@ -76,7 +77,26 @@ Main technology: Next.js, NestJS, TypeScript, PostgreSQL, Redis, and Python for 
 | M8 | Specialized models, where they are needed | Planned |
 | M9 | Public launch | Planned |
 
-## Running it
+## Using it
+
+You need only [Docker Desktop](https://www.docker.com/products/docker-desktop/). In the project folder, run:
+
+```bash
+docker compose -f docker-compose.app.yml up --build --detach --wait
+```
+
+Then open http://localhost:3001. The first start takes several minutes, because it also downloads the AI model (1.3 GB). How to stop, update and add a Gemini key is in [Run VIE in Docker](docs/deployment/DOCKER.md).
+
+### The Local AI switch
+
+| Switch | Who looks at the photo | Good to know |
+|---|---|---|
+| **On** | LFM3-VL 2B, on your computer | Free and without a limit. The photo stays on your computer. On a computer without a graphics card, a photo takes about a minute. |
+| **Off** | Google Gemini | Fast. Needs your own key, and Google receives the photo. |
+
+If the chosen AI does not work, VIE says so. It never changes to the other one by itself.
+
+## Developing it
 
 You need [Node.js 26](https://nodejs.org), [pnpm 12](https://pnpm.io) and [Docker Desktop](https://www.docker.com/products/docker-desktop/). Open Docker Desktop first, then run:
 
@@ -86,14 +106,16 @@ pnpm env:init
 pnpm dev
 ```
 
-Open http://localhost:3001. The page shows whether every part of VIE is working.
+The first start also downloads the AI model (1.3 GB). Then open http://localhost:3001.
 
 | Address | Shows |
 |---|---|
-| http://localhost:3001 | System status |
+| http://localhost:3001 | Upload a photo |
+| http://localhost:3001/analyses | Earlier results |
+| http://localhost:3001/status | Whether every part of VIE works |
 | http://localhost:4000/api/docs | API documentation |
 
-Press `Ctrl + C` to stop the app, then run `pnpm infra:down` to stop its databases. Your data is kept.
+Press `Ctrl + C` to stop the app, then run `pnpm infra:down` to stop its databases and the local AI. Your data is kept.
 
 Run `pnpm check` before saving changes to git. More commands and help with problems are in [Local development](docs/deployment/LOCAL-DEVELOPMENT.md).
 
@@ -110,6 +132,7 @@ Run `pnpm check` before saving changes to git. More commands and help with probl
 | [AI orchestration](docs/architecture/AI-ORCHESTRATION.md) | How a profile becomes model calls |
 | [Provider abstraction](docs/architecture/PROVIDER-ABSTRACTION.md) | How to add an AI provider or model |
 | [Database design](docs/database/DATABASE-DESIGN.md) | How data is stored and kept separate |
+| [Run VIE in Docker](docs/deployment/DOCKER.md) | Using VIE without installing anything else |
 | [Local development](docs/deployment/LOCAL-DEVELOPMENT.md) | Commands, ports and help with problems |
 | [Security](docs/security/SECURITY.md) | Main risks and protections |
 | [Hosting on AWS](docs/deployment/AWS-MIGRATION.md) | One option for running VIE online |

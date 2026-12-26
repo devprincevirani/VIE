@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, type Route, test } from "@playwright/test";
 
@@ -150,7 +152,13 @@ test("sends a photo to the local AI and opens the result", async ({ page }) => {
 test("shows how much of a slow upload is done", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "Only Chromium can slow the network down.");
   await fakeServices(page);
-  await page.unroute("**/files/**");
+  // A real server, because an answer from page.route sends nothing over the network.
+  const server = createServer((request, response) => {
+    request.resume().on("end", () => response.writeHead(204).end());
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  await page.route("**/files/**", (route) => route.continue({ url: `http://127.0.0.1:${port}/` }));
   await page.goto("/");
   await page.getByLabel("Choose photo").setInputFiles({
     name: "large.jpg",
@@ -172,6 +180,8 @@ test("shows how much of a slow upload is done", async ({ page, browserName }) =>
     .poll(async () => Number(await progress.getAttribute("value")), { intervals: [100] })
     .toBeGreaterThan(10);
   await expect(page.getByRole("switch")).toBeDisabled();
+  await page.close();
+  server.close();
 });
 
 for (const step of STEPS) {
