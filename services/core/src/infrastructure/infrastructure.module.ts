@@ -4,6 +4,7 @@ import { RedisConnection } from "./redis.js";
 
 export interface InfrastructureOptions {
   databaseUrl: string;
+  databasePoolSize: number;
   redisUrl: string;
 }
 
@@ -11,11 +12,15 @@ export interface InfrastructureOptions {
 @Global()
 @Module({})
 export class InfrastructureModule {
-  static forRoot({ databaseUrl, redisUrl }: InfrastructureOptions): DynamicModule {
+  static forRoot({
+    databaseUrl,
+    databasePoolSize,
+    redisUrl,
+  }: InfrastructureOptions): DynamicModule {
     return {
       module: InfrastructureModule,
       providers: [
-        { provide: Database, useFactory: () => new Database(databaseUrl) },
+        { provide: Database, useFactory: () => new Database(databaseUrl, databasePoolSize) },
         { provide: RedisConnection, useFactory: () => new RedisConnection(redisUrl) },
       ],
       exports: [Database, RedisConnection],

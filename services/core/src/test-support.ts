@@ -29,6 +29,7 @@ export async function startCore(options: Partial<AppOptions> = {}): Promise<Runn
   const app = await createApp({
     LOG_LEVEL: "info",
     CORE_DATABASE_URL: testSettings.CORE_TEST_DATABASE_URL,
+    CORE_DATABASE_POOL_SIZE: 10,
     REDIS_URL: testSettings.REDIS_URL,
     logDestination: {
       write(line) {

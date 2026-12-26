@@ -103,14 +103,25 @@ describe("with a dependency down", () => {
     const status = await getStatus(url);
     expect(summarize(status)).toEqual({ status: "degraded", ...expected });
     expect(status.checks.find((check) => check.name === name)?.latency_ms).toBeNull();
+    expect((await fetch(`${url}/health/live`)).status).toBe(200);
+  });
 
+  it("is not ready without the database", async () => {
+    const { url } = await start(closedDatabase);
     const ready = await fetch(`${url}/health/ready`);
     expect(ready.status).toBe(503);
     expect(problemSchema.parse(await ready.json())).toMatchObject({
       code: "service_unavailable",
-      detail: `Unavailable: ${name}.`,
+      detail: "Unavailable: database.",
     });
-    expect((await fetch(`${url}/health/live`)).status).toBe(200);
+  });
+
+  it("stays ready without Redis, and does not wait for it", async () => {
+    const { port } = await use(createSilentServer());
+    const { url } = await start({ REDIS_URL: withPort(redisUrl, port) });
+    const startedAt = performance.now();
+    expect((await fetch(`${url}/health/ready`)).status).toBe(200);
+    expect(performance.now() - startedAt).toBeLessThan(1_000);
   });
 
   it("answers in time when a dependency accepts connections but stays silent", async () => {
@@ -229,6 +240,14 @@ describe("with a dependency down", () => {
 
 describe("settings", () => {
   const valid = { CORE_DATABASE_URL: databaseUrl, REDIS_URL: redisUrl };
+
+  it("allow 10 database connections unless told otherwise, and at least 1", () => {
+    const parse = (size?: string) =>
+      coreSettingsSchema.safeParse({ ...valid, CORE_DATABASE_POOL_SIZE: size });
+    expect(parse().data?.CORE_DATABASE_POOL_SIZE).toBe(10);
+    expect(parse("3").data?.CORE_DATABASE_POOL_SIZE).toBe(3);
+    for (const size of ["0", "2.5", "many"]) expect(parse(size).success).toBe(false);
+  });
 
   it("accept a password with a special character that is written as a code", () => {
     const settings = { ...valid, REDIS_URL: "redis://user:50%25@127.0.0.1:6380" };

@@ -6,10 +6,11 @@ import { PrismaClient } from "../generated/prisma/client.js";
 export class Database implements OnApplicationShutdown {
   readonly client: PrismaClient;
 
-  constructor(url: string) {
+  constructor(url: string, poolSize = 10) {
     this.client = new PrismaClient({
       adapter: new PrismaPg({
         connectionString: url,
+        max: poolSize,
         connectionTimeoutMillis: 1_500,
         // Also drops a connection that has gone silent, so it cannot block the pool.
         query_timeout: 5_000,

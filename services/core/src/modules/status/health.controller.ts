@@ -15,13 +15,12 @@ export class HealthController {
     return { status: "ok" };
   }
 
+  /** Leaves out Redis. Without it Core still answers, and new work waits in the database. */
   @Get("ready")
   async ready(): Promise<{ status: "ok" }> {
-    const unavailable = (await this.dependencies.run())
-      .filter((check) => check.status === "unavailable")
-      .map((check) => check.name);
-    if (unavailable.length > 0) {
-      throw new ProblemException("service_unavailable", `Unavailable: ${unavailable.join(", ")}.`);
+    const { status } = await this.dependencies.checkDatabase();
+    if (status === "unavailable") {
+      throw new ProblemException("service_unavailable", "Unavailable: database.");
     }
     return { status: "ok" };
   }

@@ -22,6 +22,7 @@ export class AppModule {
         }),
         InfrastructureModule.forRoot({
           databaseUrl: options.CORE_DATABASE_URL,
+          databasePoolSize: options.CORE_DATABASE_POOL_SIZE,
           redisUrl: options.REDIS_URL,
         }),
         StatusModule,

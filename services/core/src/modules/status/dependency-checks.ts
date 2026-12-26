@@ -21,7 +21,11 @@ export class DependencyChecks implements OnApplicationBootstrap {
   }
 
   async run(): Promise<DependencyCheck[]> {
-    return Promise.all([this.#check("database", this.database), this.#check("redis", this.redis)]);
+    return Promise.all([this.checkDatabase(), this.#check("redis", this.redis)]);
+  }
+
+  checkDatabase(): Promise<DependencyCheck> {
+    return this.#check("database", this.database);
   }
 
   async #check(

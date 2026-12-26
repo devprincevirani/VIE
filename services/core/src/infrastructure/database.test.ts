@@ -67,6 +67,25 @@ describe("migrations", () => {
   }, 30_000);
 });
 
+describe("the connection pool", () => {
+  it("never opens more connections than its size", async () => {
+    const small = new Database(testSettings.CORE_TEST_DATABASE_URL, 2);
+    try {
+      const rows = await Promise.all(
+        Array.from(
+          { length: 6 },
+          () =>
+            small.client.$queryRaw<{ pid: number }[]>`
+              SELECT pg_backend_pid() AS pid FROM pg_sleep(0.05)`,
+        ),
+      );
+      expect(new Set(rows.flat().map(({ pid }) => pid)).size).toBe(2);
+    } finally {
+      await small.onApplicationShutdown();
+    }
+  });
+});
+
 describe("the user that Core runs as", () => {
   it.each([
     ["add to the migration history", "INSERT INTO _prisma_migrations DEFAULT VALUES"],
