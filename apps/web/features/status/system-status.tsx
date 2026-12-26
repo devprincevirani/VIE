@@ -5,9 +5,9 @@ import {
   describeStatus,
   type Part,
   type StatusView,
-  type Step,
   type Tone,
 } from "./describe-status";
+import { type Step } from "../../lib/where-vie-runs";
 import { StateLabel } from "./state-label";
 import { REPEAT_AFTER_MS } from "./status-checks";
 import { useStatusChecks } from "./use-status-checks";

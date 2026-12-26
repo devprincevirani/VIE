@@ -103,6 +103,14 @@ test("fits a very small screen", async ({ page }) => {
   await expectNoSidewaysScroll(page);
 });
 
+test("no other website can show VIE inside its own page", async ({ request }) => {
+  for (const path of ["/", "/files/a.jpg"]) {
+    const headers = (await request.get(path)).headers();
+    expect(headers["x-frame-options"], path).toBe("DENY");
+    expect(headers["x-content-type-options"], path).toBe("nosniff");
+  }
+});
+
 test("the API explains an unknown address", async ({ request }) => {
   const response = await request.get("/api/v1/does-not-exist");
   expect(response.status()).toBe(404);

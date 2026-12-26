@@ -1,6 +1,7 @@
 import { type AiChoice, type AiOption, aiOptionsResponseSchema } from "@vie/contracts";
 import { useEffect, useState } from "react";
 import { ApiError, getJson } from "../../lib/api";
+import { VIE } from "../../lib/where-vie-runs";
 
 export const REPEAT_AFTER_MS = 4_000;
 
@@ -72,16 +73,13 @@ function describeAi(answer: Answer | null, ai: AiChoice): AiState {
       return {
         name: "problem",
         title: `${name} has no key.`,
-        advice: "Add GEMINI_API_KEY to .env.local and restart VIE.",
+        advice: VIE.addKey,
       };
     default:
       return {
         name: "problem",
         title: `${name} is not running.`,
-        advice:
-          ai === "local"
-            ? "Open Docker Desktop, then restart VIE. This page keeps checking."
-            : "Restart VIE. This page keeps checking.",
+        advice: "Open Status to see what to do. This page keeps checking.",
       };
   }
 }

@@ -1,11 +1,13 @@
 "use client";
 
-import { type Analysis, analysisSchema, type Image } from "@vie/contracts";
+import { type AiChoice, type Analysis, analysisSchema } from "@vie/contracts";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, sendJson } from "../../lib/api";
 import { AnnotatedPhoto } from "./annotated-photo";
+import { OUTLINE_BUTTON, SOLID_BUTTON } from "./buttons";
+import { DeletePhoto } from "./delete-photo";
 import {
   AI_NAMES,
   describeAnalysis,
@@ -24,17 +26,19 @@ const BANDS: Record<Heading["tone"], string> = {
   bad: "bg-bad-band text-bad-ink",
 };
 
-const LINK_BUTTON =
-  "inline-flex min-h-11 items-center rounded-control bg-ink px-4 font-semibold text-ground hover:bg-ink-soft active:translate-y-px";
+/** A photo that was sent to Google may also stay here. The other way needs the switch, which explains it. */
+const RETRY_WITH: Record<AiChoice, AiChoice[]> = { local: ["local"], online: ["online", "local"] };
 
 export function AnalysisPage({ id }: { id: string }) {
   const [view, setView] = useState<AnalysisView>({
     analysis: null,
     image: null,
+    photoDeleted: false,
     problem: null,
     notFound: false,
   });
   const [selected, setSelected] = useState<number | null>(null);
+  const [deletedHere, setDeletedHere] = useState(false);
 
   useEffect(() => {
     const stop = new AbortController();
@@ -44,9 +48,13 @@ export function AnalysisPage({ id }: { id: string }) {
     };
   }, [id]);
 
-  const { analysis, image, problem, notFound } = view;
+  const { analysis, image, photoDeleted, problem, notFound } = view;
   const objects = analysis ? numberObjects(analysis) : [];
-  const showsPhoto = image?.status === "ready";
+  const finished = analysis !== null && isFinished(analysis);
+  const hidePhoto = () => {
+    setDeletedHere(true);
+    setView((before) => ({ ...before, image: null, photoDeleted: true }));
+  };
 
   return (
     <main>
@@ -64,8 +72,10 @@ export function AnalysisPage({ id }: { id: string }) {
               : ""
           }
         >
-          {showsPhoto && (
-            <div className="lg:sticky lg:top-6">
+          {photoDeleted && <PhotoDeleted hasObjects={objects.length > 0} takeFocus={deletedHere} />}
+          {image?.status === "ready" && (
+            // Stays in view, so a box is visible while its name is chosen in a long list.
+            <div className="sticky top-0 z-1 bg-ground lg:top-6">
               <AnnotatedPhoto
                 image={image}
                 objects={objects}
@@ -80,22 +90,30 @@ export function AnalysisPage({ id }: { id: string }) {
                 What the AI found
               </h2>
               <p className="pb-4 text-small text-ink-soft">
-                Choose an object to see only its box on the photo.
+                {photoDeleted
+                  ? "Their boxes were on the deleted photo."
+                  : "Choose an object to see only its box on the photo."}
               </p>
-              <ObjectList objects={objects} selected={selected} onSelect={setSelected} />
+              <ObjectList
+                objects={objects}
+                selected={selected}
+                onSelect={photoDeleted ? null : setSelected}
+              />
             </section>
           )}
         </div>
-        {analysis && isFinished(analysis) && <Facts analysis={analysis} />}
+        {finished && <Facts analysis={analysis} />}
         <div className="flex flex-wrap items-center gap-3 pt-8">
-          {analysis?.status === "failed" && image?.status !== "rejected" && (
-            <TryAgain analysis={analysis} image={image} />
-          )}
-          {(notFound || (analysis && isFinished(analysis))) && (
-            <Link href="/" className={LINK_BUTTON}>
+          {analysis?.status === "failed" &&
+            image &&
+            image.status !== "rejected" &&
+            RETRY_WITH[analysis.ai].map((ai) => <TryAgain key={ai} ai={ai} imageId={image.id} />)}
+          {(notFound || finished) && (
+            <Link href="/" className={SOLID_BUTTON}>
               Analyze another photo
             </Link>
           )}
+          {finished && image && <DeletePhoto imageId={image.id} onDeleted={hidePhoto} />}
         </div>
       </div>
     </main>
@@ -144,7 +162,20 @@ function RunningTime({ since }: { since: string }) {
   }, []);
   return (
     <p className="pt-3 font-semibold tabular-nums">
-      Time so far: {formatSeconds(secondsBetween(since, now))}
+      Time since you started: {formatSeconds(secondsBetween(since, now))}
+    </p>
+  );
+}
+
+/** Takes the focus when the photo was deleted here, because the button that had it is gone. */
+function PhotoDeleted({ hasObjects, takeFocus }: { hasObjects: boolean; takeFocus: boolean }) {
+  const text = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (takeFocus) text.current?.focus();
+  }, [takeFocus]);
+  return (
+    <p ref={text} tabIndex={-1} className="rounded-control bg-idle-band p-5 text-idle-ink">
+      The photo was deleted. {hasObjects && "What the AI found is still here."}
     </p>
   );
 }
@@ -156,7 +187,7 @@ function Facts({ analysis }: { analysis: Analysis }) {
     ...(model === undefined ? [] : [["Model", model]]),
     ...(analysis.finished_at === null
       ? []
-      : [["Time", formatSeconds(secondsBetween(analysis.created_at, analysis.finished_at))]]),
+      : [["Total time", formatSeconds(secondsBetween(analysis.created_at, analysis.finished_at))]]),
   ];
   return (
     <dl className="flex flex-wrap gap-x-10 gap-y-4 pt-8">
@@ -170,8 +201,8 @@ function Facts({ analysis }: { analysis: Analysis }) {
   );
 }
 
-/** Uses the same photo and the same AI, so nothing is uploaded again. */
-function TryAgain({ analysis, image }: { analysis: Analysis; image: Image | null }) {
+/** Uses the same photo, so nothing is uploaded again. */
+function TryAgain({ ai, imageId }: { ai: AiChoice; imageId: string }) {
   const router = useRouter();
   const [state, setState] = useState<{ sending: boolean; problem: string | null }>({
     sending: false,
@@ -179,12 +210,12 @@ function TryAgain({ analysis, image }: { analysis: Analysis; image: Image | null
   });
 
   const start = async () => {
-    if (state.sending || !image) return;
+    if (state.sending) return;
     setState({ sending: true, problem: null });
     try {
       const { id } = await sendJson("/api/v1/analyses", analysisSchema, {
-        image_ids: [image.id],
-        ai: analysis.ai,
+        image_ids: [imageId],
+        ai,
       });
       router.push(`/analyses/${id}`);
     } catch (error) {
@@ -201,9 +232,9 @@ function TryAgain({ analysis, image }: { analysis: Analysis; image: Image | null
         type="button"
         aria-disabled={state.sending}
         onClick={() => void start()}
-        className="min-h-11 cursor-pointer rounded-control border border-ink px-4 font-semibold hover:bg-idle-band active:translate-y-px aria-disabled:cursor-default aria-disabled:text-ink-soft"
+        className={OUTLINE_BUTTON}
       >
-        {state.sending ? "Starting…" : `Try again with ${AI_NAMES[analysis.ai]}`}
+        {state.sending ? "Starting…" : `Try again with ${AI_NAMES[ai]}`}
       </button>
       {state.problem !== null && (
         <p role="alert" className="basis-full text-bad">

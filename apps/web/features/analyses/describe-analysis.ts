@@ -41,10 +41,11 @@ export function describeAnalysis(analysis: Analysis, image: Image | null): Headi
     case "running":
       return {
         tone: "idle",
-        title: "Looking at the photo",
+        // Also true while the photo waits behind others. The answer does not say which one it is.
+        title: "Waiting for the AI",
         detail:
           analysis.ai === "local"
-            ? "The local AI works on this computer, one photo at a time. This can take a minute or more."
+            ? "A photo can take a minute or more on this computer. The local AI looks at one photo at a time, so earlier photos go first."
             : "Google Gemini usually needs a few seconds.",
       };
     case "completed": {
@@ -66,14 +67,21 @@ export function describeAnalysis(analysis: Analysis, image: Image | null): Headi
       return {
         tone: "bad",
         title: "The analysis failed",
-        detail: analysis.error?.detail ?? "Something went wrong.",
+        detail: describeError(analysis),
       };
     case "cancelled":
       return { tone: "idle", title: "Cancelled", detail: "This analysis was stopped." };
   }
 }
 
-export const isFinished = ({ status }: Analysis): boolean =>
+function describeError({ ai, error }: Analysis): string {
+  if (!error) return "Something went wrong.";
+  return ai === "local" && error.code === "provider_unavailable"
+    ? `${error.detail} Open Status to see what to do.`
+    : error.detail;
+}
+
+export const isFinished = ({ status }: Pick<Analysis, "status">): boolean =>
   status === "completed" || status === "failed" || status === "cancelled";
 
 export function secondsBetween(start: string, end: string | number): number {

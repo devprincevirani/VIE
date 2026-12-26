@@ -1,7 +1,7 @@
 import type { AnalysisSummary } from "@vie/contracts";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { HistoryPage } from "./history-page";
+import { HistoryPage, REFRESH_AFTER_MS } from "./history-page";
 
 const summary = (changes: Partial<AnalysisSummary> = {}): AnalysisSummary => ({
   id: crypto.randomUUID(),
@@ -16,10 +16,12 @@ const summary = (changes: Partial<AnalysisSummary> = {}): AnalysisSummary => ({
 });
 
 let list: (cursor: string | null) => Response | Promise<Response>;
+let picture: () => Response | Promise<Response>;
 
 beforeEach(() => {
+  picture = () => Promise.reject(new TypeError("No pictures in this test"));
   vi.stubGlobal("fetch", (path: string) => {
-    if (path.includes("/images/")) return Promise.reject(new TypeError("No pictures in this test"));
+    if (path.includes("/images/")) return Promise.resolve(picture());
     return Promise.resolve(list(new URL(path, "http://vie").searchParams.get("cursor")));
   });
 });
@@ -63,6 +65,8 @@ it("adds older ones, and keeps what it shows when that fails", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await settle();
   expect(rows()).toHaveLength(2);
+  // "Show older" is gone, so the keyboard goes on with the first new row.
+  expect(document.activeElement).toBe(screen.getAllByRole("link")[1]);
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -71,4 +75,61 @@ it("offers to analyze a photo when there is nothing yet", async () => {
   render(<HistoryPage />);
   await settle();
   expect(screen.getByRole("link", { name: "Analyze a photo" }).getAttribute("href")).toBe("/");
+});
+
+it("names each picture, and says which photos were deleted", async () => {
+  list = () => Response.json({ items: [summary()], next_cursor: null });
+  picture = () =>
+    Response.json({
+      id: crypto.randomUUID(),
+      status: "ready",
+      file_name: "kitchen.jpg",
+      width: 1200,
+      height: 800,
+      rejected_reason: null,
+      display_url: "/files/display.jpg",
+      thumbnail_url: "/files/thumbnail.jpg",
+      created_at: "2026-12-26T10:00:00.000Z",
+    });
+  const { unmount } = render(<HistoryPage />);
+  await settle();
+  expect(screen.getByRole("img", { name: "kitchen.jpg" }).getAttribute("src")).toBe(
+    "/files/thumbnail.jpg",
+  );
+  unmount();
+
+  picture = () =>
+    Response.json(
+      {
+        type: "about:blank",
+        title: "Not found",
+        status: 404,
+        code: "not_found",
+        detail: "There is no photo with this ID.",
+        request_id: "test",
+      },
+      { status: 404 },
+    );
+  render(<HistoryPage />);
+  await settle();
+  expect(rows()).toEqual([expect.stringMatching(/^Photo deleted3 objects found/)]);
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
+it("shows by itself when an analysis is finished", async () => {
+  vi.useFakeTimers();
+  const running = summary({ status: "running", object_count: 0, finished_at: null });
+  list = () => Response.json({ items: [running], next_cursor: null });
+  render(<HistoryPage />);
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(rows()).toEqual([expect.stringMatching(/^Still working/)]);
+
+  list = () =>
+    Response.json({
+      items: [{ ...running, status: "completed", object_count: 2 }],
+      next_cursor: null,
+    });
+  await act(() => vi.advanceTimersByTimeAsync(REFRESH_AFTER_MS));
+  expect(rows()).toEqual([expect.stringMatching(/^2 objects found/)]);
+  vi.useRealTimers();
 });

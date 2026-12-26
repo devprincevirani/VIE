@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 
 const PAGES = [
   { href: "/", name: "Analyze" },
@@ -11,6 +12,17 @@ const PAGES = [
 
 export function SiteHeader() {
   const current = usePathname();
+  const last = useRef(current);
+  // The button or link that opened a page is gone or behind. The keyboard goes on in the new page.
+  useEffect(() => {
+    if (last.current === current) return;
+    last.current = current;
+    const main = document.querySelector("main");
+    if (!main) return;
+    main.tabIndex = -1;
+    main.focus({ preventScroll: true });
+  }, [current]);
+
   return (
     <header className="mx-auto flex min-h-16 w-full max-w-page flex-wrap items-center justify-between gap-x-6 px-5 sm:px-8">
       <Link href="/" className="flex min-h-11 items-center gap-2.5 rounded-control">

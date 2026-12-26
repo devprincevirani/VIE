@@ -1,10 +1,14 @@
 "use client";
 
-import { analysisListSchema, type AnalysisSummary, imageSchema } from "@vie/contracts";
+import { analysisListSchema, type AnalysisSummary, type Image } from "@vie/contracts";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, getJson } from "../../lib/api";
-import { AI_NAMES } from "./describe-analysis";
+import { OUTLINE_BUTTON, SOLID_BUTTON } from "./buttons";
+import { AI_NAMES, isFinished } from "./describe-analysis";
+import { getImage } from "./follow-analysis";
+
+export const REFRESH_AFTER_MS = 4_000;
 
 const clock = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -14,6 +18,8 @@ interface History {
   nextCursor: string | null | undefined;
   loading: boolean;
   problem: string | null;
+  /** The first row that "Show older" added. The button may be gone, so this row gets the focus. */
+  firstNew: number | null;
 }
 
 export function HistoryPage() {
@@ -22,8 +28,10 @@ export function HistoryPage() {
     nextCursor: undefined,
     loading: true,
     problem: null,
+    firstNew: null,
   });
-  const { items, nextCursor, loading, problem } = history;
+  const { items, nextCursor, loading, problem, firstNew } = history;
+  const list = useRef<HTMLUListElement>(null);
 
   const load = async (cursor: string | undefined, signal?: AbortSignal) => {
     try {
@@ -37,6 +45,7 @@ export function HistoryPage() {
         nextCursor: page.next_cursor,
         loading: false,
         problem: null,
+        firstNew: cursor === undefined ? null : before.items.length,
       }));
     } catch (error) {
       if (signal?.aborted) return;
@@ -53,6 +62,34 @@ export function HistoryPage() {
       stop.abort();
     };
   }, []);
+
+  useEffect(() => {
+    if (firstNew !== null) list.current?.children[firstNew]?.querySelector("a")?.focus();
+  }, [firstNew]);
+
+  const isWaiting = items.some((item) => !isFinished(item));
+  useEffect(() => {
+    if (!isWaiting) return;
+    const stop = new AbortController();
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      getJson("/api/v1/analyses", analysisListSchema, stop.signal).then(
+        (page) => {
+          const newest = new Map(page.items.map((item) => [item.id, item]));
+          setHistory((before) => ({
+            ...before,
+            items: before.items.map((item) => newest.get(item.id) ?? item),
+          }));
+        },
+        // The next try comes soon.
+        () => undefined,
+      );
+    }, REFRESH_AFTER_MS);
+    return () => {
+      clearInterval(timer);
+      stop.abort();
+    };
+  }, [isWaiting]);
 
   const loadMore = () => {
     if (loading) return;
@@ -71,7 +108,7 @@ export function HistoryPage() {
       </p>
 
       {items.length > 0 && (
-        <ul role="list" className="border-t border-line">
+        <ul ref={list} role="list" className="border-t border-line">
           {items.map((item) => (
             <Row key={item.id} item={item} />
           ))}
@@ -85,10 +122,7 @@ export function HistoryPage() {
       )}
       {loading && items.length === 0 && <p role="status">Loading…</p>}
       {isEmpty && (
-        <Link
-          href="/"
-          className="inline-flex min-h-11 items-center rounded-control bg-ink px-4 font-semibold text-ground hover:bg-ink-soft active:translate-y-px"
-        >
+        <Link href="/" className={SOLID_BUTTON}>
           Analyze a photo
         </Link>
       )}
@@ -97,7 +131,7 @@ export function HistoryPage() {
           type="button"
           aria-disabled={loading}
           onClick={loadMore}
-          className="mt-6 min-h-11 cursor-pointer rounded-control border border-ink px-4 font-semibold hover:bg-idle-band active:translate-y-px aria-disabled:cursor-default aria-disabled:text-ink-soft"
+          className={`mt-6 ${OUTLINE_BUTTON}`}
         >
           {loading ? "Loading…" : problem === null ? "Show older" : "Try again"}
         </button>
@@ -113,7 +147,7 @@ function Row({ item }: { item: AnalysisSummary }) {
         href={`/analyses/${item.id}`}
         className="flex min-h-24 items-center gap-4 py-3 hover:bg-idle-band sm:gap-6"
       >
-        <Thumbnail imageId={item.image_id} />
+        <Thumbnail key={String(isFinished(item))} imageId={item.image_id} />
         <span className="flex-1">
           <span className="block text-lead font-semibold">{describeSummary(item)}</span>
           <span className="block text-small text-ink-soft">
@@ -141,15 +175,13 @@ function describeSummary({ status, object_count }: AnalysisSummary): string {
   }
 }
 
-/** Empty for screen readers, because the text next to it says what matters. */
 function Thumbnail({ imageId }: { imageId: string }) {
-  const [url, setUrl] = useState<string | null>(null);
+  /** undefined until it is known, null when the photo was deleted. */
+  const [image, setImage] = useState<Image | null>();
   useEffect(() => {
     const stop = new AbortController();
-    getJson(`/api/v1/images/${imageId}`, imageSchema, stop.signal).then(
-      ({ thumbnail_url }) => {
-        setUrl(thumbnail_url);
-      },
+    getImage(imageId, stop.signal).then(
+      setImage,
       // The list is useful without this picture.
       () => undefined,
     );
@@ -159,10 +191,11 @@ function Thumbnail({ imageId }: { imageId: string }) {
   }, [imageId]);
 
   return (
-    <span className="block size-20 shrink-0 overflow-hidden rounded-control bg-idle-band">
-      {url !== null && (
+    <span className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-control bg-idle-band text-center text-small text-idle-ink">
+      {image === null && "Photo deleted"}
+      {image?.thumbnail_url && (
         // eslint-disable-next-line @next/next/no-img-element -- The Image service already made this small copy.
-        <img src={url} alt="" className="size-full object-cover" />
+        <img src={image.thumbnail_url} alt={image.file_name} className="size-full object-cover" />
       )}
     </span>
   );

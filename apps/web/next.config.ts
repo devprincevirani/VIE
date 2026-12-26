@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { MAX_IMAGE_BYTES } from "@vie/contracts";
 import type { NextConfig } from "next";
 
 const isDevelopment = process.env.NODE_ENV === "development";
@@ -27,28 +26,31 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Stop `next dev` from writing AGENTS.md files into the repository.
   agentRules: false,
-  experimental: {
-    agentUpgrade: false,
-    // Next.js cuts off what it passes on after 10 MB. A photo may be larger.
-    proxyClientMaxBodySize: MAX_IMAGE_BYTES,
-  },
+  experimental: { agentUpgrade: false },
   // The development badge would cover part of the page on a phone. Errors still show.
   devIndicators: false,
   // The browser uses one address. Core and the photos stay behind the web app.
   rewrites: () =>
-    Promise.resolve([
-      { source: "/api/:path*", destination: `${coreUrl}/api/:path*` },
-      { source: "/files/:path*", destination: `${imageUrl}/files/:path*` },
-    ]),
+    Promise.resolve([{ source: "/api/:path*", destination: `${coreUrl}/api/:path*` }]),
+  // For app/files, which passes on the photos.
+  env: { IMAGE_ADDRESS: imageUrl },
+  // These addresses are signed links. Whoever has one can open the photo.
+  logging: { incomingRequests: { ignore: [/^\/files\//] } },
   headers: () =>
     Promise.resolve([
       {
-        // Core and Image set the headers of their own answers.
+        // Pages and photos. Next.js adds nothing to what a rewrite passes on, so Core sets its own.
+        source: "/((?!api/).*)",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
+      {
+        // Only for pages. The API documentation of Core needs its own scripts.
         source: "/((?!api/|files/).*)",
         headers: [
           { key: "Content-Security-Policy", value: contentSecurityPolicy },
-          { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         ],

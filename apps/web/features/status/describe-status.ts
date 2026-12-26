@@ -1,15 +1,10 @@
 import { type DependencyName } from "@vie/contracts";
+import { type Step, VIE } from "../../lib/where-vie-runs";
 import { type StatusResult, TIME_LIMIT_MS } from "./check-status";
 
 export type Tone = "ok" | "warn" | "bad" | "idle";
 export type PartState = "working" | "failed" | "unknown" | "checking";
 type PartId = "web" | "core" | DependencyName;
-
-export interface Step {
-  text: string;
-  /** Shown after the text, ready to copy. */
-  command?: string;
-}
 
 export interface Part {
   id: PartId;
@@ -39,11 +34,7 @@ const PARTS: Pick<Part, "id" | "name" | "purpose">[] = [
   { id: "redis", name: "Redis", purpose: "Keeps the list of work waiting to be done." },
 ];
 
-const START_VIE: Step = { text: "In Terminal, go to the VIE folder and run", command: "pnpm dev" };
-const RESTART_VIE: Step = {
-  text: "In Terminal, stop VIE with Control+C, then run",
-  command: "pnpm dev",
-};
+const OPEN_DOCKER: Step = { text: "Open Docker Desktop and let it start." };
 
 /** Turns a result into words and states for the page. null means no check has finished yet. */
 export function describeStatus(result: StatusResult | null): StatusView {
@@ -67,10 +58,8 @@ export function describeStatus(result: StatusResult | null): StatusView {
         "The web app works, but it cannot reach Core. VIE cannot do anything without Core.",
         [
           { text: "If VIE has just started, wait a few seconds. This page keeps checking." },
-          RESTART_VIE,
-          {
-            text: "If this stays, look in Terminal for an error in the lines that start with [core].",
-          },
+          VIE.restart,
+          VIE.messagesOf("core"),
         ],
       );
     case "silent":
@@ -78,7 +67,7 @@ export function describeStatus(result: StatusResult | null): StatusView {
         tone: "bad",
         headline: "VIE is not answering",
         detail: `There was no reply within ${TIME_LIMIT_MS / 1000} seconds. VIE may still be starting.`,
-        steps: [{ text: "Wait a minute. This page keeps checking." }, RESTART_VIE],
+        steps: [{ text: "Wait a minute. This page keeps checking." }, VIE.restart],
         // The web app or Core could be the one that is stuck.
         parts: listParts(everyPart("unknown")),
         requestId: null,
@@ -87,7 +76,7 @@ export function describeStatus(result: StatusResult | null): StatusView {
       return describeCoreProblem(
         "Core is not answering correctly",
         "There was a reply, but it was an error or not a status report.",
-        [RESTART_VIE, { text: "If this stays, show the messages in Terminal to a developer." }],
+        [VIE.restart, VIE.messagesOf("core")],
         result.requestId,
       );
     case "web-app-stopped":
@@ -95,7 +84,7 @@ export function describeStatus(result: StatusResult | null): StatusView {
         tone: "bad",
         headline: "The web app is not running",
         detail: "This page is still open, but the program behind it has stopped.",
-        steps: [START_VIE, { text: "If it stops again, look there for an error message." }],
+        steps: [OPEN_DOCKER, VIE.start, VIE.messagesOf("web")],
         parts: listParts({ ...everyPart("unknown"), web: "failed" }),
         requestId: null,
       };
@@ -132,10 +121,7 @@ function describeAnswer({ status }: Extract<StatusResult, { outcome: "answered" 
   return { ...shared, ...describeLoss(states), tone: "warn" };
 }
 
-const START_DATABASES: Step[] = [
-  { text: "Open Docker Desktop and let it start." },
-  { text: "In Terminal, go to the VIE folder and run", command: "pnpm infra:up" },
-];
+const START_DATABASES = [OPEN_DOCKER, VIE.startDatabases];
 
 /** Names the cause first: Image and AI also stop working when PostgreSQL does. */
 function describeLoss(
@@ -166,21 +152,21 @@ function describeLoss(
     return {
       headline: "Image and AI are not working",
       detail: "VIE cannot read new photos until they are back.",
-      steps: [RESTART_VIE],
+      steps: [VIE.restart],
     };
   }
   if (states.image === "failed") {
     return {
       headline: "Image is not working",
       detail: "VIE cannot receive or show photos until it is back.",
-      steps: [RESTART_VIE],
+      steps: [VIE.restart],
     };
   }
   if (states.ai === "failed") {
     return {
       headline: "AI is not working",
       detail: "New analyses wait until it is back.",
-      steps: [RESTART_VIE],
+      steps: [VIE.restart],
     };
   }
   return {

@@ -39,6 +39,20 @@ export function sendJson<T>(
   );
 }
 
+/** Deletes what is at this address. Something that is already gone counts as deleted. */
+export async function deleteAt(path: string): Promise<void> {
+  const noAnswerNeeded: Schema<undefined> = {
+    safeParse: () => ({ success: true, data: undefined }),
+  };
+  try {
+    await request(noAnswerNeeded, undefined, () =>
+      askForJson(path, { timeLimitMs: TIME_LIMIT_MS, method: "DELETE" }),
+    );
+  } catch (error) {
+    if (!(error instanceof ApiError && error.code === "not_found")) throw error;
+  }
+}
+
 async function request<T>(
   schema: Schema<T>,
   signal: AbortSignal | undefined,
@@ -63,7 +77,12 @@ async function request<T>(
   // Without a problem report, the error comes from the web app, which could not reach Core.
   if (!problem.success) throw unreachable();
   const { detail, code, request_id } = problem.data;
-  throw new ApiError(detail, code, request_id);
+  // Core's text for this sends people to support, for example when PostgreSQL is down.
+  const text =
+    code === "internal_error"
+      ? "Something in VIE does not work. Open Status to see what to do."
+      : detail;
+  throw new ApiError(text, code, request_id);
 }
 
 /** Nothing answered: the web app, Core or the network is down. */

@@ -88,6 +88,11 @@
     outline-offset: 2px;
   }
 
+  /* It gets the focus when a page opens, but nobody can use it like a button. */
+  main:focus {
+    outline: none;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     ::before,

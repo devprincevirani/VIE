@@ -47,6 +47,11 @@ export function uploadFile(
         return;
       }
       const problem = problemSchema.safeParse(parseJson(request.responseText));
+      // The person never saw this link. The next try gets a new one.
+      if (problem.success && problem.data.code === "unauthorized") {
+        fail(new ApiError("The upload waited too long. Press Analyze again.", "unauthorized"));
+        return;
+      }
       fail(
         problem.success
           ? new ApiError(problem.data.detail, problem.data.code, problem.data.request_id)

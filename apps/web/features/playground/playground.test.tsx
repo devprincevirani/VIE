@@ -298,6 +298,28 @@ describe("sending the photo", () => {
     expect(FakeUpload.all).toHaveLength(2);
   });
 
+  it("says to press again when the upload link has expired, and then gets a new one", async () => {
+    await open();
+    choose(file("room.jpg", "image/jpeg"));
+    await press();
+    await finishUpload(
+      401,
+      JSON.stringify({
+        type: "about:blank",
+        title: "Unauthorized",
+        status: 401,
+        code: "unauthorized",
+        detail: "This link is not valid or has expired.",
+        request_id: "req-1",
+      }),
+    );
+    expect(screen.getByText("The upload waited too long. Press Analyze again.")).toBeTruthy();
+
+    requests = [];
+    await press();
+    expect(requests.map(({ path }) => path)).toEqual(["/api/v1/images"]);
+  });
+
   it("does not stop a slow upload that still moves", async () => {
     await open();
     choose(file("room.jpg", "image/jpeg"));
@@ -406,8 +428,10 @@ async function press() {
   await wait(0);
 }
 
-async function finishUpload(status: number) {
-  act(() => FakeUpload.all.at(-1)?.finish(status));
+async function finishUpload(status: number, answer = "") {
+  const upload = FakeUpload.all.at(-1);
+  if (upload) upload.responseText = answer;
+  act(() => upload?.finish(status));
   await wait(0);
 }
 

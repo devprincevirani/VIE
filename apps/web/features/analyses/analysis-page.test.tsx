@@ -78,7 +78,7 @@ const problem = (status: number, code: string, detail: string) =>
 const parse = (text: string): unknown => JSON.parse(text);
 
 /** What each address answers. A test changes these. */
-let answers: { analysis: () => Response; image: () => Response; create: () => Response };
+let answers: Record<"analysis" | "image" | "create" | "delete", () => Response>;
 const requests: { path: string; method: string; body: unknown }[] = [];
 
 beforeEach(() => {
@@ -87,6 +87,21 @@ beforeEach(() => {
     analysis: () => Response.json(analysis()),
     image: () => Response.json(image()),
     create: () => Response.json(analysis({ id: IMAGE_ID }), { status: 202 }),
+    delete: () => new Response(null, { status: 204 }),
+  };
+  // jsdom has no layout and no dialogs.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
   };
   vi.stubGlobal("fetch", (path: string, options: RequestInit = {}) => {
     const { method = "GET", body } = options;
@@ -96,6 +111,7 @@ beforeEach(() => {
       body: typeof body === "string" ? parse(body) : undefined,
     });
     if (method === "POST") return Promise.resolve(answers.create());
+    if (method === "DELETE") return Promise.resolve(answers.delete());
     return Promise.resolve(path.includes("/images/") ? answers.image() : answers.analysis());
   });
 });
@@ -173,15 +189,15 @@ describe("a running analysis", () => {
     answers.analysis = () =>
       Response.json(analysis({ status: "running", finished_at: null, executions: [] }, []));
     await open();
-    expect(title()).toBe("Looking at the photo");
+    expect(title()).toBe("Waiting for the AI");
     expect(screen.getByRole("img")).toBeTruthy();
     await wait(3_000);
-    expect(screen.getByText("Time so far: 3 s")).toBeTruthy();
+    expect(screen.getByText("Time since you started: 3 s")).toBeTruthy();
 
     answers.analysis = () => Response.json(analysis());
     await wait(ASK_AGAIN_AFTER_MS);
     expect(title()).toBe("1 object found");
-    expect(screen.queryByText(/Time so far/)).toBeNull();
+    expect(screen.queryByText(/Time since you started/)).toBeNull();
   });
 
   it("keeps what it shows while VIE does not answer, and goes on afterwards", async () => {
@@ -190,7 +206,7 @@ describe("a running analysis", () => {
     await open();
     answers.analysis = () => problem(503, "service_unavailable", "The service cannot answer now.");
     await wait(ASK_AGAIN_AFTER_MS);
-    expect(title()).toBe("Looking at the photo");
+    expect(title()).toBe("Waiting for the AI");
     expect(screen.getByRole("alert").textContent).toContain("The service cannot answer now.");
 
     answers.analysis = () => Response.json(analysis());
@@ -208,10 +224,12 @@ describe("a failed analysis", () => {
     answers.analysis = failed("provider_unavailable", "The local AI is not running.");
     await open();
     expect(title()).toBe("The analysis failed");
-    expect(screen.getByText("The local AI is not running.")).toBeTruthy();
+    expect(
+      screen.getByText("The local AI is not running. Open Status to see what to do."),
+    ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Try again with Local AI" }));
-    fireEvent.click(screen.getByRole("button"));
+    fireEvent.click(screen.getByRole("button", { name: "Starting…" }));
     await wait(0);
     const sent = requests.filter(({ method }) => method === "POST");
     expect(sent).toEqual([
@@ -230,9 +248,92 @@ describe("a failed analysis", () => {
       Response.json(image({ status: "rejected", display_url: null, rejected_reason: "damaged" }));
     await open();
     expect(screen.getByText("The photo is damaged.")).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
     expect(screen.getByRole("link", { name: "Analyze another photo" })).toBeTruthy();
   });
+});
+
+it("offers the local AI, without an upload, when the online AI failed", async () => {
+  const error = { code: "rate_limited", detail: "The online AI has reached its limit." } as const;
+  answers.analysis = () => Response.json(analysis({ ai: "online", status: "failed", error }, []));
+  await open();
+  expect(screen.getByRole("button", { name: "Try again with Google Gemini" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Try again with Local AI" }));
+  await wait(0);
+  expect(requests.at(-1)?.body).toEqual({ image_ids: [IMAGE_ID], ai: "local" });
+});
+
+describe("the photo", () => {
+  const deleteButton = () => screen.getAllByRole("button", { name: "Delete photo" });
+  const confirm = async () => {
+    const [ask] = deleteButton();
+    if (ask) fireEvent.click(ask);
+    const really = deleteButton().at(-1);
+    if (really) fireEvent.click(really);
+    await wait(0);
+  };
+
+  it("is deleted only after a clear question, and the result stays", async () => {
+    await open();
+    const [ask] = deleteButton();
+    if (ask) fireEvent.click(ask);
+    expect(screen.getByRole("dialog", { name: "Delete this photo?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep photo" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(requests.some(({ method }) => method === "DELETE")).toBe(false);
+
+    await confirm();
+    expect(requests.at(-1)).toMatchObject({
+      method: "DELETE",
+      path: `/api/v1/images/${IMAGE_ID}`,
+    });
+    expect(document.activeElement?.textContent).toMatch(/^The photo was deleted/);
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(listed()).toEqual(["1Sink"]);
+    // Nothing is left to choose or to delete.
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("stays when it could not be deleted, and the question says why", async () => {
+    answers.delete = () => problem(503, "service_unavailable", "Photos are not available now.");
+    await open();
+    await confirm();
+    expect(screen.getByRole("alert").textContent).toBe("Photos are not available now.");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("img")).toBeTruthy();
+  });
+
+  it("counts as deleted when another tab deleted it first", async () => {
+    answers.delete = () => problem(404, "not_found", "There is no photo with this ID.");
+    await open();
+    await confirm();
+    expect(screen.getByText(/^The photo was deleted/)).toBeTruthy();
+  });
+
+  it("may be gone already, and the result is still readable", async () => {
+    answers.image = () => problem(404, "not_found", "There is no photo with this ID.");
+    await open();
+    expect(title()).toBe("1 object found");
+    expect(screen.getByText(/^The photo was deleted/)).toBeTruthy();
+    expect(listed()).toEqual(["1Sink"]);
+    const before = requests.length;
+    await wait(ASK_AGAIN_AFTER_MS * 5);
+    expect(requests).toHaveLength(before);
+  });
+
+  it("says so when its file cannot be loaded", async () => {
+    await open();
+    fireEvent.error(screen.getByRole("img"));
+    expect(screen.getByText(/^The photo cannot be shown now/)).toBeTruthy();
+    expect(boxes()).toEqual([]);
+  });
+});
+
+it("sends people to the status page, not to support, when something in VIE broke", async () => {
+  answers.analysis = () => problem(500, "internal_error", "Contact support.");
+  await open();
+  expect(title()).toBe("Cannot load the result");
+  expect(screen.getByText(/Open Status to see what to do/)).toBeTruthy();
 });
 
 it("says when the analysis does not exist, and stops asking", async () => {

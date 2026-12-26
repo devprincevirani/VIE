@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 
+/** Someone who sets WEB_PORT tests a copy that already runs. Starting VIE would change its databases. */
+const testsOwnCopy = process.env["WEB_PORT"] !== undefined;
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 const port = process.env["WEB_PORT"] ?? "3001";
 const baseURL = `http://127.0.0.1:${port}`;
@@ -24,10 +26,12 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
-  webServer: {
-    command: "pnpm dev",
-    url: `${baseURL}/api/v1/status`,
-    reuseExistingServer: true,
-    timeout: 120_000,
-  },
+  ...(!testsOwnCopy && {
+    webServer: {
+      command: "pnpm dev",
+      url: `${baseURL}/api/v1/status`,
+      reuseExistingServer: true,
+      timeout: 120_000,
+    },
+  }),
 });
