@@ -92,7 +92,7 @@ export function describeStatus(result: StatusResult | null): StatusView {
       return {
         tone: "idle",
         headline: "This device is offline",
-        detail: "VIE may still be working. Reconnect to the network and this page checks again.",
+        detail: "VIE may still be working. Reconnect to the network, then press Check now.",
         steps: [],
         parts: listParts(everyPart("unknown")),
         requestId: null,

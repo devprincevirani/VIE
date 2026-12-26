@@ -9,7 +9,6 @@ import {
 } from "./describe-status";
 import { type Step } from "../../lib/where-vie-runs";
 import { StateLabel } from "./state-label";
-import { REPEAT_AFTER_MS } from "./status-checks";
 import { useStatusChecks } from "./use-status-checks";
 
 const BANDS: Record<Tone, string> = {
@@ -46,7 +45,6 @@ export function SystemStatus() {
               ) : (
                 <span>First check is running</span>
               )}
-              <span>Repeats every {REPEAT_AFTER_MS / 1000} seconds</span>
             </p>
           </div>
           <button
@@ -78,7 +76,7 @@ export function SystemStatus() {
 
 /**
  * The answer to "is VIE working?". It is a live region, so a screen reader hears it when its words
- * change. A refresh with the same result changes nothing here, and stays silent.
+ * change. A new check with the same result changes nothing here, and stays silent.
  */
 function Verdict({ view }: { view: StatusView }) {
   return (

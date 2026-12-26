@@ -17,15 +17,21 @@ for (const { service, name } of [
     await page.goto("/status");
     await expect(page.getByRole("heading", { name: "Everything is working" })).toBeVisible();
 
+    const checkNow = page.getByRole("button", { name: "Check now" });
     compose("stop", "--timeout", "5", service);
+    await checkNow.click();
     await expect(page.getByRole("heading", { name: `${name} is not working` })).toBeVisible({
       timeout: 15_000,
     });
     await expect(page.getByText("pnpm infra:up")).toBeVisible();
 
     compose("up", "--detach", "--wait", service);
-    await expect(page.getByRole("heading", { name: "Everything is working" })).toBeVisible({
-      timeout: 20_000,
-    });
+    // VIE needs a few seconds to connect again.
+    await expect(async () => {
+      await checkNow.click();
+      await expect(page.getByRole("heading", { name: "Everything is working" })).toBeVisible({
+        timeout: 2_000,
+      });
+    }).toPass({ timeout: 20_000 });
   });
 }

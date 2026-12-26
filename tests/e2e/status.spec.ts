@@ -52,10 +52,14 @@ test("shows the request ID that Core used", async ({ page }) => {
   await expect.poll(() => [...sent]).toContain(shown);
 });
 
-test("checks again by itself", async ({ page }) => {
+test("does not check again by itself", async ({ page }) => {
   await openWorkingPage(page);
-  const again = await page.waitForResponse(isStatusAnswer, { timeout: 15_000 });
-  expect(again.status()).toBe(200);
+  let checks = 0;
+  page.on("request", (request) => {
+    if (isStatusAnswer(request)) checks += 1;
+  });
+  await page.waitForTimeout(7_000);
+  expect(checks).toBe(0);
 });
 
 test("can check now with only the keyboard", async ({ page }) => {
