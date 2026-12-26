@@ -160,4 +160,10 @@ describe("a file that is not a usable photo", () => {
     // Just below the limit, so only the missing pixels are wrong.
     expect(await reasonFor(tinyPng(7_000, 7_000))).toBe("damaged");
   });
+
+  it("is refused when it is extremely long, because that needs far more memory", async () => {
+    expect(await reasonFor(tinyPng(9_900_000, 5))).toBe("too_many_pixels");
+    expect(await reasonFor(tinyPng(1, 50_000_000))).toBe("too_many_pixels");
+    expect(await reasonFor(tinyPng(30_000, 1_600))).toBe("damaged");
+  });
 });

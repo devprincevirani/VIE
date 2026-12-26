@@ -66,6 +66,7 @@ describe("photos", () => {
 
   it.each([
     [{ size_bytes: 1000 }, ["file_name"]],
+    [{ file_name: "a\u0000.jpg", size_bytes: 1000 }, ["file_name"]],
     [{ file_name: "a.jpg", size_bytes: 21 * 1024 * 1024 }, ["size_bytes"]],
   ])("are refused when the request is wrong: %j", async (body, paths) => {
     const response = await send("POST", "/images", body);

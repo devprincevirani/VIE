@@ -2,12 +2,12 @@ import { MAX_IMAGE_PIXELS } from "@vie/contracts";
 import sharp, { type ResizeOptions } from "sharp";
 import { detectFormat, type PhotoFormat } from "./detect-format.js";
 import { convertHeic } from "./heic.js";
-import { PhotoRejected } from "./photo-rejected.js";
+import { checkSize, PhotoRejected } from "./photo-rejected.js";
 
 export { PhotoRejected };
 
-// Two photos are processed at once, so one process uses at most four threads.
-sharp.concurrency(2);
+// One photo is processed at a time, with at most four threads.
+sharp.concurrency(4);
 // Every photo is different, so a cache only takes memory.
 sharp.cache(false);
 
@@ -70,7 +70,7 @@ export async function processPhoto(file: Buffer): Promise<Photo> {
 async function readSize(file: Buffer): Promise<{ width: number; height: number }> {
   const { autoOrient } = await sharp(file, { limitInputPixels: false }).metadata();
   const { width, height } = autoOrient;
-  if (width * height > MAX_IMAGE_PIXELS) throw new PhotoRejected("too_many_pixels");
+  checkSize(width, height);
   return { width, height };
 }
 

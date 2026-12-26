@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { INestApplicationContext } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
@@ -5,6 +6,7 @@ import { setUpLogging, setUpWorkerLogging } from "@vie/observability";
 import { createValidationPipe, ProblemFilter } from "@vie/service-kit";
 import { AppModule, type AppOptions } from "./app.module.js";
 import { setUpDocs } from "./docs.js";
+import { LocalOnlyGuard } from "./local-only.guard.js";
 import { WorkerModule, type WorkerOptions } from "./worker.module.js";
 
 export async function createApp(options: AppOptions): Promise<NestExpressApplication> {
@@ -15,8 +17,15 @@ export async function createApp(options: AppOptions): Promise<NestExpressApplica
   );
   app.disable("x-powered-by");
   await setUpLogging(app);
+  // The web app cannot add these to answers that it passes on.
+  app.use((_request: IncomingMessage, response: ServerResponse, next: () => void) => {
+    response.setHeader("x-content-type-options", "nosniff");
+    response.setHeader("x-frame-options", "DENY");
+    next();
+  });
   app.useGlobalFilters(new ProblemFilter());
   app.useGlobalPipes(createValidationPipe());
+  app.useGlobalGuards(new LocalOnlyGuard());
   setUpDocs(app);
   return app;
 }

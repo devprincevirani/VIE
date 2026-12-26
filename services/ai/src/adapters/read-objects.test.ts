@@ -92,6 +92,14 @@ describe("the text around and inside the answer", () => {
   });
 });
 
+describe("a broken answer", () => {
+  it("with many open brackets does not keep the worker busy", () => {
+    const start = performance.now();
+    expect(read("[".repeat(200_000))).toBeNull();
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+});
+
 describe("the label", () => {
   it.each([
     ["Kitchen Cabinets", "kitchen_cabinet"],

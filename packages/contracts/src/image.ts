@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 export const MAX_IMAGE_PIXELS = 50_000_000;
+/** A photo that is very long and thin takes far more memory than its pixels. */
+export const MAX_IMAGE_SIDE = 30_000;
 
 export const imageStatusSchema = z.enum(["waiting_for_upload", "processing", "ready", "rejected"]);
 export type ImageStatus = z.infer<typeof imageStatusSchema>;
@@ -33,7 +35,12 @@ export type Image = z.infer<typeof imageSchema>;
 
 /** Body of POST /api/v1/images. */
 export const createImageRequestSchema = z.object({
-  file_name: z.string().trim().min(1).max(255),
+  file_name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(255)
+    .regex(/^\P{Cc}*$/u, "A file name cannot have control characters."),
   size_bytes: z.number().int().positive().max(MAX_IMAGE_BYTES),
 });
 export type CreateImageRequest = z.infer<typeof createImageRequestSchema>;

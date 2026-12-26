@@ -1,3 +1,4 @@
+import { request } from "node:http";
 import { connect } from "node:net";
 import {
   PROBLEM_CONTENT_TYPE,
@@ -107,7 +108,56 @@ describe("with everything working", () => {
   });
 });
 
+describe("other websites", () => {
+  /** fetch() does not allow these headers, so use the plain HTTP client. */
+  const statusWith = (url: string, headers: Record<string, string>): Promise<number | undefined> =>
+    new Promise((resolve, reject) => {
+      request(`${url}/api/v1/status`, { headers }, (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      })
+        .on("error", reject)
+        .end();
+    });
+
+  it("cannot use VIE through the browser of a person", async () => {
+    const { url } = await start();
+    for (const headers of [
+      { host: "evil.example:3001" },
+      { host: "localhost.evil.example:3001" },
+      { host: "core:4000", "x-forwarded-host": "evil.example:3001" },
+      { host: "evil.example:4000", "x-forwarded-host": "localhost:3001" },
+      { host: "core:4000", "x-forwarded-host": "localhost:3001, evil.example" },
+      { host: "localhost:3001", "sec-fetch-site": "cross-site" },
+      { host: "localhost:3001", "sec-fetch-site": "same-site" },
+    ]) {
+      expect([headers, await statusWith(url, headers)]).toEqual([headers, 401]);
+    }
+  });
+
+  it("do not stop the web app, the API documentation or a script", async () => {
+    const { url } = await start();
+    for (const headers of [
+      { host: "core:4000", "x-forwarded-host": "localhost:3001", "sec-fetch-site": "same-origin" },
+      { host: "127.0.0.1:4000", "x-forwarded-host": "127.0.0.1:3101" },
+      { host: "localhost:4000", "sec-fetch-site": "none" },
+      { host: "[::1]:4000" },
+    ]) {
+      expect([headers, await statusWith(url, headers)]).toEqual([headers, 200]);
+    }
+  });
+});
+
 describe("with a dependency down", () => {
+  it("asks to try again later when a request needs the database", async () => {
+    const { url } = await start(closedDatabase);
+    const response = await fetch(`${url}/api/v1/analyses`);
+    expect(problemSchema.parse(await response.json())).toMatchObject({
+      status: 503,
+      code: "service_unavailable",
+    });
+  });
+
   it.each([
     ["database", closedDatabase, { database: "unavailable", redis: "working" }],
     ["redis", closedRedis, { database: "working", redis: "unavailable" }],
@@ -353,6 +403,7 @@ describe("documentation", () => {
       Object.keys(methods).map((method) => `${method} ${path.replace("/api/v1", "")}`),
     );
     expect(routes.sort()).toEqual([
+      "delete /images/{id}",
       "get /ai-options",
       "get /analyses",
       "get /analyses/{id}",
@@ -368,6 +419,8 @@ describe("documentation", () => {
     const { url } = await start();
     const page = await fetch(`${url}/api/docs`);
     expect(page.status).toBe(200);
+    expect(page.headers.get("x-frame-options")).toBe("DENY");
+    expect(page.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await page.text()).toContain("VIE API");
     expect(await (await fetch(`${url}/api/docs-json`)).text()).not.toContain("/health/");
   });

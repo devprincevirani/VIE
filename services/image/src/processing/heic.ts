@@ -1,7 +1,6 @@
 import { crc32, deflateSync } from "node:zlib";
-import { MAX_IMAGE_PIXELS } from "@vie/contracts";
 import sharp from "sharp";
-import { PhotoRejected } from "./photo-rejected.js";
+import { checkSize, PhotoRejected } from "./photo-rejected.js";
 
 interface Pixels {
   data: Buffer;
@@ -38,7 +37,7 @@ async function decode(file: Buffer): Promise<Pixels> {
     try {
       const width = heif.heif_image_handle_get_width(photo);
       const height = heif.heif_image_handle_get_height(photo);
-      if (width * height > MAX_IMAGE_PIXELS) throw new PhotoRejected("too_many_pixels");
+      checkSize(width, height);
 
       const decoded = heif.heif_js_decode_image2(
         photo,

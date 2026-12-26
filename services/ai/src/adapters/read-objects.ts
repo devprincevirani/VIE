@@ -5,6 +5,8 @@ import { z } from "zod";
 const SCALE = 1_000;
 /** Two boxes with the same label that overlap more than this are the same object. */
 const SAME_BOX = 0.8;
+/** Each bracket without its end is a search through the rest of the text. */
+const MAX_FAILED_SEARCHES = 100;
 
 type Corners = [xMin: number, yMin: number, xMax: number, yMax: number];
 export type BoxOrder = "x-first" | "y-first";
@@ -63,9 +65,12 @@ export function readObjects(
 function findItems(text: string): unknown[] | null {
   let items: unknown[] | null = null;
   let position = 0;
-  while (position < text.length) {
-    const value = "[{".includes(text.charAt(position)) ? parseAt(text, position) : undefined;
+  let failedSearches = 0;
+  while (position < text.length && failedSearches < MAX_FAILED_SEARCHES) {
+    const isStart = "[{".includes(text.charAt(position));
+    const value = isStart ? parseAt(text, position) : undefined;
     if (!value) {
+      if (isStart) failedSearches += 1;
       position += 1;
       continue;
     }

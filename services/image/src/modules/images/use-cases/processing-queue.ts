@@ -14,6 +14,8 @@ export class ProcessingQueue extends WorkQueue<ProcessingJob> {
     run: (job: ProcessingJob) => Promise<void> = () =>
       Promise.reject(new Error("Only the worker processes photos")),
   ) {
-    super({ name: "image-processing", redisUrl, prefix, concurrency: 2, run });
+    // One at a time, because a large HEIC photo can take 700 MB of memory. Start more workers to go
+    // faster.
+    super({ name: "image-processing", redisUrl, prefix, concurrency: 1, run });
   }
 }
