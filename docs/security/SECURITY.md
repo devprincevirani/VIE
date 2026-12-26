@@ -1,0 +1,51 @@
+# Security
+
+The main risks and when each protection is built. The rules are in [section 15 of the specification](../../VIE-MASTER-SPECIFICATION.md#15-security-and-privacy).
+
+**Status:** design only.
+
+## Who can reach what
+
+| Area | Contains | Reached by |
+|---|---|---|
+| Public | Web app, Core, short-lived file links | Anyone |
+| Internal | Image, AI, Vision | Other services with a valid token |
+| Data | PostgreSQL, Redis, files | Only the service that owns them |
+
+Vision has no internet access when hosted. The AI service can reach approved providers.
+
+## Main risks
+
+| Risk | Protection |
+|---|---|
+| A company sees another company's data | Organization taken from the session or key, checks in the code, Row-Level Security, and tests on every endpoint |
+| A stolen API key | Hashed storage, limited scopes, expiry, quick removal, last-used date |
+| A stolen session | HttpOnly cookie, expiry, and sign-out on all devices |
+| A harmful file | Real content check, size and pixel limits, processing in a separate service with limited memory |
+| Private details in photos | Location removed from copies, private files, deletion after a set time |
+| Photos sent to an unsuitable provider | "Customer photos allowed" is off by default and checked before each call |
+| Instructions hidden in a photo | Models have no tools or secrets, and output is treated as data |
+| A webhook address that reaches private systems | HTTPS only, address checked after DNS lookup and at connection time, no redirects |
+| A harmful model file | Fixed version, safe file format, no remote code, administrators only |
+| A leaked provider key | Only the AI service can read keys, and spending limits are set with the provider |
+| Very high AI cost | Limits for each profile and plan, and alerts |
+
+## Before M4
+
+There is no sign-in until M4. Until then, all services accept connections only from this Mac, use one test organization, and must not hold customer photos.
+
+## When each protection is built
+
+| Milestone | Protections |
+|---|---|
+| M1 | Checked settings, separate database users, no secrets in logs or git |
+| M2 | File checks, location removal, short-lived links, internal tokens, Row-Level Security, customer photo setting |
+| M4 | Passwords, sessions, roles, API keys, audit log, company separation tests |
+| M5 | Request limits, cost limits, webhook signing and address checks |
+| M7 | Two-step sign-in, a key pair for each service, secret store, backups, photo and organization deletion, alerts, security review |
+| M8 | Model file checks, Vision without internet access |
+| M9 | Protection against fake sign-ups and abuse |
+
+## If something goes wrong
+
+Before M7, write short instructions for a leaked key, a data leak and a lost database. They must say who acts, how to stop the problem, how to check what was affected and when to tell customers.

@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+  - services/*
+
+# Which libraries may run scripts while installing. Everything else is blocked.
+allowBuilds:
+  "@prisma/engines": true
+  prisma: true
+  # Only collects usage statistics.
+  "@scarf/scarf": false

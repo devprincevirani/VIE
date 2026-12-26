@@ -1,0 +1,25 @@
+# Libraries and build output
+node_modules/
+dist/
+.next/
+generated/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+next-env.d.ts
+
+# Settings and keys. Only .env.example belongs in git.
+.env
+.env.*
+!.env.example
+
+# Photos and AI model files
+/storage/
+/models/
+*.safetensors
+*.gguf
+
+# Computer files
+.DS_Store
+*.log
