@@ -4,7 +4,7 @@ VIE turns photos into structured data that other software can use.
 
 A company sends a photo and says what it wants to know. VIE asks one or more AI models, checks the answer, and returns it in one standard format. People can correct the results, and those corrections show how accurate VIE really is.
 
-> **Status:** planning. The design is written, but there is no application code yet.
+> **Status:** M1, the foundation, is built. VIE cannot read photos yet. That starts in M2.
 
 ## Example
 
@@ -66,8 +66,8 @@ Main technology: Next.js, NestJS, TypeScript, PostgreSQL, Redis, and Python for 
 
 | Milestone | Result | Status |
 |---|---|---|
-| M1 | Foundation: the project runs with one command | Next |
-| M2 | Upload a photo and see what Gemini found | Planned |
+| M1 | Foundation: the project runs with one command | Done |
+| M2 | Upload a photo and see what Gemini found | Next |
 | M3 | Accuracy test on real photos, then decide whether to continue | Planned |
 | M4 | Accounts, roles and API keys | Planned |
 | M5 | Recognition profiles and public API | Planned |
@@ -78,7 +78,24 @@ Main technology: Next.js, NestJS, TypeScript, PostgreSQL, Redis, and Python for 
 
 ## Running it
 
-There is nothing to run yet. Setup steps will be added here in M1. The planned commands are in [Local development](docs/deployment/LOCAL-DEVELOPMENT.md).
+You need [Node.js 26](https://nodejs.org), [pnpm 12](https://pnpm.io) and [Docker Desktop](https://www.docker.com/products/docker-desktop/). Open Docker Desktop first, then run:
+
+```bash
+pnpm install
+pnpm env:init
+pnpm dev
+```
+
+Open http://localhost:3001. The page shows whether every part of VIE is working.
+
+| Address | Shows |
+|---|---|
+| http://localhost:3001 | System status |
+| http://localhost:4000/api/docs | API documentation |
+
+Press `Ctrl + C` to stop the app, then run `pnpm infra:down` to stop its databases. Your data is kept.
+
+Run `pnpm check` before saving changes to git. More commands and help with problems are in [Local development](docs/deployment/LOCAL-DEVELOPMENT.md).
 
 ## Documents
 
@@ -92,5 +109,6 @@ There is nothing to run yet. Setup steps will be added here in M1. The planned c
 | [AI orchestration](docs/architecture/AI-ORCHESTRATION.md) | How a profile becomes model calls |
 | [Provider abstraction](docs/architecture/PROVIDER-ABSTRACTION.md) | How to add an AI provider or model |
 | [Database design](docs/database/DATABASE-DESIGN.md) | How data is stored and kept separate |
+| [Local development](docs/deployment/LOCAL-DEVELOPMENT.md) | Commands, ports and help with problems |
 | [Security](docs/security/SECURITY.md) | Main risks and protections |
 | [Hosting on AWS](docs/deployment/AWS-MIGRATION.md) | One option for running VIE online |

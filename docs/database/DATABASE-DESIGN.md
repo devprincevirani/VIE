@@ -2,7 +2,7 @@
 
 How VIE's databases work. The full list of tables, columns and indexes is in [section 12 of the specification](../../VIE-MASTER-SPECIFICATION.md#12-database).
 
-**Status:** design only.
+**Status:** the M1 part is built. The rest is design.
 
 ## Databases
 

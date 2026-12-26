@@ -2,7 +2,7 @@
 
 The main risks and when each protection is built. The rules are in [section 15 of the specification](../../VIE-MASTER-SPECIFICATION.md#15-security-and-privacy).
 
-**Status:** design only.
+**Status:** the M1 part is built. The rest is design.
 
 ## Who can reach what
 

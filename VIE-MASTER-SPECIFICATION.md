@@ -11,7 +11,7 @@ VIE turns photos into structured data that other software can use.
 | Architecture | Four services: Core, Image, AI and Vision |
 | First AI provider | Google Gemini |
 | Development | On a Mac first, hosted online before the first company gets access |
-| Status | Design only. No application code exists yet. |
+| Status | M1 is built. Everything after it is still design. |
 
 Version 1 is kept in [docs/archive](docs/archive/VIE-MASTER-SPECIFICATION-v1.md). [Section 24](#24-changes-from-version-1) lists what changed and why.
 
@@ -109,7 +109,7 @@ flowchart LR
 | AI | 4002 | `vie_ai` | Models, provider keys, model calls | It is the only place with provider keys, and it waits on slow providers | M2 |
 | Vision | 8000 | None | Hugging Face and other Python models | It uses Python and may need a GPU | M8 |
 
-The web app runs on port 3000 and talks only to Core. It is not one of the four services.
+The web app runs on port 3001 and talks only to Core. It is not one of the four services.
 
 ## 3.2 Service rules
 
@@ -1008,7 +1008,7 @@ Shared packages contain no business rules. Create each folder and interface only
 APP_ENV=local
 LOG_LEVEL=debug
 
-WEB_PORT=3000
+WEB_PORT=3001
 CORE_PORT=4000
 IMAGE_PORT=4001
 AI_PORT=4002
@@ -1036,7 +1036,7 @@ OLLAMA_BASE_URL=http://localhost:11434
 - Add each setting in the milestone that needs it.
 - A service reads only its own settings, and stops with a clear message if one is missing.
 - Real keys go in `.env.local`, which git ignores. Hosted environments use a secret store.
-- PostgreSQL uses port 5433 and Redis uses 6380, because this Mac's usual ports hold another project's data.
+- PostgreSQL uses port 5433 and Redis uses 6380, because this Mac's usual ports hold another project's data. The web app uses 3001 for the same reason.
 
 ---
 

@@ -2,7 +2,7 @@
 
 How VIE's parts fit together, and why. Requirements are in the [specification](../../VIE-MASTER-SPECIFICATION.md).
 
-**Status:** design only. Nothing here is built yet.
+**Status:** Core and the web app exist since M1. Image, AI and Vision are still design.
 
 ## Overview
 
