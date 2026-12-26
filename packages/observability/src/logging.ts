@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { DynamicModule, INestApplication } from "@nestjs/common";
+import type { DynamicModule, INestApplication, INestApplicationContext } from "@nestjs/common";
 import { Logger, LoggerModule, PinoLogger } from "nestjs-pino";
 import { type DestinationStream, type LevelWithSilent, stdTimeFunctions } from "pino";
 import type { Options } from "pino-http";
@@ -44,6 +44,11 @@ export async function setUpLogging(app: INestApplication): Promise<void> {
     logRequest(request, response, requestId);
     logger.runInContext(next, { bindings: { request_id: requestId } });
   });
+}
+
+/** The same for a process without HTTP. */
+export function setUpWorkerLogging(app: INestApplicationContext): void {
+  app.useLogger(app.get(Logger));
 }
 
 function logRequest(request: IncomingMessage, response: ServerResponse, requestId: string): void {
