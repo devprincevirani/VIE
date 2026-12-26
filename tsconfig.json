@@ -4,6 +4,7 @@
     { "path": "packages/contracts" },
     { "path": "packages/observability" },
     { "path": "packages/service-kit" },
-    { "path": "services/core" }
+    { "path": "services/core" },
+    { "path": "tests/e2e" }
   ]
 }

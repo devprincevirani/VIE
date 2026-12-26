@@ -6,7 +6,14 @@ import tseslint from "typescript-eslint";
 
 export default defineConfig(
   {
-    ignores: ["**/dist/", "**/.next/", "**/generated/", "**/coverage/", "**/next-env.d.ts"],
+    ignores: [
+      "**/dist/",
+      "**/.next/",
+      "**/generated/",
+      "**/coverage/",
+      "**/next-env.d.ts",
+      "tests/architecture/fixtures/",
+    ],
   },
   { linterOptions: { reportUnusedDisableDirectives: "error" } },
   eslint.configs.recommended,
