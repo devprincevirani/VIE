@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Tailwind's own colors, text sizes and corners are switched off,
+ * so every screen uses the values below. Spacing uses Tailwind's 0.25rem step.
+ */
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+
+  --font-sans: var(--font-atkinson), system-ui, sans-serif;
+
+  --text-small: 0.9375rem;
+  --text-small--line-height: 1.45;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.5;
+  --text-lead: 1.25rem;
+  --text-lead--line-height: 1.45;
+  --text-title: 1.375rem;
+  --text-title--line-height: 1.25;
+  /* The 13vw limit keeps long words on a phone when the reader enlarges text. */
+  --text-verdict: min(clamp(2.25rem, 1.55rem + 3.4vw, 4rem), 13vw);
+  --text-verdict--line-height: 1.04;
+  --text-verdict--letter-spacing: -0.022em;
+
+  --radius-control: 0.5rem;
+  --radius-code: 0.3125rem;
+
+  --container-page: 66rem;
+
+  --color-ground: #ffffff;
+  --color-ink: #17211f;
+  --color-ink-soft: #52605d;
+  --color-line: #d5dddb;
+  --color-focus: #0b57d0;
+
+  /* Each state has a mark color for the page, and a band with its own text color. */
+  --color-ok: #176b45;
+  --color-ok-band: #d6eedf;
+  --color-ok-ink: #0d3b27;
+  --color-warn-band: #ffd05c;
+  --color-warn-ink: #332200;
+  --color-bad: #b02a1d;
+  --color-bad-band: #a8281c;
+  --color-bad-ink: #ffffff;
+  --color-idle-band: #e5ebee;
+  --color-idle-ink: #25313a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-ground: #14191b;
+    --color-ink: #e9eeec;
+    --color-ink-soft: #a7b4b0;
+    --color-line: #2f393b;
+    --color-focus: #8ab4ff;
+
+    --color-ok: #6fd3a0;
+    --color-ok-band: #143526;
+    --color-ok-ink: #d3f3e1;
+    --color-warn-band: #5c3b00;
+    --color-warn-ink: #ffe2a1;
+    --color-bad: #ff9a8c;
+    --color-bad-band: #7a1d14;
+    --color-bad-ink: #ffe9e6;
+    --color-idle-band: #232c31;
+    --color-idle-ink: #dde5e9;
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
+  body {
+    background: var(--color-ground);
+    color: var(--color-ink);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

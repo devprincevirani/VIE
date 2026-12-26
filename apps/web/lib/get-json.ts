@@ -1,0 +1,52 @@
+export class TimeLimitError extends Error {
+  override name = "TimeLimitError";
+}
+
+export interface JsonAnswer {
+  /** True for an HTTP status from 200 to 299. */
+  ok: boolean;
+  /** Not checked yet. undefined when the answer was not JSON. */
+  body: unknown;
+}
+
+/**
+ * Asks for JSON and stops after a time limit, which also covers reading the answer.
+ * Throws TimeLimitError when the time is up, and the browser's own error when nothing answered.
+ */
+export async function getJson(
+  path: string,
+  options: { timeLimitMs: number; signal: AbortSignal },
+): Promise<JsonAnswer> {
+  const request = new AbortController();
+  const cancel = () => {
+    request.abort(options.signal.reason);
+  };
+  options.signal.addEventListener("abort", cancel, { once: true });
+  const timer = setTimeout(() => {
+    request.abort(new TimeLimitError(`No answer within ${options.timeLimitMs} ms.`));
+  }, options.timeLimitMs);
+
+  try {
+    const response = await fetch(path, {
+      headers: { accept: "application/json" },
+      cache: "no-store",
+      signal: request.signal,
+    });
+    return { ok: response.ok, body: parseJson(await response.text()) };
+  } catch (error) {
+    // Some browsers replace the reason of an abort with their own error.
+    if (request.signal.aborted) throw request.signal.reason;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    options.signal.removeEventListener("abort", cancel);
+  }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
