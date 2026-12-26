@@ -15,6 +15,9 @@ export interface Failure {
   attempt: number;
   /** Unusable answers to this step before this one. */
   earlierInvalidAnswers: number;
+  /** How long the provider has already refused this step because of its limit. */
+  rateLimitedMs: number;
+  /** What is left of the time for one call. */
   msLeft: number;
 }
 
@@ -23,17 +26,18 @@ export type NextStep = { do: "give_up" } | { do: "retry" } | { do: "wait"; ms: n
 
 /** Decides what happens after a failed attempt. */
 export function afterFailure(failure: Failure): NextStep {
-  const { type, retryAfterMs, attempt, earlierInvalidAnswers, msLeft } = failure;
+  const { type, retryAfterMs, attempt, earlierInvalidAnswers, rateLimitedMs, msLeft } = failure;
   switch (type) {
     case "rate_limited": {
       // At least a second, so a provider that says 0 is not asked again without a pause.
       const ms = Math.max(retryAfterMs ?? RATE_LIMIT_WAIT_MS, 1_000);
-      return ms < msLeft ? { do: "wait", ms } : { do: "give_up" };
+      return rateLimitedMs + ms < msLeft ? { do: "wait", ms } : { do: "give_up" };
     }
     case "invalid_output":
       return retry(earlierInvalidAnswers === 0);
     case "timeout":
     case "provider_unavailable":
+    case "image_unavailable":
       return retry(true);
     default:
       return { do: "give_up" };

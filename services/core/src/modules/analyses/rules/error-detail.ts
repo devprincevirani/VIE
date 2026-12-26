@@ -3,8 +3,12 @@ import {
   type ImageRejectedReason,
   MAX_IMAGE_BYTES,
   MAX_IMAGE_PIXELS,
+  MAX_IMAGE_SIDE,
   type ModelErrorType,
 } from "@vie/contracts";
+
+const IMAGE_UNAVAILABLE = "VIE could not load the photo. Try again later.";
+const IMAGE_DELETED = "The photo was deleted before the AI could look at it.";
 
 const MODEL_ERRORS: Record<AiChoice, Record<ModelErrorType, string>> = {
   local: {
@@ -15,6 +19,8 @@ const MODEL_ERRORS: Record<AiChoice, Record<ModelErrorType, string>> = {
     invalid_credentials: "The local AI does not accept our key.",
     unsupported_task: "The local AI cannot do this task. Use the online AI.",
     content_blocked: "The local AI refused to look at this photo.",
+    image_unavailable: IMAGE_UNAVAILABLE,
+    image_deleted: IMAGE_DELETED,
   },
   online: {
     rate_limited: "The online AI has reached its limit. Try again later or use the local AI.",
@@ -24,13 +30,17 @@ const MODEL_ERRORS: Record<AiChoice, Record<ModelErrorType, string>> = {
     invalid_credentials: "The key for the online AI is missing or wrong. Use the local AI.",
     unsupported_task: "The online AI cannot do this task. Use the local AI.",
     content_blocked: "The online AI refused to look at this photo. Use the local AI.",
+    image_unavailable: IMAGE_UNAVAILABLE,
+    image_deleted: IMAGE_DELETED,
   },
 };
+
+export const IMAGE_TOO_LATE = "The photo was not ready within an hour. Upload it again.";
 
 const REJECTED_IMAGES: Record<ImageRejectedReason, string> = {
   unsupported_format: "This file is not a photo in a format that VIE can read.",
   too_large: `The photo is larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`,
-  too_many_pixels: `The photo has more than ${MAX_IMAGE_PIXELS / 1_000_000} million pixels.`,
+  too_many_pixels: `The photo is too large. It can have ${MAX_IMAGE_PIXELS / 1_000_000} million pixels, and ${MAX_IMAGE_SIDE.toLocaleString("en-US")} on one side.`,
   damaged: "The photo is damaged and cannot be opened.",
 };
 

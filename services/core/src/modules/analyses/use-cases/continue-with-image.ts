@@ -62,6 +62,7 @@ export class ContinueWithImage {
         analysis_id: id,
         deployment: step.deployment,
         task: step.task,
+        time_limit_seconds: step.timeLimitSeconds,
         deadline_at: step.deadlineAt.toISOString(),
       },
     });

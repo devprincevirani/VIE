@@ -39,7 +39,9 @@ export const messageSchema = z.discriminatedUnion("name", [
       analysis_id: z.uuid(),
       deployment: z.string(),
       task: visionTaskSchema,
-      /** The AI service gives up after this time. */
+      /** The longest that one call may take. Waiting for its turn does not count. */
+      time_limit_seconds: z.number().int().positive(),
+      /** The AI service gives up after this time, also when the step still waits. */
       deadline_at: z.iso.datetime(),
     }),
   ),

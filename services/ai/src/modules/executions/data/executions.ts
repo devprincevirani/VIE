@@ -41,13 +41,16 @@ export async function createExecution(
 export async function readHistory(
   tx: DatabaseTransaction,
   stepId: string,
-): Promise<{ hasEnded: boolean; invalidAnswers: number }> {
+): Promise<{ hasEnded: boolean; invalidAnswers: number; rateLimitedSince: Date | null }> {
   const executions = await tx.modelExecution.findMany({
     where: { stepId },
-    select: { idempotencyKey: true, errorType: true },
+    select: { idempotencyKey: true, errorType: true, createdAt: true },
+    orderBy: { createdAt: "asc" },
   });
   return {
     hasEnded: executions.some(({ idempotencyKey }) => idempotencyKey !== null),
     invalidAnswers: executions.filter(({ errorType }) => errorType === "invalid_output").length,
+    rateLimitedSince:
+      executions.find(({ errorType }) => errorType === "rate_limited")?.createdAt ?? null,
   };
 }

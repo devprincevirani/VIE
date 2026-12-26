@@ -1,12 +1,19 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { Injectable, Logger } from "@nestjs/common";
 import type { MessageOf } from "@vie/contracts";
-import { type Attempt, RetryLater, saveMessage } from "@vie/infrastructure";
+import { type Attempt, InternalCallError, RetryLater, saveMessage } from "@vie/infrastructure";
 import { ModelError, type ModelImage, type ModelResult } from "../../../adapters/index.js";
 import { Database, ImageService } from "../../../infrastructure/index.js";
 import { type Deployment, Deployments } from "../../deployments/index.js";
 import { createExecution, readHistory } from "../data/executions.js";
 import { afterFailure } from "../rules/after-failure.js";
 import { costOf } from "../rules/cost.js";
+
+/** While the database is down. */
+const SAVE_AGAIN_AFTER_MS = 1_000;
+const MAX_SAVE_MS = 120_000;
+/** For all steps of a deployment, because each one needs the database. */
+const DATABASE_WAIT_MS = 5_000;
 
 type RunStepMessage = MessageOf<"ai.run-step.v1">;
 
@@ -36,7 +43,12 @@ export class RunStep {
         // Something unexpected, such as a database problem. Without this, Core would never hear.
         const failure = new ModelError("provider_unavailable");
         const outcome = { result: null, error: failure, latencyMs: null };
-        await this.#save(deployment, message, outcome, true);
+        try {
+          await this.#save(deployment, message, outcome, true);
+        } catch {
+          // This does not count as a try, so the step does not end before Core can hear of it.
+          throw new RetryLater(DATABASE_WAIT_MS);
+        }
       }
       throw error;
     }
@@ -52,8 +64,13 @@ export class RunStep {
     // Before the call, so a problem with the database does not waste a paid answer.
     await this.deployments.getId(deployment);
 
-    const deadline = Date.parse(payload.deadline_at);
-    const msLeft = deadline - Date.now();
+    // The time for a call starts now, because the step may have waited long for its turn.
+    const startedAt = Date.now();
+    const deadline = Math.min(
+      startedAt + payload.time_limit_seconds * 1_000,
+      Date.parse(payload.deadline_at),
+    );
+    const msLeft = deadline - startedAt;
     const signal =
       msLeft > 0
         ? AbortSignal.any([attempt.signal, AbortSignal.timeout(msLeft)])
@@ -69,12 +86,13 @@ export class RunStep {
           retryAfterMs: error.retryAfterMs,
           attempt: attempt.number,
           earlierInvalidAnswers: history.invalidAnswers,
+          rateLimitedMs: startedAt - (history.rateLimitedSince?.getTime() ?? startedAt),
           msLeft: deadline - Date.now(),
         })
       : null;
     const endsStep = next === null || next.do === "give_up";
     if (endsStep || outcome.latencyMs !== null) {
-      await this.#save(deployment, message, outcome, endsStep);
+      await this.#saveOutcome(deployment, message, outcome, endsStep, attempt.signal);
     }
     this.#log(deployment, message, outcome, attempt.number, endsStep);
     if (next?.do === "wait") throw new RetryLater(next.ms);
@@ -109,7 +127,29 @@ export class RunStep {
         { err: error, request_id: message.request_id, step_id: message.payload.step_id },
         "The photo is not available",
       );
-      throw new ModelError(signal.aborted ? "timeout" : "provider_unavailable");
+      if (signal.aborted) throw new ModelError("timeout");
+      const isDeleted = error instanceof InternalCallError && error.status === 404;
+      throw new ModelError(isDeleted ? "image_deleted" : "image_unavailable");
+    }
+  }
+
+  /** Tries for a while, because the answer of a model costs money or minutes. */
+  async #saveOutcome(
+    deployment: Deployment,
+    message: RunStepMessage,
+    outcome: Outcome,
+    endsStep: boolean,
+    stopping: AbortSignal,
+  ): Promise<void> {
+    const end = Date.now() + MAX_SAVE_MS;
+    for (;;) {
+      try {
+        await this.#save(deployment, message, outcome, endsStep);
+        return;
+      } catch (error) {
+        if (stopping.aborted || Date.now() > end) throw error;
+        await delay(SAVE_AGAIN_AFTER_MS, undefined, { signal: stopping }).catch(() => undefined);
+      }
     }
   }
 
@@ -130,6 +170,8 @@ export class RunStep {
     const step = { step_id: payload.step_id, model: deployment.model.name };
 
     await this.database.asOrganization(organizationId, async (tx) => {
+      // The connection can break after the database saved it, or another worker was faster.
+      if ((await readHistory(tx, payload.step_id)).hasEnded) return;
       const executionId = await createExecution(tx, {
         organizationId,
         deploymentId,

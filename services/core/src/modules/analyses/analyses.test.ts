@@ -145,10 +145,10 @@ async function stepIdOf(analysisId: string): Promise<string> {
 }
 
 /** Makes an analysis as old as the check needs. */
-const makeOld = (id: string) =>
+const makeOld = (id: string, seconds = 31) =>
   owner.client.analysis.update({
     where: { id },
-    data: { createdAt: new Date(Date.now() - 31_000) },
+    data: { createdAt: new Date(Date.now() - seconds * 1_000) },
   });
 
 const check = (): Promise<void> =>
@@ -274,9 +274,8 @@ describe("creating an analysis", () => {
     expect(step).toMatchObject({
       deployment: "gemini",
       task: { type: "detect", image_id: image.id },
+      time_limit_seconds: 180,
     });
-    const limit = Date.parse(step?.deadline_at ?? "") - Date.parse(analysis.started_at ?? "");
-    expect(limit).toBe(180_000);
   });
 
   it("starts when the photo becomes ready just before the analysis is saved", async () => {
@@ -301,7 +300,10 @@ describe("creating an analysis", () => {
     expect(await create(image)).toMatchObject({
       status: "failed",
       started_at: null,
-      error: { code: "image_rejected", detail: "The photo has more than 50 million pixels." },
+      error: {
+        code: "image_rejected",
+        detail: "The photo is too large. It can have 50 million pixels, and 30,000 on one side.",
+      },
     });
   });
 
@@ -477,6 +479,53 @@ describe("the regular check", () => {
       ["queued", undefined],
     ]);
     expect(await runStepMessages(analyses[0]?.id ?? "")).toHaveLength(1);
+  });
+});
+
+describe("a photo that never becomes ready", () => {
+  const tooLate = {
+    status: "failed",
+    error: {
+      code: "image_unavailable",
+      detail: "The photo was not ready within an hour. Upload it again.",
+    },
+  };
+
+  it("ends its analysis after an hour, and starts nothing when it arrives later", async () => {
+    const image = fake.addImage({ status: "waiting_for_upload" });
+    const old = await create(image);
+    const younger = await create(image);
+    await makeOld(old.id, 3_601);
+    await makeOld(younger.id, 3_500);
+    await Promise.all([check(), check()]);
+    expect(await get(old.id)).toMatchObject(tooLate);
+    expect((await get(younger.id)).status).toBe("queued");
+
+    await receive(ready(image));
+    expect(await get(old.id)).toMatchObject(tooLate);
+    expect(await runStepMessages(old.id)).toEqual([]);
+  });
+
+  it("ends its analysis also while the Image service is down", async () => {
+    const { id } = await create(fake.addImage({ status: "processing" }));
+    await makeOld(id, 3_601);
+    fake.problem = { status: 503, code: "service_unavailable", detail: "Down" };
+    await check();
+    expect(await get(id)).toMatchObject(tooLate);
+  });
+
+  it("does not stop the check of other photos, or end one that became ready", async () => {
+    const [broken, good] = [
+      fake.addImage({ status: "processing" }),
+      fake.addImage({ status: "processing" }),
+    ];
+    const analyses = [await create(broken), await create(good)] as const;
+    await Promise.all(analyses.map(({ id }) => makeOld(id, 3_601)));
+    broken.status = "not a status" as Image["status"];
+    good.status = "ready";
+    await check();
+    expect(await get(analyses[0].id)).toMatchObject(tooLate);
+    expect((await get(analyses[1].id)).status).toBe("running");
   });
 });
 

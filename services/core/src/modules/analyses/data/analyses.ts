@@ -79,6 +79,17 @@ export async function findAwaitedImageIds(
   return images.map(({ imageId }) => imageId);
 }
 
+export async function findQueuedIds(
+  tx: DatabaseTransaction,
+  createdBefore: Date,
+): Promise<string[]> {
+  const analyses = await tx.analysis.findMany({
+    where: { status: "queued", createdAt: { lt: createdBefore } },
+    select: { id: true },
+  });
+  return analyses.map(({ id }) => id);
+}
+
 /** Saves the public answer, and its objects as rows. */
 export async function saveResult(
   tx: DatabaseTransaction,

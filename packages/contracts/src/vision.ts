@@ -61,5 +61,9 @@ export const modelErrorTypeSchema = z.enum([
   "invalid_credentials",
   "unsupported_task",
   "content_blocked",
+  /** The photo could not be loaded, so no model was called. */
+  "image_unavailable",
+  /** The photo was deleted before a model could see it. */
+  "image_deleted",
 ]);
 export type ModelErrorType = z.infer<typeof modelErrorTypeSchema>;

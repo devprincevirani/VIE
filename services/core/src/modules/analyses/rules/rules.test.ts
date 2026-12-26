@@ -36,14 +36,15 @@ describe("a step", () => {
   const startedAt = new Date("2026-12-26T10:00:00.000Z");
 
   it.each([
-    ["local", "small", "2026-12-26T10:15:00.000Z"],
-    ["online", "large", "2026-12-26T10:03:00.000Z"],
-  ] as const)("for the %s AI uses its deployment and time limit", (ai, deployment, deadline) => {
+    ["local", "small", 900, "2026-12-26T16:15:00.000Z"],
+    ["online", "large", 180, "2026-12-26T16:03:00.000Z"],
+  ] as const)("for the %s AI uses its own limits", (ai, deployment, timeLimitSeconds, deadline) => {
     const step = buildStep(definition, ai, imageId, startedAt);
     expect(step).toMatchObject({
       key: "objects",
       deployment,
       task: { ...task, image_id: imageId },
+      timeLimitSeconds,
     });
     expect(step.deadlineAt.toISOString()).toBe(deadline);
   });
@@ -103,11 +104,13 @@ describe("the public answer", () => {
 });
 
 describe("error texts", () => {
-  it("name the AI that was used", () => {
-    for (const type of modelErrorTypeSchema.options) {
+  it("name the AI that was used, unless the photo was the problem", () => {
+    for (const type of modelErrorTypeSchema.exclude(["image_unavailable", "image_deleted"])
+      .options) {
       expect(describeModelError(type, "local")).toMatch(/^The local AI .*\.$/);
       expect(describeModelError(type, "online")).toMatch(/^The .*online AI .*\.$/);
     }
+    expect(describeModelError("image_unavailable", "local")).not.toContain("AI");
   });
 
   it("say why a photo cannot be used", () => {

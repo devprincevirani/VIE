@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { INestApplicationContext } from "@nestjs/common";
 import { INTERNAL_TOKEN_HEADER, type Message, type MessageOf, messageSchema } from "@vie/contracts";
-import { saveMessage, verifyInternalToken } from "@vie/infrastructure";
+import { RetryLater, saveMessage, verifyInternalToken } from "@vie/infrastructure";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorker } from "../../app.js";
@@ -144,22 +144,28 @@ interface Step {
   send: () => Promise<void>;
 }
 
+interface Limits {
+  timeLimitSeconds?: number;
+  msLeft?: number;
+}
+
 const createPayload = (
   stepId: string,
   deployment: string,
-  msLeft: number,
+  { timeLimitSeconds = 60, msLeft = 3_600_000 }: Limits = {},
 ): MessageOf<"ai.run-step.v1">["payload"] => ({
   step_id: stepId,
   analysis_id: randomUUID(),
   deployment,
   task: { ...kitchenTask, image_id: randomUUID() },
+  time_limit_seconds: timeLimitSeconds,
   deadline_at: new Date(Date.now() + msLeft).toISOString(),
 });
 
 /** Sends a step to the worker the way Core does, through the messages queue. */
-async function sendStep(deployment = "local", msLeft = 60_000): Promise<Step> {
+async function sendStep(deployment = "local", limits?: Limits): Promise<Step> {
   const stepId = randomUUID();
-  const payload = createPayload(stepId, deployment, msLeft);
+  const payload = createPayload(stepId, deployment, limits);
   const send = () =>
     app.client.$transaction((tx) =>
       saveMessage(tx, { name: "ai.run-step.v1", organizationId, requestId: "test-1", payload }),
@@ -341,6 +347,13 @@ describe("a failed call", () => {
     expect(local.requests).toHaveLength(1);
   });
 
+  it("ends when the provider keeps refusing for as long as a call may take", async () => {
+    local.reply = () => ({ status: 429, headers: { "retry-after": "1" } });
+    const step = await sendStep("local", { timeLimitSeconds: 3 });
+    expect(await waitForReport(step)).toMatchObject(failedWith("rate_limited"));
+    expect(local.requests.length).toBeGreaterThan(1);
+  });
+
   it("is not repeated when the key is wrong", async () => {
     const details = [{ reason: "API_KEY_INVALID" }];
     gemini.reply = () => ({ status: 400, body: { error: { message: "bad", details } } });
@@ -362,7 +375,7 @@ it("an unexpected error on the last try is still reported to Core", async () => 
     occurred_at: new Date().toISOString(),
     organization_id: organizationId,
     request_id: "test-1",
-    payload: createPayload(stepId, "local", 60_000),
+    payload: createPayload(stepId, "local"),
   };
   const run = (number: number, isLast: boolean) =>
     worker.get(RunStep, { strict: false }).run({ ...deployment, adapter }, message, {
@@ -373,13 +386,34 @@ it("an unexpected error on the last try is still reported to Core", async () => 
 
   await expect(run(1, false)).rejects.toThrow("A mistake");
   expect(await readReports({ stepId })).toEqual([]);
+  // The end of a step only counts when it is saved.
+  const broken = vi
+    .spyOn(worker.get(Database), "asOrganization")
+    .mockRejectedValue(new Error("No database"));
+  await expect(run(8, true)).rejects.toThrow(RetryLater);
+  broken.mockRestore();
   await expect(run(8, true)).rejects.toThrow("A mistake");
   expect(await readReports({ stepId })).toMatchObject([failedWith("provider_unavailable")]);
 });
 
-describe("the deadline", () => {
+it("an answer is saved when the database is back, without a second call", async () => {
+  const database = worker.get(Database);
+  local.reply = () => {
+    const broken = vi.spyOn(database, "asOrganization").mockRejectedValue(new Error("No database"));
+    setTimeout(() => {
+      broken.mockRestore();
+    }, 1_500);
+    return sink;
+  };
+  const step = await sendStep();
+  expect((await waitForReport(step)).name).toBe("core.step-completed.v1");
+  expect(local.requests).toHaveLength(1);
+  expect(await readExecutions(step)).toHaveLength(1);
+});
+
+describe("the time limit", () => {
   it("stops a step that waited too long, without a call", async () => {
-    const step = await sendStep("local", -1);
+    const step = await sendStep("local", { msLeft: -1 });
     expect(await waitForReport(step)).toMatchObject(failedWith("timeout"));
     expect(await readExecutions(step)).toMatchObject([{ status: "failed", latencyMs: null }]);
     expect(local.requests).toHaveLength(0);
@@ -387,15 +421,34 @@ describe("the deadline", () => {
 
   it("stops a call that takes too long", async () => {
     local.reply = () => "hang";
-    const step = await sendStep("local", 2_000);
+    const step = await sendStep("local", { timeLimitSeconds: 1 });
     expect(await waitForReport(step)).toMatchObject(failedWith("timeout"));
     expect(local.requests).toHaveLength(1);
   });
 
+  it("starts with the call, not while a step waits for its turn", async () => {
+    local.reply = inOrder("hang", sink);
+    const first = await sendStep("local", { timeLimitSeconds: 2 });
+    await vi.waitFor(() => {
+      expect(local.requests).toHaveLength(1);
+    });
+    const second = await sendStep("local", { timeLimitSeconds: 1 });
+    expect(await waitForReport(first)).toMatchObject(failedWith("timeout"));
+    expect((await waitForReport(second)).name).toBe("core.step-completed.v1");
+  });
+
+  it("ends at once when the photo was deleted", async () => {
+    images.reply = () => ({ status: 404 });
+    const step = await sendStep();
+    expect(await waitForReport(step)).toMatchObject(failedWith("image_deleted"));
+    expect(images.requests).toHaveLength(1);
+    expect(local.requests).toHaveLength(0);
+  });
+
   it("ends the tries when the photo cannot be loaded", async () => {
     images.reply = () => ({ status: 503 });
-    const step = await sendStep("local", 3_500);
-    expect(await waitForReport(step)).toMatchObject(failedWith("provider_unavailable"));
+    const step = await sendStep("local", { timeLimitSeconds: 3 });
+    expect(await waitForReport(step)).toMatchObject(failedWith("image_unavailable"));
     expect(images.requests.length).toBeGreaterThan(1);
     expect(local.requests).toHaveLength(0);
   });
@@ -403,7 +456,7 @@ describe("the deadline", () => {
 
 it("a busy local AI does not delay the online AI", async () => {
   local.reply = () => "hang";
-  const slow = await sendStep("local", 4_000);
+  const slow = await sendStep("local", { timeLimitSeconds: 4 });
   await vi.waitFor(() => {
     expect(local.requests).toHaveLength(1);
   });

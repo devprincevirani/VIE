@@ -9,6 +9,7 @@ describe("after a failure", () => {
       retryAfterMs: null,
       attempt: 1,
       earlierInvalidAnswers: 0,
+      rateLimitedMs: 0,
       msLeft: 60_000,
       ...failure,
     });
@@ -17,11 +18,14 @@ describe("after a failure", () => {
     const type = "rate_limited";
     expect(decide({ type, retryAfterMs: 34_000 })).toEqual({ do: "wait", ms: 34_000 });
     expect(decide({ type, retryAfterMs: 34_000, msLeft: 34_000 })).toEqual({ do: "give_up" });
+    expect(decide({ type, retryAfterMs: 34_000, rateLimitedMs: 26_000 })).toEqual({
+      do: "give_up",
+    });
     expect(decide({ type, retryAfterMs: 0 })).toEqual({ do: "wait", ms: 1_000 });
     expect(decide({ type })).toEqual({ do: "wait", ms: 5_000 });
   });
 
-  it.each(["timeout", "provider_unavailable"] as const)(
+  it.each(["timeout", "provider_unavailable", "image_unavailable"] as const)(
     "repeats %s while there is time",
     (type) => {
       expect(decide({ type })).toEqual({ do: "retry" });
