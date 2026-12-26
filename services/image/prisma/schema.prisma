@@ -37,7 +37,9 @@ enum ImageDerivativeKind {
   @@map("image_derivative_kind")
 }
 
-/// The migration also creates the view images_to_process, which the worker's regular check reads.
+/// The migrations also create the views images_to_process and images_to_delete for the worker's
+/// regular work.
+/// Module: images
 model Image {
   id             String               @id @default(dbgenerated("uuidv7()")) @db.Uuid
   organizationId String               @map("organization_id") @db.Uuid
@@ -65,6 +67,7 @@ model Image {
   @@map("images")
 }
 
+/// Module: images
 model ImageDerivative {
   id             String              @id @default(dbgenerated("uuidv7()")) @db.Uuid
   organizationId String              @map("organization_id") @db.Uuid
@@ -81,6 +84,7 @@ model ImageDerivative {
   @@map("image_derivatives")
 }
 
+/// Module: none
 model OutboxMessage {
   id        String    @id @db.Uuid
   name      String
@@ -92,6 +96,7 @@ model OutboxMessage {
   @@map("outbox_messages")
 }
 
+/// Module: none
 model ProcessedMessage {
   id          String   @id @db.Uuid
   processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(3)

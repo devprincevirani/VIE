@@ -73,6 +73,8 @@ enum StepStatus {
   @@map("step_status")
 }
 
+/// Only the test organization until M4 adds a module for organizations.
+/// Module: profiles
 model Organization {
   id                 String             @id @default(dbgenerated("uuidv7()")) @db.Uuid
   name               String
@@ -94,6 +96,7 @@ model Organization {
   @@map("organizations")
 }
 
+/// Module: profiles
 model RecognitionProfile {
   id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   organizationId  String    @map("organization_id") @db.Uuid
@@ -114,6 +117,7 @@ model RecognitionProfile {
 }
 
 /// A trigger in the migration refuses every change to a published version.
+/// Module: profiles
 model ProfileVersion {
   id             String               @id @default(dbgenerated("uuidv7()")) @db.Uuid
   organizationId String               @map("organization_id") @db.Uuid
@@ -137,6 +141,7 @@ model ProfileVersion {
   @@map("profile_versions")
 }
 
+/// Module: analyses
 model Analysis {
   id                 String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
   organizationId     String         @map("organization_id") @db.Uuid
@@ -168,6 +173,7 @@ model Analysis {
   @@map("analyses")
 }
 
+/// Module: analyses
 model AnalysisImage {
   id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   organizationId String   @map("organization_id") @db.Uuid
@@ -185,6 +191,7 @@ model AnalysisImage {
   @@map("analysis_images")
 }
 
+/// Module: analyses
 model AnalysisStep {
   id             String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
   organizationId String     @map("organization_id") @db.Uuid
@@ -210,6 +217,7 @@ model AnalysisStep {
   @@map("analysis_steps")
 }
 
+/// Module: analyses
 model AnalysisResult {
   id              String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   organizationId  String   @map("organization_id") @db.Uuid
@@ -228,6 +236,7 @@ model AnalysisResult {
 }
 
 /// The objects of a result as rows, for searching and counting.
+/// Module: analyses
 model DetectedObject {
   id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   organizationId String   @map("organization_id") @db.Uuid
@@ -253,6 +262,7 @@ model DetectedObject {
 }
 
 /// Written by saveMessage and read by OutboxSender, both in packages/infrastructure.
+/// Module: none
 model OutboxMessage {
   id        String    @id @db.Uuid
   name      String
@@ -265,6 +275,7 @@ model OutboxMessage {
 }
 
 /// Written by MessageReceiver in packages/infrastructure.
+/// Module: none
 model ProcessedMessage {
   id          String   @id @db.Uuid
   processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(3)
