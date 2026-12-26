@@ -6,5 +6,9 @@ const envFile = fileURLToPath(new URL("../../.env.local", import.meta.url));
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 export default defineConfig({
-  test: { name: "image", include: ["src/**/*.test.ts"] },
+  test: {
+    name: "image",
+    include: ["src/**/*.test.ts"],
+    globalSetup: ["src/test-database.ts"],
+  },
 });

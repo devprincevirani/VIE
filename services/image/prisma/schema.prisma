@@ -1,0 +1,100 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+  previewFeatures     = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ImageStatus {
+  waiting_for_upload
+  processing
+  ready
+  rejected
+
+  @@map("image_status")
+}
+
+enum ImageRejectedReason {
+  unsupported_format
+  too_large
+  too_many_pixels
+  damaged
+
+  @@map("image_rejected_reason")
+}
+
+enum ImageDerivativeKind {
+  model
+  display
+  thumbnail
+
+  @@map("image_derivative_kind")
+}
+
+/// The migration also creates the view images_to_process, which the worker's regular check reads.
+model Image {
+  id             String               @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  status         ImageStatus          @default(waiting_for_upload)
+  storageKey     String               @unique @map("storage_key")
+  originalName   String               @map("original_name")
+  /// Found in the content of the file, so it is null until the photo is ready.
+  contentType    String?              @map("content_type")
+  /// What the browser announced, and the real size after the upload.
+  sizeBytes      Int                  @map("size_bytes")
+  /// Size of the upright photo.
+  width          Int?
+  height         Int?
+  sha256         String?
+  rejectedReason ImageRejectedReason? @map("rejected_reason")
+  deleteAfter    DateTime?            @map("delete_after") @db.Timestamptz(3)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  derivatives    ImageDerivative[]
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, sha256])
+  @@index([deleteAfter])
+  @@index([updatedAt], map: "images_processing", where: raw("status = 'processing'"))
+  @@map("images")
+}
+
+model ImageDerivative {
+  id             String              @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  imageId        String              @map("image_id") @db.Uuid
+  kind           ImageDerivativeKind
+  storageKey     String              @map("storage_key")
+  width          Int
+  height         Int
+  sizeBytes      Int                 @map("size_bytes")
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  image          Image               @relation(fields: [imageId], references: [id], onDelete: Cascade)
+
+  @@unique([imageId, kind])
+  @@map("image_derivatives")
+}
+
+model OutboxMessage {
+  id        String    @id @db.Uuid
+  name      String
+  message   Json
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt    DateTime? @map("sent_at") @db.Timestamptz(3)
+
+  @@index([createdAt, id], map: "outbox_messages_unsent", where: raw("sent_at IS NULL"))
+  @@map("outbox_messages")
+}
+
+model ProcessedMessage {
+  id          String   @id @db.Uuid
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(3)
+
+  @@map("processed_messages")
+}
