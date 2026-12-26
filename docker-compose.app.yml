@@ -1,0 +1,231 @@
+# The whole of VIE in Docker. For using VIE, not for developing it.
+#   docker compose -f docker-compose.app.yml up --build --detach --wait
+# Then open http://localhost:3001. More: docs/deployment/DOCKER.md
+name: vie-app
+
+x-service: &service
+  image: vie-app/services
+  build:
+    context: .
+    dockerfile: infrastructure/docker/services.Dockerfile
+    target: services
+  restart: unless-stopped
+  mem_limit: 512m
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  depends_on: &after-setup
+    databases:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+
+# Passwords and secrets are not here. They come from the volume "settings".
+x-environment: &environment
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  REDIS_URL: redis://redis:6379
+  CORE_HOST: 0.0.0.0
+  CORE_URL: http://core:4000
+  IMAGE_HOST: 0.0.0.0
+  IMAGE_URL: http://image:4001
+  IMAGE_STORAGE_DIR: /data/photos
+  AI_HOST: 0.0.0.0
+  AI_URL: http://ai:4002
+
+x-ai-environment: &ai-environment
+  <<: *environment
+  LOCAL_AI_URL: http://local-ai:8080
+  LOCAL_AI_MODEL: LFM3-VL-2B
+  # Your own key, from your terminal or from a file named .env next to this one.
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+
+x-healthcheck: &healthcheck
+  interval: 5s
+  timeout: 3s
+  retries: 30
+
+services:
+  # Setup: these three run at each start and stop when they are done.
+  secrets:
+    image: vie-app/setup
+    build: &setup-build
+      context: .
+      dockerfile: infrastructure/docker/services.Dockerfile
+      target: setup
+    command: ["/setup/create-secrets.sh"]
+    network_mode: none
+    volumes:
+      - admin:/admin
+      - settings:/settings
+
+  databases:
+    image: vie-app/setup
+    build: *setup-build
+    command: ["/setup/prepare-databases.sh"]
+    environment:
+      PGHOST: postgres
+      POSTGRES_USER: vie_admin
+    volumes:
+      - admin:/admin:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # The first time, this downloads about 1.3 GB.
+  local-ai-model:
+    extends:
+      file: docker-compose.yml
+      service: local-ai-model
+
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: vie_admin
+      POSTGRES_PASSWORD_FILE: /admin/postgres-password
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - admin:/admin:ro
+    restart: unless-stopped
+    depends_on:
+      secrets:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "vie_admin", "-d", "postgres"]
+
+  redis:
+    image: redis:8
+    # BullMQ needs noeviction, so Redis never drops waiting work.
+    command: ["redis-server", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "redis-cli", "ping"]
+
+  local-ai:
+    extends:
+      file: docker-compose.yml
+      service: local-ai
+    ports: !reset []
+    networks: [local-ai]
+
+  core:
+    <<: *service
+    command: ["node", "--env-file=/settings/services.env", "services/core/dist/main.js"]
+    environment: *environment
+    volumes: ["settings:/settings:ro"]
+    healthcheck:
+      <<: *healthcheck
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/health/ready').then((r) => process.exit(r.ok ? 0 : 1))",
+        ]
+
+  core-worker:
+    <<: *service
+    command: ["node", "--env-file=/settings/services.env", "services/core/dist/worker.js"]
+    environment: *environment
+    volumes: ["settings:/settings:ro"]
+
+  image:
+    <<: *service
+    command: ["node", "--env-file=/settings/services.env", "services/image/dist/main.js"]
+    environment: *environment
+    volumes: &image-volumes
+      - settings:/settings:ro
+      - photos:/data/photos
+    healthcheck:
+      <<: *healthcheck
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4001/health/ready').then((r) => process.exit(r.ok ? 0 : 1))",
+        ]
+
+  image-worker:
+    <<: *service
+    command: ["node", "--env-file=/settings/services.env", "services/image/dist/worker.js"]
+    environment: *environment
+    volumes: *image-volumes
+    # Opening a large photo needs a lot of memory.
+    mem_limit: 1g
+
+  ai:
+    <<: *service
+    command: ["node", "--env-file=/settings/services.env", "services/ai/dist/main.js"]
+    environment: *ai-environment
+    volumes: ["settings:/settings:ro"]
+    networks: &ai-networks [default, local-ai]
+    healthcheck:
+      <<: *healthcheck
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4002/health/ready').then((r) => process.exit(r.ok ? 0 : 1))",
+        ]
+
+  ai-worker:
+    <<: *service
+    command: ["node", "--env-file=/settings/services.env", "services/ai/dist/worker.js"]
+    environment: *ai-environment
+    volumes: ["settings:/settings:ro"]
+    networks: *ai-networks
+
+  web:
+    image: vie-app/web
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+    ports:
+      # Only from this computer.
+      - "127.0.0.1:3001:3001"
+    restart: unless-stopped
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      <<: *healthcheck
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/').then((r) => process.exit(r.ok ? 0 : 1))",
+        ]
+    # Opens only when everything behind it works, so the page never starts half ready.
+    depends_on:
+      core: { condition: service_healthy }
+      image: { condition: service_healthy }
+      ai: { condition: service_healthy }
+      local-ai: { condition: service_healthy }
+      core-worker: { condition: service_started }
+      image-worker: { condition: service_started }
+      ai-worker: { condition: service_started }
+
+networks:
+  default:
+  # No way to the internet. The local AI can only be reached by the AI service.
+  local-ai:
+    internal: true
+
+volumes:
+  # The administrator password of PostgreSQL. Only for the setup.
+  admin:
+  # The passwords and secrets of the services.
+  settings:
+  postgres-data:
+  redis-data:
+  photos:
+  # Shared with docker-compose.yml, so the model is downloaded only once.
+  vie-models:
+    name: vie-models
