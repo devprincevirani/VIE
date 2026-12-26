@@ -130,6 +130,8 @@ describe("other websites", () => {
       { host: "core:4000", "x-forwarded-host": "localhost:3001, evil.example" },
       { host: "localhost:3001", "sec-fetch-site": "cross-site" },
       { host: "localhost:3001", "sec-fetch-site": "same-site" },
+      { host: "localhost:3001", origin: "https://evil.example" },
+      { host: "localhost:3001", origin: "null" },
     ]) {
       expect([headers, await statusWith(url, headers)]).toEqual([headers, 401]);
     }
@@ -141,6 +143,7 @@ describe("other websites", () => {
       { host: "core:4000", "x-forwarded-host": "localhost:3001", "sec-fetch-site": "same-origin" },
       { host: "127.0.0.1:4000", "x-forwarded-host": "127.0.0.1:3101" },
       { host: "localhost:4000", "sec-fetch-site": "none" },
+      { host: "core:4000", "x-forwarded-host": "localhost:3001", origin: "http://localhost:3001" },
       { host: "[::1]:4000" },
     ]) {
       expect([headers, await statusWith(url, headers)]).toEqual([headers, 200]);

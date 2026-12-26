@@ -30,7 +30,7 @@ In Docker, each service has its own file with only its own passwords and secrets
 | A webhook address that reaches private systems | HTTPS only, address checked after DNS lookup and at connection time, no redirects |
 | A harmful model file | Fixed version, safe file format, no remote code, administrators only |
 | A leaked provider key | Encrypted in the database, opened only by the AI service, never shown again, and spending limits are set with the provider |
-| An AI address that reaches private systems | For "Other", HTTPS only and never an address inside VIE's own network. The address of a saved AI cannot change, so its key never goes elsewhere. |
+| An AI address that reaches private systems | For "Other", HTTPS only and never an address inside VIE's own network. The address of a saved AI cannot change, so its key never goes elsewhere. A public name can still point to a private address, but VIE's own parts do not speak HTTPS, so they cannot answer. |
 | Very high AI cost | Limits for each profile and plan, and alerts |
 
 ## Keys of AI platforms
