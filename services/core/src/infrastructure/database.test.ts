@@ -19,7 +19,7 @@ function prisma(...args: string[]): Promise<{ stdout: string }> {
 
 /**
  * Removes everything the migrations created. The schema itself stays, because its permissions come
- * from init.sql and are part of what these tests check.
+ * from create-databases.sh and are part of what these tests check.
  */
 async function emptyTestDatabase(): Promise<void> {
   if (!new URL(ownerUrl).pathname.endsWith("_test")) {

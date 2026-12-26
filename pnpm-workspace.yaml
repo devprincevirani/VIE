@@ -9,3 +9,6 @@ allowBuilds:
   prisma: true
   # Only collects usage statistics.
   "@scarf/scarf": false
+  # Only make things faster. Both libraries have a version without native code.
+  msgpackr-extract: false
+  protobufjs: false

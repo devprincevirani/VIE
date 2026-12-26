@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import { z } from "zod";
 
 export class SettingsError extends Error {
   override readonly name = "SettingsError";
@@ -34,5 +34,23 @@ export function loadSettingsOrExit<Schema extends z.ZodType>(
     if (!(error instanceof SettingsError)) throw error;
     console.error(error.message);
     process.exit(1);
+  }
+}
+
+export const logLevelSchema = z
+  .enum(["trace", "debug", "info", "warn", "error", "fatal", "silent"])
+  .default("info");
+
+/** The address can hold a password, in which a special character must be written as a code. */
+export const connectionUrl = (protocol: RegExp) =>
+  z.url({ protocol }).refine(canDecode, "a % in the user name or password must be written as %25");
+
+function canDecode(url: string): boolean {
+  try {
+    const { username, password } = new URL(url);
+    decodeURIComponent(username + password);
+    return true;
+  } catch {
+    return false;
   }
 }

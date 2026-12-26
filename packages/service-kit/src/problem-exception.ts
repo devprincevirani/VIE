@@ -15,10 +15,20 @@ export const PROBLEM_TEXTS: Record<ProblemCode, ProblemText> = {
     title: "Invalid request",
     detail: "The request is not valid.",
   },
+  unauthorized: {
+    status: 401,
+    title: "Not allowed",
+    detail: "The request has no valid key or link.",
+  },
   not_found: {
     status: 404,
     title: "Not found",
     detail: "There is nothing at this address for this method.",
+  },
+  conflict: {
+    status: 409,
+    title: "Conflict",
+    detail: "This is not possible in the current state.",
   },
   payload_too_large: {
     status: 413,

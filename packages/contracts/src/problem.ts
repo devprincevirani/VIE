@@ -3,7 +3,9 @@ import { z } from "zod";
 /** Stable codes that customers can use in their software. Never change the meaning of a code. */
 export const problemCodeSchema = z.enum([
   "invalid_request",
+  "unauthorized",
   "not_found",
+  "conflict",
   "payload_too_large",
   "unsupported_media_type",
   "service_unavailable",

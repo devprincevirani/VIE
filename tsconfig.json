@@ -1,10 +1,29 @@
 {
   "files": [],
   "references": [
-    { "path": "packages/contracts" },
-    { "path": "packages/observability" },
-    { "path": "packages/service-kit" },
-    { "path": "services/core" },
-    { "path": "tests/e2e" }
+    {
+      "path": "packages/contracts"
+    },
+    {
+      "path": "packages/infrastructure"
+    },
+    {
+      "path": "packages/observability"
+    },
+    {
+      "path": "packages/service-kit"
+    },
+    {
+      "path": "services/core"
+    },
+    {
+      "path": "services/image"
+    },
+    {
+      "path": "services/ai"
+    },
+    {
+      "path": "tests/e2e"
+    }
   ]
 }
