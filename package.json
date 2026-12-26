@@ -8,7 +8,7 @@
     "node": ">=26 <27"
   },
   "scripts": {
-    "dev": "pnpm infra:up && pnpm build:packages && pnpm db:migrate && concurrently --kill-others --names types,core,web \"tsc -b --watch --preserveWatchOutput\" \"pnpm --filter @vie/core dev\" \"pnpm --filter @vie/web dev\"",
+    "dev": "pnpm infra:up && pnpm db:migrate && pnpm build:packages && concurrently --kill-others --names types,core,web \"tsc -b --watch --preserveWatchOutput\" \"pnpm --filter @vie/core dev\" \"pnpm --filter @vie/web dev\"",
     "env:init": "node scripts/init-env.mjs",
     "infra:up": "docker compose up -d --wait",
     "infra:down": "docker compose down",

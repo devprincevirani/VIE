@@ -1,0 +1,30 @@
+import { existsSync } from "node:fs";
+import { defineConfig, devices } from "@playwright/test";
+
+if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+const port = process.env["WEB_PORT"] ?? "3001";
+const baseURL = `http://127.0.0.1:${port}`;
+
+export default defineConfig({
+  testDir: "tests/e2e",
+  forbidOnly: Boolean(process.env["CI"]),
+  reporter: [["list"]],
+  use: { baseURL, trace: "retain-on-failure" },
+  projects: [
+    { name: "phone", testMatch: "status.spec.ts", use: { ...devices["Pixel 7"] } },
+    { name: "computer", testMatch: "status.spec.ts", use: { ...devices["Desktop Chrome"] } },
+    {
+      // Stops and starts VIE's own containers, so it runs alone, after everything else.
+      name: "failures",
+      testMatch: "failures.spec.ts",
+      dependencies: ["phone", "computer"],
+      use: { ...devices["Desktop Chrome"] },
+    },
+  ],
+  webServer: {
+    command: "pnpm dev",
+    url: `${baseURL}/api/v1/status`,
+    reuseExistingServer: true,
+    timeout: 120_000,
+  },
+});
