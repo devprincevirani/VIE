@@ -9,9 +9,9 @@ VIE turns photos into structured data that other software can use.
 | First users | Outside companies, through an API and a web app |
 | First industry | Renovation |
 | Architecture | Four services: Core, Image, AI and Vision |
-| First AI provider | Google Gemini |
-| Development | On a Mac first, hosted online before the first company gets access |
-| Status | Design only. No application code exists yet. |
+| First AI | A model on the user's own computer. Others, such as Groq, Google Gemini and OpenAI, are added on a page. |
+| Development | On a Mac first, and in Docker for other test users. Hosted online before the first company gets access. |
+| Status | M1, M2 and the new interface are built. Everything after them is still design. |
 
 Version 1 is kept in [docs/archive](docs/archive/VIE-MASTER-SPECIFICATION-v1.md). [Section 24](#24-changes-from-version-1) lists what changed and why.
 
@@ -96,7 +96,8 @@ flowchart LR
   Core --> Image
   Core --> AI
   AI --> Image
-  AI --> Cloud[Gemini and other providers]
+  AI --> Local[Local AI, llama.cpp]
+  AI --> Cloud[Groq, Gemini, OpenAI and others]
   AI --> Vision[Vision, Python]
 ```
 
@@ -109,7 +110,7 @@ flowchart LR
 | AI | 4002 | `vie_ai` | Models, provider keys, model calls | It is the only place with provider keys, and it waits on slow providers | M2 |
 | Vision | 8000 | None | Hugging Face and other Python models | It uses Python and may need a GPU | M8 |
 
-The web app runs on port 3000 and talks only to Core. It is not one of the four services.
+The web app runs on port 3001 and talks only to Core. It is not one of the four services. It also passes file links on to the Image service, so only port 3001 needs to be open.
 
 ## 3.2 Service rules
 
@@ -149,6 +150,10 @@ Each service has one BullMQ queue where it receives messages. A message name sta
 
 **Status:** job status lives in PostgreSQL. The queue only delivers work, and nobody reads status from it.
 
+**Model calls:** the AI service passes each step to an internal queue for its deployment. That queue holds the provider's limits, so a slow or limited provider delays only its own steps.
+
+**Cleaning up:** every hour, each service deletes sent messages after 7 days and IDs of handled messages after 30 days. From M5, also saved answers for repeated requests after 24 hours.
+
 ## 3.4 Inside Core
 
 Core is one service with separate modules:
@@ -163,9 +168,11 @@ Core is one service with separate modules:
 | `usage` | Plans, usage and limits |
 | `webhooks` | Webhooks and deliveries |
 
-A module uses another module only through its public functions, never through its tables. An automatic check enforces this. If one module later needs to run separately, it can become a service without a rewrite.
+A module uses another module only through its public functions, never through its tables. An automatic check enforces this: each table names its module in `schema.prisma`. If one module later needs to run separately, it can become a service without a rewrite.
 
-Core, Image and AI each run two processes from the same code: one answers requests and one does background work.
+Every module in Core, Image and AI has the same folders: `http`, `messages`, `use-cases`, `rules` and `data`. [Code structure](docs/architecture/CODE-STRUCTURE.md) explains them and lists the design patterns VIE uses.
+
+Core, Image and AI each run two processes from the same code: one answers requests and one does background work. Both can run in several copies.
 
 ---
 
@@ -179,13 +186,14 @@ Core, Image and AI each run two processes from the same code: one answers reques
 | Database | PostgreSQL, one database per service |
 | Database access | Prisma |
 | Messages and background work | BullMQ on Redis |
-| Image processing | Sharp, plus a separate HEIC decoder |
+| Image processing | Sharp, and libheif-js for HEIC |
+| Local AI | llama.cpp in Docker, with the model LFM3-VL-2B |
 | Validation | Zod, and JSON Schema for customer formats |
 | Tests | Vitest, Playwright |
 | Logs and tracing | Pino, OpenTelemetry |
 | Error reporting | Sentry or similar, from M7 |
 | Repository | One repository with pnpm workspaces |
-| Local environment | Docker Compose |
+| Local environment | Docker Compose, for the databases or for the whole of VIE |
 | Automatic checks | GitHub Actions, from the first push |
 
 Pin exact versions. As of December 2026 use TypeScript 6.0 and Prisma 7.10, because the newest major versions do not yet work with the rest of this list.
@@ -283,11 +291,11 @@ One `extract` task can answer several questions in one call, which usually costs
 
 | Adapter | Covers | Added in |
 |---|---|---|
+| OpenAI-compatible | llama.cpp and Ollama on the user's computer, Groq, OpenAI, and other services with this format | M2 |
 | Gemini | Google Gemini API | M2 |
-| OpenAI-compatible | Groq and Ollama, and later vLLM and similar services | M3 |
 | Vision service | VIE's own Python models | M8 |
 
-Services that share the OpenAI format still differ in limits and JSON support, so test each one separately.
+Services that share the OpenAI format still differ in limits, extra fields and JSON support, so test each one separately.
 
 Every adapter must:
 
@@ -306,6 +314,8 @@ Every adapter must:
 | `invalid_credentials` | No. Mark the connection unhealthy and alert an administrator. |
 | `unsupported_task` | No |
 | `content_blocked` | No |
+| `image_unavailable`, VIE could not load the photo | Yes, waiting longer each time |
+| `image_deleted` | No |
 
 ## 5.3 Models and deployments
 
@@ -317,16 +327,37 @@ Each deployment has a **customer photos allowed** setting:
 - An administrator turns it on only after checking the provider's data terms.
 - The AI service refuses to send a customer's photo to a deployment where it is off.
 
-Only VIE administrators can add models or change deployments. Provider keys stay in the secret store, and the database holds only a reference to them.
+**Adding an AI.** A person adds a deployment on the page **AI models**, without a code change or a restart. VIE asks the platform first, so it does not save a wrong key or an unknown model.
+
+| Platform | A person enters | Who receives the photo |
+|---|---|---|
+| Local AI | Nothing. It comes with VIE, is active at the start and cannot be deleted. | Nobody |
+| Ollama on this computer | Model | Nobody, with a model that runs on this computer |
+| Groq, Google Gemini, OpenAI | Key and model | That company |
+| Other, with the OpenAI format | HTTPS address, key and model | The company behind the address |
+
+**The active AI.** Several can be saved, and exactly one is active. Each new analysis uses it, unless the request names another saved one. An analysis keeps its AI, so a change does not touch photos that already wait. VIE never changes the AI by itself: if it does not work, the analysis fails with a clear message, and a photo for the local AI never goes online.
+
+**Keys.** A key is saved in `model_deployments.encrypted_key`, encrypted with AES-256-GCM. Only the AI service has the secret that opens it, `AI_KEYS_SECRET`, and that secret is not in the database. A key is never shown again, and is never in an answer, log, error or message.
+
+This replaces the earlier rule that keys stay only in a secret store. With that rule, each new key needed a change in a file and a restart, so a person could not add an AI on a page. Its purpose stays the same: the database, or a copy of it, does not reveal a key. When hosted, `AI_KEYS_SECRET` itself is in the secret store.
+
+**Changing and deleting.** The model and the key of a saved AI can change, but not its address, so a key never goes elsewhere. Deleting an AI erases its key and keeps the row, because old results point to it. The active AI cannot be deleted.
+
+**Who can do this.** Until sign-in exists (M4), everyone who can open this VIE. That is only a person at this computer. From M4, only VIE administrators.
 
 ## 5.4 Models to use
 
 | Stage | Model | Notes |
 |---|---|---|
-| M2 | Gemini 3.8 Flash | Stable, reads photos, supports structured output, has a free tier |
-| M3 | Gemini 3.5 Flash-Lite | The cheaper Gemini option |
-| M3 | Qwen 3.8 27B on Groq | A preview model with low limits, so for testing only |
-| M3, optional | A small vision model in Ollama | Runs on the Mac, slowly |
+| M2 | LFM3-VL-2B, on the user's computer | The normal choice. Free, no limit, and photos stay on the computer. About 35 to 55 seconds a photo on the development Mac. |
+| M2 | Gemini 3.5 Flash-Lite | Suggested for Google Gemini. Fast and cheap. |
+| M2 | Any other model that reads photos | Added on the page **AI models**. Not tested by VIE. A weak model gives wrong boxes. |
+| M3 | Gemini 3.8 Flash | To compare. Better and more expensive. |
+| M2, M3 | Qwen 3.8 27B on Groq | Suggested for Groq. A preview model with low limits, so for testing only. |
+| M3, optional | Qwen3.5 4B, on the user's computer | A larger local model, if LFM3-VL-2B is not accurate enough |
+
+Every analysis also says where its photo goes: `local` stays on this computer, `online` goes to a company.
 
 Check for newer models at the start of each milestone.
 
@@ -345,7 +376,7 @@ Do not use Ultralytics YOLO without buying its Enterprise License. Its free lice
 
 | Where it runs | Suits |
 |---|---|
-| Ollama on the Mac | Small models that understand photos and text |
+| llama.cpp in Docker, or Ollama | Small models that understand photos and text |
 | Vision service | Models that find objects, outline them or read text |
 | Rented GPU server | Models too large for the Mac |
 
@@ -354,11 +385,13 @@ Before adding a model:
 1. Check its license, including the license of the model file itself.
 2. Check that it fits the computer's memory.
 3. Fix its exact version.
-4. Accept only `safetensors` files or another format that cannot run code, and never turn on remote code.
+4. Accept only `safetensors`, `GGUF` or another format that cannot run code, check the fingerprint of the file, and never turn on remote code.
 5. Test it on a dataset, not on a few examples.
 6. Get approval before downloading it. Model files never go into git.
 
-The development Mac has 16 GB of memory and no usable GPU. Local models there are for testing, not for customers.
+The development Mac has 16 GB of memory and no usable GPU, so the local AI looks at one photo at a time.
+
+In Docker, the local AI has no internet access. The model is downloaded once at the first start.
 
 ---
 
@@ -369,7 +402,7 @@ A profile tells VIE what to look for. A company can have several.
 ## 6.1 What a version contains
 
 - The tasks, with their labels, attributes and instructions.
-- The deployment for each task, and an optional fallback.
+- The deployment for each task, and an optional fallback. Without a deployment, the task uses the active AI (5.3). Until M5, every task does.
 - The order of tasks and any conditions.
 - The JSON Schema for the company's own data fields.
 - Rules that check the result, such as "a kitchen has at most two sinks".
@@ -431,7 +464,8 @@ An analysis fails if a required step fails. Results from finished steps are stil
 
 ## 7.4 Limits and fallback
 
-- Each step and each analysis has a time limit.
+- Each call to a model has a time limit: 15 minutes for the local AI and 3 minutes for the online AI. Waiting for its turn does not count, and has its own limit of 6 hours.
+- An analysis fails if its photo is not ready within an hour, or is deleted.
 - Core checks the expected cost before each step, and stops when the profile's limit would be passed.
 - Only the AI service retries provider errors, so retries do not multiply.
 - A fallback runs only if the profile names it and it supports the same task. The result says that it was used.
@@ -512,10 +546,10 @@ An analysis can be requested before step 4 finishes. It waits, and fails with a 
 ## 9.2 Checks
 
 - **Formats:** JPEG, PNG, WebP and HEIC. The real content is checked, not the file name.
-- **Size:** 20 MB and 50 megapixels at most, to start.
+- **Size:** 20 MB, 50 megapixels and 30,000 pixels on one side at most, to start.
 - **Damaged files:** rejected with a reason the user can understand.
 
-iPhones often save photos as HEIC. Sharp's standard build cannot open them, and most browsers cannot show them. The Image service therefore needs a separate decoder. Check its license and patent terms in M2 before choosing one.
+iPhones often save photos as HEIC. Sharp's standard build cannot open them, and most browsers cannot show them. The Image service therefore uses libheif-js, a separate decoder with the LGPL-3.0 license. HEIC files use HEVC compression, which has patents. A lawyer must check these before M7.
 
 ## 9.3 Copies
 
@@ -530,7 +564,7 @@ Location and other hidden details are removed from every copy. The original keep
 
 ## 9.4 Duplicates
 
-VIE compares a file fingerprint (SHA-256) within one organization and tells the user about an exact match. It never compares across organizations, because that would reveal what another company uploaded. Similar photos of the same room are not duplicates.
+VIE saves a fingerprint (SHA-256) of each file. From M5 it compares them within one organization and tells the user about an exact match. It never compares across organizations, because that would reveal what another company uploaded. Similar photos of the same room are not duplicates.
 
 ## 9.5 Storage
 
@@ -539,20 +573,19 @@ import type { Readable } from "node:stream";
 
 type UploadTarget = {
   url: string;
-  method: "PUT" | "POST";
+  method: "PUT";
   headers: Record<string, string>;
-  fields?: Record<string, string>;
+  expiresAt: Date;
 };
 
 interface FileStorage {
   createUploadTarget(input: {
     key: string;
-    contentType: string;
     maxBytes: number;
     expiresInSeconds: number;
-  }): Promise<UploadTarget>;
-  createDownloadUrl(input: { key: string; expiresInSeconds: number }): Promise<string>;
-  write(input: { key: string; content: Readable; contentType: string }): Promise<void>;
+  }): UploadTarget;
+  createDownloadUrl(input: { key: string; expiresInSeconds: number }): string;
+  write(input: { key: string; content: Readable }): Promise<void>;
   read(key: string): Promise<Readable>;
   getInfo(key: string): Promise<{ sizeBytes: number; contentType: string } | null>;
   delete(key: string): Promise<void>;
@@ -560,9 +593,11 @@ interface FileStorage {
 ```
 
 - Files are streamed, so a large photo does not fill the memory.
-- The database stores a key such as `organizations/{id}/images/{id}/original`, never a path or a link.
+- The database stores a key such as `originals/{organization}/{image}`, never a path or a link.
 - Only the Image service uses this interface. Others ask it for a link that expires within minutes.
-- M2 stores files on the Mac. M7 adds the hosted version.
+- Deleting a photo deletes its files first and its record last, so no file stays behind. Finished analyses stay, without the photo.
+- A photo whose file never arrived is deleted after a day.
+- M2 stores files on the user's computer. M7 adds the hosted version.
 
 ---
 
@@ -689,11 +724,13 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 |---|---|---|---|---|
 | `recognition_profiles` | Yes | name, description, active_version_id, archived_at | Unique organization and name | M2 |
 | `profile_versions` | Yes | profile_id, version_number, status, definition, definition_hash, published_by, published_at | Unique profile and number | M2 |
-| `analyses` | Yes | profile_version_id, status, source, customer_reference, review_status, error_code, provider_cost_micros, started_at, finished_at | Organization and time, organization and status | M2 |
+| `analyses` | Yes | profile_version_id, status, ai (local, online), ai_model_id, ai_name, source, customer_reference, review_status, error_code, provider_cost_micros, started_at, finished_at | Organization and time, organization and status | M2 |
 | `analysis_images` | Yes | analysis_id, image_id, position | Unique analysis and image | M2 |
 | `analysis_steps` | Yes | analysis_id, step_key, image_id, attempt, status, execution_id, used_fallback, started_at, finished_at | Unique analysis, step, image and attempt | M2 |
 | `analysis_results` | Yes | analysis_id, contract_version, result, schema_valid, rule_violations | Unique analysis | M2 |
 | `detected_objects` | Yes | analysis_id, image_id, label, attributes, box_x, box_y, box_width, box_height, outline, confidence, execution_id | Analysis, organization and label | M2 |
+
+`analyses.ai_model_id` is the ID of a saved AI in the AI service. `ai_name` is its platform, as it was when the analysis was made.
 
 `analysis_results.result` is the exact response customers receive. `detected_objects` holds the same objects as rows for searching and counting. Both are written together.
 
@@ -731,16 +768,18 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 | Table | Org | Main columns | Unique or indexed | Added in |
 |---|---|---|---|---|
 | `models` | | name, provider, license, commercial_use_approved, capabilities | Unique provider and name | M2 |
-| `model_deployments` | | model_id, name, model_identifier, revision, hosting, endpoint, credential_ref, customer_photos_allowed, input_price_micros, output_price_micros, health_status, enabled | Unique name | M2 |
+| `model_deployments` | | model_id, platform, model_identifier, revision, hosting, endpoint, encrypted_key, is_active, customer_photos_allowed, input_price_micros, output_price_micros, requests_per_minute, max_running_calls, health_status, deleted_at | Only one active, only one local | M2 |
 | `model_executions` | Yes | deployment_id, idempotency_key, task_type, status, raw_output, output, model_revision, input_tokens, output_tokens, cost_micros, latency_ms, error_type | Unique idempotency_key, organization and time | M2 |
+
+A row in `model_deployments` is one saved AI (5.3). `encrypted_key` is empty when the platform needs no key, and after the AI is deleted.
 
 ## 12.7 In every database
 
-| Table | Use | Added in |
-|---|---|---|
-| `outbox_messages` | Messages waiting to be sent | M2 |
-| `processed_messages` | Messages already handled | M2 |
-| `idempotency_records` | Saved answers for repeated requests | M2 |
+| Table | Use | Kept for | Added in |
+|---|---|---|---|
+| `outbox_messages` | Messages waiting to be sent | 7 days after sending | M2 |
+| `processed_messages` | Messages already handled | 30 days | M2 |
+| `idempotency_records`, only in Core | Saved answers for repeated requests | 24 hours | M5 |
 
 ## 12.8 Rules
 
@@ -761,7 +800,7 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 - Companies use an API key. The web app uses a session cookie.
 - Slow work answers `202` with an ID.
 - Lists use a cursor, not page numbers.
-- `POST` requests that create or charge for something accept an `Idempotency-Key` header, so a repeat does not run twice.
+- `POST` requests that create or charge for something accept an `Idempotency-Key` header, so a repeat within 24 hours does not run twice. Added in M5, together with API keys.
 - Errors follow the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) format, with a stable `code`, a clear message and the request ID.
 - `429` answers say when to try again.
 - The documentation is generated from the same contracts the code uses, at `/api/docs`.
@@ -773,8 +812,13 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 | `GET /status` | M1 |
 | `POST /images`, creates a photo and returns an upload link | M2 |
 | `POST /images/:id/complete` | M2 |
-| `GET /images`, `GET /images/:id`, `DELETE /images/:id` | M2 |
+| `GET /images/:id`, `DELETE /images/:id` | M2 |
 | `POST /analyses`, `GET /analyses`, `GET /analyses/:id` | M2 |
+| `GET /ai-models`, `POST /ai-models`, the saved AIs and the platforms | M2 |
+| `PATCH /ai-models/:id`, `DELETE /ai-models/:id` | M2 |
+| `PUT /ai-models/active`, chooses the AI for new photos | M2 |
+| `POST /ai-models/available`, `GET /ai-models/:id/available`, the models on a platform | M2 |
+| `GET /images` | M5 |
 | `POST /datasets`, `GET /datasets`, `GET /datasets/:id` | M3 |
 | `POST /datasets/:id/versions`, `POST /datasets/:id/versions/:number/lock` | M3 |
 | `POST /datasets/:id/versions/:number/items`, `GET /datasets/:id/versions/:number/items` | M3 |
@@ -806,8 +850,10 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 | `POST /auth/mfa/setup`, `POST /auth/mfa/verify` | M7 |
 | `DELETE /organization` | M7 |
 | `GET /admin/organizations`, `PATCH /admin/organizations/:id` | M7 |
-| `GET /admin/deployments`, `PATCH /admin/deployments/:id`, `POST /admin/deployments/:id/test` | M7 |
+| `GET /admin/deployments`, `PATCH /admin/deployments/:id`, only for health, prices, limits and customer photos allowed | M7 |
 | `GET /admin/usage` | M7 |
+
+`/ai-models` replaces `/ai-options`. It also does most of what was planned as admin routes: adding, changing and deleting a deployment, and testing its key. An answer says whether an AI has a key, never the key.
 
 ## 13.3 Webhooks
 
@@ -827,8 +873,10 @@ Events: `analysis.completed`, `analysis.failed` and, from M6, `review.completed`
 | Screen | For | Added in |
 |---|---|---|
 | System status | Development only | M1 |
-| Playground: upload a photo and see the result drawn on it | Customer | M2 |
-| Analyses: history and details | Customer | M2 |
+| Analyze: choose a photo and the AI | Customer | M2 |
+| Result: the photo with its objects, flat or in 3D, and the same as a list | Customer | M2, 3D after M2 |
+| History: every analyzed photo | Customer | M2 |
+| AI models: add an AI and choose the one VIE uses | VIE admin. Until M4, the person at this computer. | M2 |
 | Correct answers and accuracy report | VIE team | M3 |
 | Team: members, roles, organization settings | Customer | M4 |
 | API keys | Customer | M4 |
@@ -837,10 +885,10 @@ Events: `analysis.completed`, `analysis.failed` and, from M6, `review.completed`
 | Usage | Customer | M5 |
 | Review | Customer | M6 |
 | Organizations | VIE admin | M7 |
-| Models: health, on or off, customer photos allowed | VIE admin | M7 |
+| AI models, more: health, prices, limits, customer photos allowed | VIE admin | M7 |
 | Usage and cost for all customers | VIE admin | M7 |
 
-That is eight customer screens and three admin screens, plus two that only the VIE team uses. Sign-in pages are extra.
+That is nine customer screens and three admin screens, plus two that only the VIE team uses. Sign-in pages are extra.
 
 A full comparison lab, billing screens and other admin tools wait until M9. Until then, the M3 report covers model comparison.
 
@@ -852,6 +900,11 @@ A full comparison lab, billing screens and other admin tools wait until M9. Unti
 - Boxes on a photo also appear as a list, so nobody needs to see colors or use a mouse.
 - Show when a result was corrected, and by whom.
 - Use plain words, and explain what to do when something fails.
+- Build every screen from the same parts. A new screen is one file, with its place in the menu.
+- 3D helps to read a result, and never replaces the flat view. It says that height is not a real distance.
+- Dragging is never the only way to do something. Respect a person who switched off motion.
+
+The colors, parts and blocks, and how to add a screen, are in [Design](docs/DESIGN.md).
 
 ---
 
@@ -867,7 +920,8 @@ A full comparison lab, billing screens and other admin tools wait until M9. Unti
 | API keys | Shown once, stored as a hash, limited by scope, and can be revoked |
 | Uploads | Checked by content, limited in size, and processed away from the public service |
 | Files | Private, opened only through links that expire within minutes |
-| Provider keys | Only the AI service can read them |
+| Provider keys | Encrypted in the database with AES-256-GCM. Only the AI service has the secret that opens them. Never shown again. |
+| Copies of the database | Do not reveal provider keys. Keep the copy of `AI_KEYS_SECRET` in another place. Without it, every key must be added again. |
 | Webhooks and custom addresses | HTTPS only, with private networks blocked on every request |
 | Text in photos | Treated as untrusted. Models get no tools or secrets, and their output is checked as data. |
 | Audit log | Records sign-ins, permission changes, publishing, keys, deletion and support access |
@@ -897,6 +951,7 @@ A lawyer must review the terms, the privacy policy and the data agreements befor
 - Failed work is retried with longer waits, then moved to a failed list that an administrator can see.
 - If a provider keeps failing, the AI service stops calling it for a short time.
 - Services finish or hand back current work before stopping.
+- Core is ready for requests when PostgreSQL works. Redis being down does not take Core offline.
 - Every log line has a request ID, and an analysis ID when there is one.
 - From M7, alerts cover failed analyses, waiting work, provider errors, cost and backups.
 
@@ -920,6 +975,10 @@ Plan for 1,000 to 10,000 photos a day. Ten thousand a day is about 7 a minute on
 
 Provider limits will be reached before VIE's own. Check them before promising a volume to a customer.
 
+One company's large upload must not delay the others. Core sends work for each organization only up to its plan's limit on running analyses.
+
+[Architecture](docs/architecture/ARCHITECTURE.md#growing) lists what to do at larger volumes.
+
 ---
 
 # 17. Usage and cost
@@ -936,7 +995,7 @@ Example, assuming 3,000 input and 1,000 output tokens per photo:
 | Gemini 3.8 Flash, from 1 January 2027 | $1.50 and $7.50 | $0.0120 | $120 |
 | Gemini 3.5 Flash-Lite | $0.30 and $2.50 | $0.0034 | $34 |
 
-By default, one image uses 1,120 input tokens on Gemini 3 models. Output includes the model's thinking, so the real figure may be higher. M2 measures it.
+By default, one image uses 1,120 input tokens on Gemini 3 models. Output includes the model's thinking, so the real figure may be higher. M3 measures it on real photos. The local AI costs nothing for each photo.
 
 ---
 
@@ -964,9 +1023,9 @@ vie/
 │   ├── image/
 │   ├── ai/
 │   │   └── src/adapters/
-│   │       ├── gemini/
-│   │       ├── openai-compatible/
-│   │       └── vision-service/
+│   │       ├── openai-compatible.ts
+│   │       ├── gemini.ts
+│   │       └── vision-service.ts
 │   └── vision/
 ├── packages/
 │   ├── contracts/
@@ -986,6 +1045,7 @@ vie/
 ├── docs/
 ├── scripts/
 ├── docker-compose.yml
+├── docker-compose.app.yml
 ├── .env.example
 ├── package.json
 └── pnpm-workspace.yaml
@@ -994,49 +1054,36 @@ vie/
 | Package | Holds |
 |---|---|
 | `contracts` | API, message and output formats |
-| `service-kit` | Settings, health checks, error format, internal tokens |
-| `infrastructure` | Storage, message, secret and email interfaces with their adapters |
+| `service-kit` | Settings, health checks, error format |
+| `infrastructure` | Messages, queues, internal calls and their tokens. Later also secrets and email. |
 | `observability` | Logs and tracing |
 
-Shared packages contain no business rules. Create each folder and interface only when a milestone needs it. `storage/` and model files stay out of git.
+Every module has the shape in [Code structure](docs/architecture/CODE-STRUCTURE.md). Shared packages contain no business rules. Create each folder and interface only when a milestone needs it. `storage/` and model files stay out of git.
 
 ---
 
 # 19. Settings
 
-```env
-APP_ENV=local
-LOG_LEVEL=debug
+[.env.example](.env.example) lists every setting, with an explanation. The most important ones:
 
-WEB_PORT=3000
-CORE_PORT=4000
-IMAGE_PORT=4001
-AI_PORT=4002
-
-IMAGE_SERVICE_URL=http://localhost:4001
-AI_SERVICE_URL=http://localhost:4002
-INTERNAL_AUTH_SECRET=
-
-CORE_DATABASE_URL=postgresql://vie_core_app:vie_local@localhost:5433/vie_core
-CORE_MIGRATION_DATABASE_URL=postgresql://vie_core_owner:vie_local@localhost:5433/vie_core
-IMAGE_DATABASE_URL=postgresql://vie_image_app:vie_local@localhost:5433/vie_image
-IMAGE_MIGRATION_DATABASE_URL=postgresql://vie_image_owner:vie_local@localhost:5433/vie_image
-AI_DATABASE_URL=postgresql://vie_ai_app:vie_local@localhost:5433/vie_ai
-AI_MIGRATION_DATABASE_URL=postgresql://vie_ai_owner:vie_local@localhost:5433/vie_ai
-REDIS_URL=redis://localhost:6380
-
-STORAGE_PROVIDER=local
-LOCAL_STORAGE_PATH=./storage
-
-GEMINI_API_KEY=
-GROQ_API_KEY=
-OLLAMA_BASE_URL=http://localhost:11434
-```
+| Setting | Use |
+|---|---|
+| `WEB_PORT`, `CORE_PORT`, `IMAGE_PORT`, `AI_PORT` | Ports: 3001, 4000, 4001 and 4002 |
+| `CORE_URL`, `IMAGE_URL`, `AI_URL` | Where the services find each other |
+| `CORE_DATABASE_URL` and the same for Image and AI | The running service. It cannot change the structure of its database. |
+| `CORE_MIGRATION_DATABASE_URL` and the same for Image and AI | Only for migrations |
+| `REDIS_URL` | Messages and queues |
+| `IMAGE_STORAGE_DIR` | Folder for photos |
+| `INTERNAL_AUTH_SECRET`, `IMAGE_LINK_SECRET` | Random values that sign internal calls and file links |
+| `LOCAL_AI_URL`, `LOCAL_AI_MODEL` | The AI on this computer |
+| `OLLAMA_URL` | Ollama on this computer |
+| `AI_KEYS_SECRET` | Random value that encrypts the saved keys of AI platforms. Only for the AI service. Never change it, because the saved keys could not be opened. |
 
 - Add each setting in the milestone that needs it.
 - A service reads only its own settings, and stops with a clear message if one is missing.
-- Real keys go in `.env.local`, which git ignores. Hosted environments use a secret store.
-- PostgreSQL uses port 5433 and Redis uses 6380, because this Mac's usual ports hold another project's data.
+- Keys of AI platforms are not settings. People add them on the page **AI models** (5.3).
+- Passwords and secrets are in `.env.local` for development, which git ignores, and in a volume for Docker. VIE creates them. Hosted environments use a secret store.
+- PostgreSQL uses port 5433 and Redis uses 6380, because this Mac's usual ports hold another project's data. The web app uses 3001 for the same reason.
 
 ---
 
@@ -1061,22 +1108,49 @@ Each milestone ends with something a person can see and test. Do not start the n
 
 ## M2: First analysis
 
-**Result:** upload a photo and see what Gemini found, drawn on the photo.
+**Result:** upload a photo and see what the AI found, drawn on the photo. A page chooses the AI: the one on this computer, or one from another platform.
 
 - Image service: upload, checks, HEIC, copies, local storage.
-- AI service: Gemini adapter, deployments, model call records, customer photo setting.
-- Messages and internal tokens between services.
+- AI service: adapters for the OpenAI format and for Gemini, saved AIs with encrypted keys, model call records, customer photo setting.
+- Messages and internal tokens between services, a queue for each deployment, and daily cleaning up.
 - Core: analyses with one step, output format, a built-in renovation profile.
-- Playground and analysis screens.
+- Playground, analysis and AI models screens.
+- The whole of VIE in Docker, and one file to share it with a test user who has only Docker.
 
 **Done when:**
 
 - JPEG and iPhone HEIC photos both work, and boxes appear in the right place on rotated photos.
 - Damaged and fake image files are rejected clearly.
 - Stopping any service during an analysis does not lose or repeat it.
+- With two copies of every background process running, no message is lost and none has an effect twice.
+- A test with two deployments shows that one at its limit does not delay the other.
+- A check stops a module from querying another module's tables, and has been seen to fail.
 - Real cost and time per photo are recorded.
+- With the local AI, no photo leaves the computer.
+- An AI can be added and chosen without a code change or a restart, and its key cannot be read in the database, an answer or a log.
+- VIE starts from the shared file on an empty computer, and the file holds no keys, settings or photos.
 
-M2 and M3 run only on this Mac, accept local connections only, and use one test organization. There is no sign-in yet.
+M2 and M3 accept connections only from the computer they run on, and use one test organization. There is no sign-in yet.
+
+## New interface, between M2 and M3
+
+The owner decided on December 26, 2026 to add this before M3, because the first screens were too plain and boxes that cover each other were hard to read. M3 to M9 keep their content and order.
+
+**Result:** every screen has the new look, a result can be seen in 3D, and a new screen is one file.
+
+- Shared parts, blocks that load data, and page files that also make the menu.
+- The photo of a result in 3D, made by the browser without a new library.
+- The five screens of M1 and M2, rebuilt from the shared parts.
+- A page for developers that shows every part.
+
+**Done when:**
+
+- Everything that worked in M2 still works.
+- The boxes and numbers of a result can be read, flat and in 3D.
+- A page and its menu entry appear after adding one file.
+- Every screen works on a phone and a computer, in light and dark, with only a keyboard and without motion.
+
+Core, Image, AI and the databases did not change for this.
 
 ## M3: Accuracy test
 
@@ -1084,7 +1158,7 @@ M2 and M3 run only on this Mac, accept local connections only, and use one test 
 
 - Label guide, tools for marking correct answers, and locked dataset versions.
 - Steps that run in parallel.
-- OpenAI-compatible adapter, used with Qwen on Groq and optionally Ollama.
+- Qwen on Groq, added on the page AI models, and optionally a larger local model.
 - Evaluations, measures and a comparison report.
 
 **Done when:**
@@ -1101,6 +1175,7 @@ M2 and M3 run only on this Mac, accept local connections only, and use one test 
 
 - Sign-up by invitation, sign-in, password reset, members and roles.
 - API keys with scopes.
+- Only VIE administrators can add, change and choose the AI.
 - Audit log.
 - Tests that try to cross between companies on every endpoint.
 
@@ -1138,7 +1213,7 @@ M2 and M3 run only on this Mac, accept local connections only, and use one test 
 - Hosting for all services, hosted file storage and a secret store.
 - Backups, monitoring, alerts and error reporting.
 - Two-step sign-in, photo deletion rules and organization deletion.
-- Admin screens.
+- Admin screens. For AI models: health, prices, limits and customer photos allowed. The rest exists since M2.
 - Paid AI account, legal terms and a support process.
 
 **Done when:**
@@ -1178,7 +1253,7 @@ If M3 shows that Gemini cannot find objects well enough, move this milestone bef
 | Contract | Each service accepts and sends what `contracts` describes |
 | Adapter | Saved provider answers, including bad ones. Live tests are separate and optional. |
 | Company separation | Attempts to reach another company's data on every endpoint |
-| Architecture | No imports between services, no provider libraries outside adapters, no access to another module's tables |
+| Architecture | No imports between services, no provider libraries outside adapters, no database or framework in business rules, no access to another module's tables |
 | End to end | Upload, analyze, view, correct, publish |
 | Evaluation | Accuracy on a locked dataset. A slow, paid test, so run it on request. |
 | Failure | Stop a service, delay a provider, send a message twice |
@@ -1206,14 +1281,15 @@ At the end of each milestone, report what was built, files, libraries, migration
 
 | Decision | Suggestion | Needed by |
 |---|---|---|
-| HEIC decoder | Compare options and their patent terms | M2 |
+| HEIC patents | Ask a lawyer about HEVC before VIE goes online | M7 |
+| License of the local model | LFM Open License: check its limit for companies before customers use it | M7 |
 | Renovation label list | Proposed after looking at the photos | M3 |
 | Accuracy targets | Start from section 1.5 and agree them with a likely customer | M3 |
 | Hosting provider and budget | Compare AWS with a simpler host | M7 |
 | Paid AI account | Gemini, before any customer photo is sent | M7 |
 | Photo deletion period | 90 days | M7 |
 | Terms and privacy | Review by a lawyer | M7 |
-| Price for customers | Set after M2 measures the real cost | M7 |
+| Price for customers | Set after M3 measures the real cost | M7 |
 
 ---
 
@@ -1236,7 +1312,7 @@ At the end of each milestone, report what was built, files, libraries, migration
 | 13. Multi-tenant design | Kept. Roles are a fixed list. | 11 |
 | 14. Database | Reduced from 43 tables to 31, plus three technical tables in each database. Training tables were removed until needed. | 12 |
 | 15. API | Added accounts, members, keys, errors, limits and webhook rules | 13 |
-| 16. Dashboards | Reduced from 32 modules to 11 screens for the first release | 14 |
+| 16. Dashboards | Reduced from 32 modules to 12 screens for the first release | 14 |
 | 17. Comparison lab | A report in M3, and a full lab in M9 | 14, 20 |
 | 18. Security | Kept, with privacy rules for photos of homes | 15 |
 | 19. Reliability | Kept, with what happens when each service stops | 16 |
@@ -1257,7 +1333,7 @@ Checked on 26 December 2026. Check prices, limits and licenses again before rely
 
 - Gemini: [3.8 Flash](https://aistudio.google.com/docs/models/gemini-3.8-flash), [3.5 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite), [prices](https://aistudio.google.com/docs/pricing), [image tokens](https://aistudio.google.com/docs/media-resolution), [boxes](https://aistudio.google.com/docs/image-understanding), [data terms](https://aistudio.google.com/docs/terms)
 - Groq: [Qwen 3.8 27B](https://console.groq.com/docs/model/qwen/qwen3.8-27b), [limits](https://console.groq.com/docs/rate-limits), [data](https://console.groq.com/docs/your-data)
-- Ollama: [OpenAI-compatible API](https://docs.ollama.com/openai)
+- Local AI: [LFM3-VL-2B](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF), [llama.cpp](https://github.com/ggml-org/llama.cpp), [Ollama](https://docs.ollama.com/openai)
 - Licenses: [RF-DETR](https://github.com/roboflow/rf-detr), [Grounding DINO](https://github.com/IDEA-Research/GroundingDINO), [SAM 3](https://github.com/facebookresearch/sam3/blob/main/LICENSE), [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), [Ultralytics](https://www.ultralytics.com/license)
 - Sharp: [formats](https://sharp.pixelplumbing.com/install), [HEIC](https://sharp.pixelplumbing.com/api-output)
 - BullMQ: [production settings](https://docs.bullmq.io/guide/going-to-production), [Amazon ElastiCache](https://docs.bullmq.io/guide/redis-tm-hosting/aws-elasticache)

@@ -15,13 +15,13 @@ sequenceDiagram
   C->>S: Send the file
   C->>Core: POST /images/:id/complete
   Core->>I: Complete
-  Core-->>C: 202
+  Core-->>C: 200, the photo is processing
   I->>S: Read and check the original
   I->>S: Save model copy, display copy and thumbnail
   I-->>Core: Message: image ready or rejected
 ```
 
-On the Mac, the upload link points to the Image service. When hosted, it points to the storage provider. The client's steps are the same.
+On a user's own computer, the upload link points to the web app, which passes the file on to the Image service. When hosted, it points to the storage provider. The client's steps are the same.
 
 ## Analyzing it
 
@@ -37,6 +37,7 @@ sequenceDiagram
   Note over Core: Waits until the photo is ready
   Core-->>AI: Message: run step
   AI->>I: Get link to the model copy
+  Note over AI: Uses the saved AI that the analysis names
   AI->>M: Photo and instructions
   M-->>AI: Answer
   AI-->>Core: Message: step completed
@@ -55,8 +56,9 @@ sequenceDiagram
 
 ## Deleting
 
-- **A photo:** Image deletes the original and every copy. Core keeps the result without the photo.
-- **After the retention period:** Image does the same automatically each day.
+- **A photo:** `DELETE /images/:id`. Image deletes the original and every copy, then its record. Core keeps the result without the photo.
+- **A photo whose file never arrived:** Image deletes it after a day.
+- **After the retention period:** Image looks every hour for photos past their `delete_after`. M7 sets that time.
 - **An organization:** Core tells Image and AI to delete their data, waits for both to confirm, then deletes its own. Core keeps a small record that deletion took place.
 
 ## Where one analysis leaves data

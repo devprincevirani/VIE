@@ -42,7 +42,7 @@ This profile finds the room type and fixtures together, then outlines sinks if a
 }
 ```
 
-The names are examples. The final format is set in `packages/contracts` in M2 and extended in M3 and M5.
+The names are examples. A task without a `deployment` uses the active AI, and until M5 every task does. The final format is set in `packages/contracts` in M2 and extended in M3 and M5.
 
 ## Checks before publishing
 
@@ -66,7 +66,7 @@ The unique key for a step is its analysis, task, photo and attempt.
 
 | Problem | What happens |
 |---|---|
-| The provider is busy or slow | The AI service tries again within the step's time |
+| The provider is busy or slow | The AI service tries again within the step's time. Other deployments are not affected. |
 | The answer has the wrong format | One more try, then the step fails |
 | A step fails and has a fallback | Core sends it once to the fallback |
 | A required step fails | The analysis fails, and finished results are kept |

@@ -8,11 +8,12 @@
     "node": ">=26 <27"
   },
   "scripts": {
-    "dev": "pnpm infra:up && pnpm build:packages && pnpm db:migrate && concurrently --kill-others --names types,core,web \"tsc -b --watch --preserveWatchOutput\" \"pnpm --filter @vie/core dev\" \"pnpm --filter @vie/web dev\"",
+    "dev": "pnpm infra:up && pnpm db:migrate && pnpm build:packages && concurrently --kill-others --names types,core,core-worker,image,image-worker,ai,ai-worker,web \"tsc -b --watch --preserveWatchOutput\" \"pnpm --filter @vie/core dev\" \"pnpm --filter @vie/core dev:worker\" \"pnpm --filter @vie/image dev\" \"pnpm --filter @vie/image dev:worker\" \"pnpm --filter @vie/ai dev\" \"pnpm --filter @vie/ai dev:worker\" \"pnpm --filter @vie/web dev\"",
     "env:init": "node scripts/init-env.mjs",
-    "infra:up": "docker compose up -d --wait",
+    "infra:up": "docker compose up -d --wait && docker compose exec -T postgres /docker-entrypoint-initdb.d/create-databases.sh",
     "infra:down": "docker compose down",
-    "db:migrate": "pnpm --filter @vie/core db:migrate",
+    "docker:share": "node scripts/share.mjs",
+    "db:migrate": "pnpm --filter \"./services/*\" db:migrate",
     "build:packages": "tsc -b",
     "check": "tsc -b && concurrently --group --timings=false \"pnpm:check:format\" \"pnpm:check:lint\" \"pnpm:check:types:web\" \"pnpm:check:boundaries\" \"pnpm:test\"",
     "check:format": "prettier --check .",
@@ -30,6 +31,7 @@
     "@next/eslint-plugin-next": "16.5.3",
     "@playwright/test": "1.66.1",
     "@types/node": "^26.0.0",
+    "@vie/contracts": "workspace:*",
     "concurrently": "10.1.0",
     "dependency-cruiser": "18.9.1",
     "eslint": "10.17.0",

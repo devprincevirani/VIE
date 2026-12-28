@@ -1,0 +1,149 @@
+# Design
+
+How the interface of VIE looks, which parts it is made of, and how to add a page.
+
+**Status:** built, after M2. Run `pnpm dev` and open http://localhost:3001/components to see every part.
+
+## The idea
+
+- **The photo is the most important thing.** The page around it is quiet: gray ground, white cards, one blue.
+- **Blue means one of three things:** the main action, what is chosen, or what VIE found. Do not use it as decoration.
+- **3D helps to read a result.** Boxes that cover each other on a flat photo come apart when they lift off it.
+- **Plain words.** Say what happened and what to do next.
+- **No renovation words in the code.** Names of objects come from the data.
+
+## Colors, type and corners
+
+They are all in `apps/web/app/globals.css`, once for light and once for dark. The colors, text sizes and corners of Tailwind are switched off, so only these work:
+
+| For | Classes |
+|---|---|
+| The page and what lies on it | `bg-ground`, `bg-card` |
+| Text | `text-ink`, `text-ink-soft` |
+| Lines, and the edge of something people can use | `border-line`, `border-edge` |
+| The main action, and what is chosen or found | `bg-signal` with `text-on-signal`, `bg-signal-band` with `text-signal-ink` |
+| A state: `ok`, `warn`, `bad` or `idle` | `bg-ok-band` with `text-ok-ink`, and the same for the others |
+| Text sizes, from small to large | `text-small`, `text-base`, `text-lead`, `text-title`, `text-page`, `text-verdict` |
+| Corners | `rounded-code`, `rounded-control`, `rounded-panel` |
+
+The only other colors are the black and white marks on a photo. They must be readable on every photo.
+
+**To change a color everywhere,** change its value in `globals.css`, in the light list and in the dark list. For `ground`, also change `themeColor` in `apps/web/app/layout.tsx`, the first color of the edge of the browser on a phone. Then run the browser tests, because they check the contrast.
+
+## Shared parts
+
+They are in `apps/web/ui/`. Use them before you write your own.
+
+| Part | Use it for |
+|---|---|
+| `Button`, `ButtonLink` | An action, and a link that looks like one. `tone` is `solid`, `outline`, `quiet` or `danger`. Use one `solid` on a page or card. |
+| `DeleteButton` | Deleting. It asks first. |
+| `Card`, `PhotoCard` | A white area, and a photo with a title that opens a page |
+| `Notice`, `Badge`, `Band` | A message, the state of one thing, and the answer of a whole page |
+| `Page`, `PageTitle` | The space for a page, and its title with an intro and buttons. A page file has both already. |
+| `Facts` | Names with their values |
+| `EmptyState`, `Loading` | Nothing is there yet, or not yet loaded |
+| `FormField` | A control with its label, help and error |
+| `Choice` | A few buttons of which one is chosen |
+| `Icon` | A small drawing next to words |
+| `Stage` | Something in 3D. See [Rules for 3D](#rules-for-3d). |
+
+A button that cannot be used now gets `blocked`, not `disabled`. It keeps the focus, so a person with a keyboard does not lose their place.
+
+## Add a page
+
+Add one file to `apps/web/screens/`. This one is complete:
+
+```tsx
+import { analysisListSchema } from "@vie/contracts";
+import { definePage, list } from "../kit";
+
+export default definePage({
+  path: "/results",
+  title: "Results",
+  description: "Every analysis in a simple list.",
+  menu: { group: "Photos", icon: "blocks", order: 3 },
+  intro: "Every analysis, newest first.",
+  blocks: [
+    list({
+      from: "/api/v1/analyses",
+      schema: analysisListSchema,
+      columns: { ai_name: "AI", status: "State", object_count: "Objects" },
+      empty: {
+        text: "No photo has been analyzed yet.",
+        link: { href: "/", name: "Analyze a photo" },
+      },
+    }),
+  ],
+});
+```
+
+The page now has its address, its place in the menu, the name of its browser tab, and its loading, empty and failed states.
+
+| Setting | Does |
+|---|---|
+| `menu` | The group, icon and place in the menu. Leave it out for a page that only other pages open. |
+| `actions` | Buttons next to the title |
+| `ownTitle: true` | A block shows the title itself, for example because it changes |
+| `onlyInDevelopment: true` | The page does not exist in the version that people use |
+
+A page with a changing part in its address, such as `/analyses/<id>`, is not a page file. It is a normal Next.js page in `apps/web/app/`, and it uses `Page` itself.
+
+## Blocks
+
+A block loads its data, checks it and shows every state. They are in `apps/web/kit/`.
+
+| Block | Shows | You give it |
+|---|---|---|
+| `list` | Rows | `from`, `schema`, `columns`, `empty` |
+| `cards` | A card for each item. `groupBy` puts them in groups, such as days. | `from`, `schema`, `card`, `empty` |
+| `form` | Fields and a button that sends them | `title`, `to`, `body`, `answer`, `fields`, `button`, `done` |
+| `facts` | A few values. `big` is for important numbers. | `from`, `schema`, `show` |
+| `notice` | A message that is always there | `text` |
+
+- `from` and `to` are addresses in the API of Core. `schema`, `body` and `answer` come from `packages/contracts`.
+- `list` and `cards` load page by page. With `canChange`, they look for news while an item can still change.
+- After a form is sent, the lists and facts on the page with the same address load again.
+- A problem that Core reports for a field appears at that field.
+
+## Write your own part
+
+Do this when no block fits, for example for the photo of a result. Put it in `apps/web/features/<subject>/` and use it as a block: `blocks: [<MyPart />]`.
+
+- Build it from the shared parts. It must not contain `<main>`, because the page has that already.
+- When a second page needs it, move what they share to `ui/`, or to `kit/` if it loads data.
+- `ui/` and `kit/` must not import from `features/`. `pnpm check` stops this. See [Code structure](architecture/CODE-STRUCTURE.md#the-shape-of-the-web-app).
+- Show a new shared part on the page `/components`, in `features/components/part-examples.tsx`.
+
+## Rules for 3D
+
+`Stage` is the only place for 3D.
+
+1. **The browser does it,** with CSS. VIE has no 3D library.
+2. **Height is not distance.** It only keeps things apart, and small objects lift highest. The page of a result says so. VIE does not know how far away something is.
+3. **There is always a flat view** of a result, with the same boxes and numbers. A result opens in 3D on a wide screen and flat on a narrow one, and the browser remembers the choice.
+4. **Dragging is never the only way.** The arrow keys and buttons turn it too.
+   - An object to play with, such as the layers on Home, gets `canSpin`. It turns all the way around, and turns on a little when a person lets go. Give it `pivot`, half of the highest `--height`, so it turns around its own middle.
+   - A layer with words gets `backface-hidden` and a `stage-back` next to it, so nobody sees the words mirrored.
+5. **Nothing is only in the picture.** The list next to the photo says the same in words.
+6. **Respect "reduce motion".** The scene then does not follow the mouse, does not turn on by itself, and turning has no animation.
+7. **A picture that only decorates** gets `canTurn={false}` and is hidden from screen readers.
+
+Everything in a scene has the class `stage-layer` and a `--height` from 0 to 1:
+
+```tsx
+<Stage ratio={1.5} mode={mode} label="Example in 3D. The arrow keys turn it." className="h-96">
+  <div className="stage-layer inset-0 bg-card" />
+  <div
+    className="stage-layer top-1/4 left-1/4 size-1/3 bg-signal"
+    style={{ "--height": 0.5 } as React.CSSProperties}
+  />
+</Stage>
+```
+
+## Every page
+
+- Works from 320 px wide, and with text at 200%, without scrolling sideways.
+- Works in light and in dark. VIE follows the computer or phone until a person presses the sun or moon next to the name. A page does nothing for it, as long as it uses only the colors above.
+- Works with only a keyboard, and every button and link is at least 44 px high.
+- Has a loading, an empty and a failed state. The blocks have them already.

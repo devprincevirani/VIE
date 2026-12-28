@@ -1,0 +1,131 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+  previewFeatures     = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ModelHosting {
+  local
+  provider
+
+  @@map("model_hosting")
+}
+
+enum ExecutionStatus {
+  completed
+  failed
+
+  @@map("execution_status")
+}
+
+/// Module: deployments
+model Model {
+  id                    String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  provider              String
+  name                  String
+  license               String
+  commercialUseApproved Boolean           @default(false) @map("commercial_use_approved")
+  /// The kinds of tasks it can do.
+  capabilities          String[]
+  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deployments           ModelDeployment[]
+
+  @@unique([provider, name])
+  @@map("models")
+}
+
+/// A saved AI: one model on one platform.
+/// Module: deployments
+model ModelDeployment {
+  id                    String           @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  modelId               String           @map("model_id") @db.Uuid
+  /// The ID of a platform in platforms.ts.
+  platform              String
+  /// What the platform calls the model.
+  modelIdentifier       String           @map("model_identifier")
+  hosting               ModelHosting
+  /// null means the platform's own address.
+  endpoint              String?
+  /// Only the AI service can open it, with AI_KEYS_SECRET.
+  encryptedKey          Bytes?           @map("encrypted_key")
+  isActive              Boolean          @default(false) @map("is_active")
+  customerPhotosAllowed Boolean          @default(false) @map("customer_photos_allowed")
+  /// Millionths of a dollar for a million tokens. null means not known.
+  inputPriceMicros      Int?             @map("input_price_micros")
+  outputPriceMicros     Int?             @map("output_price_micros")
+  /// For all workers together. null means no limit.
+  requestsPerMinute     Int?             @map("requests_per_minute")
+  /// For one worker.
+  maxRunningCalls       Int              @map("max_running_calls")
+  /// Then it has no key any more. The row stays, because calls belong to it.
+  deletedAt             DateTime?        @map("deleted_at") @db.Timestamptz(3)
+  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  model                 Model            @relation(fields: [modelId], references: [id])
+  executions            ModelExecution[]
+
+  @@unique([isActive], map: "model_deployments_one_active", where: raw("is_active"))
+  @@unique([platform], map: "model_deployments_one_local", where: raw("platform = 'local'"))
+  @@map("model_deployments")
+}
+
+/// One call to a model. Also the end of a step that failed before a call. Row-Level Security applies.
+/// Module: executions
+model ModelExecution {
+  id             String          @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  deploymentId   String          @map("deployment_id") @db.Uuid
+  stepId         String          @map("step_id") @db.Uuid
+  /// The step ID on the row that ended the step, so a step can end only once. null on a failed call
+  /// that is tried again.
+  idempotencyKey String?         @unique @map("idempotency_key")
+  taskType       String          @map("task_type")
+  status         ExecutionStatus
+  errorType      String?         @map("error_type")
+  /// The provider's whole answer, unchanged.
+  rawOutput      Json?           @map("raw_output")
+  output         Json?
+  modelRevision  String?         @map("model_revision")
+  inputTokens    Int?            @map("input_tokens")
+  outputTokens   Int?            @map("output_tokens")
+  /// null means the price is not known.
+  costMicros     Int?            @map("cost_micros")
+  /// null means the model was not called.
+  latencyMs      Int?            @map("latency_ms")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  deployment     ModelDeployment @relation(fields: [deploymentId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@index([stepId])
+  @@map("model_executions")
+}
+
+/// Written and read by packages/infrastructure.
+/// Module: none
+model OutboxMessage {
+  id        String    @id @db.Uuid
+  name      String
+  message   Json
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt    DateTime? @map("sent_at") @db.Timestamptz(3)
+
+  @@index([createdAt, id], map: "outbox_messages_unsent", where: raw("\"sent_at\" IS NULL"))
+  @@map("outbox_messages")
+}
+
+/// Written and read by packages/infrastructure.
+/// Module: none
+model ProcessedMessage {
+  id          String   @id @db.Uuid
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(3)
+
+  @@map("processed_messages")
+}

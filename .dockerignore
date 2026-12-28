@@ -1,0 +1,33 @@
+# Only what the images need goes into a build. Everything else stays out, also new files:
+# settings with keys, photos, models, git history and documents.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!apps
+!packages
+!services
+!infrastructure
+
+# Never, wherever they are.
+**/.env*
+**/*.gguf
+**/*.safetensors
+**/*.jpg
+**/*.jpeg
+**/*.heic
+
+# Made again inside the image.
+**/node_modules
+**/dist
+**/.next
+**/generated
+**/*.tsbuildinfo
+
+# Only for tests.
+**/*.test.ts
+**/*.test.tsx
+**/vitest.config.mjs
+**/coverage
+**/test-results

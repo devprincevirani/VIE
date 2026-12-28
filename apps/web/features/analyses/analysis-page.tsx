@@ -1,0 +1,234 @@
+"use client";
+
+import { type AiModel, type Analysis } from "@vie/contracts";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { ApiError } from "../../lib/api";
+import { Button, ButtonLink } from "../../ui/button";
+import { Notice } from "../../ui/notice";
+import { Facts, PageTitle } from "../../ui/page";
+import { isBuiltIn } from "../ai-models/describe-ai";
+import { useAiModels, useRepeat } from "../ai-models/use-ai-models";
+import { AnnotatedPhoto } from "./annotated-photo";
+import { createAnalysis } from "./create-analysis";
+import { DeletePhoto } from "./delete-photo";
+import {
+  describeAnalysis,
+  formatSeconds,
+  type Heading,
+  isFinished,
+  numberObjects,
+  secondsBetween,
+} from "./describe-analysis";
+import { type AttributeFilter, matches } from "./filter-objects";
+import { type AnalysisView, followAnalysis } from "./follow-analysis";
+import { ObjectPanel } from "./object-panel";
+import { WaitingSteps } from "./waiting-steps";
+
+export function AnalysisPage({ id }: { id: string }) {
+  const [view, setView] = useState<AnalysisView>({
+    analysis: null,
+    image: null,
+    photoDeleted: false,
+    problem: null,
+    notFound: false,
+  });
+  const [selected, setSelected] = useState<number | null>(null);
+  const [filter, setFilter] = useState<AttributeFilter | null>(null);
+  const [deletedHere, setDeletedHere] = useState(false);
+
+  useEffect(() => {
+    const stop = new AbortController();
+    void followAnalysis(id, stop.signal, setView);
+    return () => {
+      stop.abort();
+    };
+  }, [id]);
+
+  const { analysis, image, photoDeleted, problem, notFound } = view;
+  const heading = headingOf(view);
+  const objects = analysis ? numberObjects(analysis) : [];
+  const hasObjects = objects.length > 0;
+  const isWaiting = analysis !== null && !isFinished(analysis);
+  const photo = image?.status === "ready" ? image : null;
+  const hasPanel = hasObjects || isWaiting;
+
+  const hidePhoto = () => {
+    setDeletedHere(true);
+    setSelected(null);
+    setView((before) => ({ ...before, image: null, photoDeleted: true }));
+  };
+  const showOnly = (next: AttributeFilter | null) => {
+    setFilter(next);
+    setSelected(null);
+  };
+  const actions = (notFound || (analysis && !isWaiting)) && (
+    <>
+      {analysis?.status === "failed" && image && image.status !== "rejected" && (
+        <TryAgain analysis={analysis} imageId={image.id} />
+      )}
+      {analysis && image && <DeletePhoto imageId={image.id} onDeleted={hidePhoto} />}
+      <ButtonLink href="/" tone="solid" icon="plus">
+        Analyze another photo
+      </ButtonLink>
+    </>
+  );
+  const isBad = heading.tone === "bad";
+
+  return (
+    <>
+      <PageTitle live title={heading.title} intro={heading.detail} tone={isBad ? "bad" : undefined}>
+        {!isBad && actions}
+      </PageTitle>
+      {isBad && actions && <div className="flex flex-wrap gap-2.5 pb-5">{actions}</div>}
+      {problem !== null && !notFound && analysis !== null && (
+        <Notice role="alert" tone="bad" className="mb-4">
+          {problem} Trying again.
+        </Notice>
+      )}
+      {photoDeleted && <PhotoDeleted hasObjects={hasObjects} takeFocus={deletedHere} />}
+      <div
+        className={`flex flex-col gap-4 ${hasPanel && !photoDeleted ? "lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem]" : ""}`}
+      >
+        {!photoDeleted && (photo || isWaiting) && (
+          // On a phone it stays in view, so a box is visible while its name is chosen in a long list.
+          // With very large text the list needs the whole screen.
+          <div className="bg-ground max-lg:[@media(min-height:36rem)]:sticky max-lg:[@media(min-height:36rem)]:top-0 max-lg:[@media(min-height:36rem)]:z-2">
+            <AnnotatedPhoto
+              image={photo}
+              objects={objects}
+              isWaiting={isWaiting}
+              selected={selected}
+              isShown={({ object }) => matches(object, filter)}
+              onSelect={setSelected}
+            />
+          </div>
+        )}
+        {isWaiting && <WaitingSteps analysis={analysis} isPhotoReady={photo !== null} />}
+        {hasObjects && (
+          <ObjectPanel
+            objects={objects}
+            selected={selected}
+            onSelect={photoDeleted ? null : setSelected}
+            filter={filter}
+            onFilter={showOnly}
+            fileName={`vie-${id}`}
+            // As high as the photo next to it. A longer list scrolls by itself.
+            className={photoDeleted ? "" : "lg:h-0 lg:min-h-full"}
+          />
+        )}
+      </div>
+      {analysis && !isWaiting && (
+        <div className="pt-5">
+          <Facts facts={factsOf(analysis)} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function headingOf({ analysis, image, problem, notFound }: AnalysisView): Heading {
+  if (notFound) {
+    return {
+      tone: "bad",
+      title: "Analysis not found",
+      detail: "It does not exist. Check the address, or analyze a photo again.",
+    };
+  }
+  if (analysis) return describeAnalysis(analysis, image);
+  if (problem !== null) {
+    return { tone: "bad", title: "Cannot load the result", detail: `${problem} Trying again.` };
+  }
+  return { tone: "idle", title: "Loading", detail: "Getting the result." };
+}
+
+/** Takes the focus when the photo was deleted here, because the button that had it is gone. */
+function PhotoDeleted({ hasObjects, takeFocus }: { hasObjects: boolean; takeFocus: boolean }) {
+  const text = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (takeFocus) text.current?.focus();
+  }, [takeFocus]);
+  return (
+    <Notice ref={text} tabIndex={-1} className="mb-4">
+      The photo was deleted. {hasObjects && "What the AI found is still here."}
+    </Notice>
+  );
+}
+
+function factsOf(analysis: Analysis): [name: string, value: string][] {
+  const model = analysis.executions.at(-1)?.model;
+  return [
+    ["AI", analysis.ai_name],
+    ...(model === undefined ? [] : [["Model", model] satisfies [string, string]]),
+    ...(analysis.finished_at === null
+      ? []
+      : [
+          [
+            "Total time",
+            formatSeconds(secondsBetween(analysis.created_at, analysis.finished_at)),
+          ] satisfies [string, string],
+        ]),
+  ];
+}
+
+/** Appears when the saved AIs are known. "Analyze another photo" is there from the start. */
+function TryAgain({ analysis, imageId }: { analysis: Analysis; imageId: string }) {
+  const { answer, askAgain } = useAiModels();
+  useRepeat(answer === null, askAgain);
+  return findAisToRetry(analysis, answer?.items ?? []).map((ai) => (
+    <TryAgainWith key={ai.id} ai={ai} imageId={imageId} />
+  ));
+}
+
+/**
+ * The same AI, and the one that comes with VIE. No other: a photo that stayed on this computer must
+ * not go online without the choice on the upload page, which says where it goes.
+ */
+function findAisToRetry(analysis: Analysis, items: AiModel[]): AiModel[] {
+  // An analysis knows only the name of its AI. Two models on one platform have the same name.
+  const model = analysis.executions.at(-1)?.model;
+  const sameName = items.filter(
+    ({ ai, platform_name }) => ai === analysis.ai && platform_name === analysis.ai_name,
+  );
+  const same =
+    sameName.find((item) => item.model === model || item.model_name === model) ??
+    sameName.find(({ is_active }) => is_active) ??
+    sameName[0];
+  const builtIn = items.find(isBuiltIn);
+  return [...new Set([same, builtIn])].filter((ai) => ai !== undefined);
+}
+
+/** Uses the same photo, so nothing is uploaded again. */
+function TryAgainWith({ ai, imageId }: { ai: AiModel; imageId: string }) {
+  const router = useRouter();
+  const [state, setState] = useState<{ sending: boolean; problem: string | null }>({
+    sending: false,
+    problem: null,
+  });
+
+  const start = async () => {
+    setState({ sending: true, problem: null });
+    try {
+      const { id } = await createAnalysis(imageId, ai.id);
+      router.push(`/analyses/${id}`);
+    } catch (error) {
+      setState({
+        sending: false,
+        problem: error instanceof ApiError ? error.message : "VIE did not answer.",
+      });
+    }
+  };
+
+  return (
+    <>
+      <Button blocked={state.sending} onClick={() => void start()}>
+        {state.sending ? "Starting…" : `Try again with ${ai.platform_name}`}
+      </Button>
+      {state.problem !== null && (
+        <p role="alert" className="basis-full text-bad">
+          {state.problem}
+        </p>
+      )}
+    </>
+  );
+}

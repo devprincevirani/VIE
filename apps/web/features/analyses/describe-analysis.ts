@@ -1,0 +1,101 @@
+import type { Analysis, AnalysisObject, Image } from "@vie/contracts";
+
+/** "ceiling_light" becomes "Ceiling light". */
+export function readable(name: string): string {
+  const words = name.replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export interface NumberedObject {
+  /** Shown on the photo and in the list, to connect the two. */
+  number: number;
+  object: AnalysisObject;
+}
+
+/** Objects with the same name stand together in the list, and get numbers in that order. */
+export function numberObjects(analysis: Analysis): NumberedObject[] {
+  return analysis.images
+    .flatMap(({ objects }) => objects)
+    .toSorted((a, b) => a.label.localeCompare(b.label) || a.box.x - b.box.x)
+    .map((object, index) => ({ number: index + 1, object }));
+}
+
+export interface Heading {
+  title: string;
+  detail: string;
+  tone: "idle" | "ok" | "bad";
+}
+
+export function describeAnalysis(analysis: Analysis, image: Image | null): Heading {
+  switch (analysis.status) {
+    case "queued":
+      return image?.status === "ready"
+        ? { tone: "idle", title: "Waiting to start", detail: "The analysis starts in a moment." }
+        : {
+            tone: "idle",
+            title: "Preparing the photo",
+            detail: "VIE checks and resizes it first.",
+          };
+    case "running":
+      return {
+        tone: "idle",
+        // Also true while the photo waits behind others. The answer does not say which one it is.
+        title: "Waiting for the AI",
+        detail:
+          analysis.ai === "local"
+            ? "A photo can take a minute or more on this computer. The local AI looks at one photo at a time, so earlier photos go first."
+            : `${analysis.ai_name} usually needs a few seconds.`,
+      };
+    case "completed": {
+      const count = analysis.images.reduce((sum, { objects }) => sum + objects.length, 0);
+      if (count === 0) {
+        return {
+          tone: "idle",
+          title: "Nothing found",
+          detail: "The AI saw no objects from its list in this photo.",
+        };
+      }
+      return {
+        tone: "ok",
+        title: count === 1 ? "1 object found" : `${count} objects found`,
+        detail: "AI can miss objects or name them wrongly. Check the result before you rely on it.",
+      };
+    }
+    case "failed":
+      return {
+        tone: "bad",
+        title: "The analysis failed",
+        detail: describeError(analysis),
+      };
+    case "cancelled":
+      return { tone: "idle", title: "Cancelled", detail: "This analysis was stopped." };
+  }
+}
+
+function describeError({ ai, error }: Analysis): string {
+  if (!error) return "Something went wrong.";
+  return ai === "local" && error.code === "provider_unavailable"
+    ? `${error.detail} Open AI models to see what to do.`
+    : error.detail;
+}
+
+export const isFinished = ({ status }: Pick<Analysis, "status">): boolean =>
+  status === "completed" || status === "failed" || status === "cancelled";
+
+export function secondsBetween(start: string, end: string | number): number {
+  return Math.max(0, Math.round((new Date(end).getTime() - new Date(start).getTime()) / 1000));
+}
+
+export function formatSeconds(seconds: number): string {
+  if (seconds < 60) return `${seconds} s`;
+  return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}
+
+/** It can still get a result, so a list looks for news. */
+export const isWaiting = (analysis: Pick<Analysis, "status">): boolean => !isFinished(analysis);
+
+const day = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
+
+/** The day in words, for the title above the photos of that day. */
+export const dayOf = ({ created_at }: Pick<Analysis, "created_at">): string =>
+  day.format(new Date(created_at));

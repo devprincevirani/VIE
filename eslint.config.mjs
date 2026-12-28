@@ -3,10 +3,18 @@ import nextPlugin from "@next/eslint-plugin-next";
 import { defineConfig } from "eslint/config";
 import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
+import { createTableRules } from "./tests/architecture/table-rules.mjs";
 
 export default defineConfig(
   {
-    ignores: ["**/dist/", "**/.next/", "**/generated/", "**/coverage/", "**/next-env.d.ts"],
+    ignores: [
+      "**/dist/",
+      "**/.next/",
+      "**/generated/",
+      "**/coverage/",
+      "**/next-env.d.ts",
+      "tests/architecture/fixtures/",
+    ],
   },
   { linterOptions: { reportUnusedDisableDirectives: "error" } },
   eslint.configs.recommended,
@@ -23,6 +31,7 @@ export default defineConfig(
       "@typescript-eslint/restrict-template-expressions": ["error", { allowNumber: true }],
     },
   },
+  createTableRules(),
   {
     files: ["apps/web/**/*.{ts,tsx}"],
     extends: [nextPlugin.configs["core-web-vitals"], reactHooks.configs.flat.recommended],

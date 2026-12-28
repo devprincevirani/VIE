@@ -1,0 +1,73 @@
+import { type AiModel, aiModelSchema } from "@vie/contracts";
+import { useRef, useState } from "react";
+import { ApiError, sendJson } from "../../lib/api";
+import { type AiProblem, describeAiProblem } from "../ai-models/describe-ai";
+import { type SavedAis, useAiModels, useRepeat } from "../ai-models/use-ai-models";
+
+export type AiState = { name: "checking" } | { name: "ready" } | ({ name: "problem" } & AiProblem);
+
+/**
+ * The AI for the next photo: the active one, until the person chooses another. A change in another
+ * tab never moves the choice here, because the photo could then go to another company than the
+ * person expects.
+ */
+export function useChosenAi() {
+  const { askAgain, ...saved } = useAiModels();
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const [saveProblem, setSaveProblem] = useState<string | null>(null);
+  const wanted = useRef<string | null>(null);
+  const isSaving = useRef(false);
+
+  const items = saved.answer?.items ?? null;
+  const active = items?.find(({ is_active }) => is_active);
+  if (chosenId === null && active) setChosenId(active.id);
+
+  const chosen = items?.find(({ id }) => id === chosenId) ?? null;
+  const state = describeState(saved, chosen);
+  useRepeat(state.name === "problem", askAgain);
+
+  /** One at a time, so the last choice always wins. */
+  const save = async () => {
+    if (isSaving.current) return;
+    isSaving.current = true;
+    let sent: string | null = null;
+    let problem: string | null = null;
+    while (wanted.current !== null && wanted.current !== sent) {
+      sent = wanted.current;
+      problem = await makeActive(sent);
+    }
+    isSaving.current = false;
+    setSaveProblem(problem);
+    // Perhaps the AI was deleted in another tab.
+    if (problem !== null) void askAgain();
+  };
+
+  const choose = (id: string) => {
+    setChosenId(id);
+    setSaveProblem(null);
+    wanted.current = id;
+    void save();
+  };
+
+  return { items, chosen, state, saveProblem, choose, askAgain };
+}
+
+/** Returns what went wrong, or null. */
+async function makeActive(id: string): Promise<string | null> {
+  try {
+    await sendJson("/api/v1/ai-models/active", aiModelSchema, { method: "PUT", body: { id } });
+    return null;
+  } catch (error) {
+    return error instanceof ApiError ? error.message : "VIE did not answer.";
+  }
+}
+
+function describeState({ answer, problem }: SavedAis, chosen: AiModel | null): AiState {
+  if (problem !== null) return { name: "problem", title: "VIE is not ready.", advice: problem };
+  if (answer === null) return { name: "checking" };
+  if (chosen === null) {
+    return { name: "problem", title: "This AI was deleted.", advice: "Choose another one." };
+  }
+  const aiProblem = describeAiProblem(chosen);
+  return aiProblem ? { name: "problem", ...aiProblem } : { name: "ready" };
+}

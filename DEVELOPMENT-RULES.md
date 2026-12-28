@@ -20,6 +20,10 @@ The everyday version of the [specification](VIE-MASTER-SPECIFICATION.md). If the
 4. No renovation words or rules in the code. They belong in a profile.
 5. Shared packages contain no business rules.
 6. Add a library, table or interface only when the current milestone needs it.
+7. Give every module the shape in [Code structure](docs/architecture/CODE-STRUCTURE.md).
+8. Keep databases and frameworks out of business rules.
+9. Use a design pattern only for a problem you can name.
+10. Build pages from the shared parts and colors in [Design](docs/DESIGN.md).
 
 ## Data
 

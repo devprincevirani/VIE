@@ -23,3 +23,6 @@ next-env.d.ts
 # Computer files
 .DS_Store
 *.log
+
+# Made by pnpm docker:share
+/share/

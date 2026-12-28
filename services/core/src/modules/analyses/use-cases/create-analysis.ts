@@ -1,0 +1,75 @@
+import { Injectable, Logger } from "@nestjs/common";
+import type { Analysis, CreateAnalysisRequest } from "@vie/contracts";
+import { ProblemException } from "@vie/service-kit";
+import { Database } from "../../../infrastructure/index.js";
+import type { RequestContext } from "../../../request-context.js";
+import { AiModels } from "../../ai-models/index.js";
+import { Images } from "../../images/index.js";
+import { Profiles } from "../../profiles/index.js";
+import { createAnalysis } from "../data/analyses.js";
+import { isWaiting } from "../rules/image-state.js";
+import { ContinueWithImage } from "./continue-with-image.js";
+import { GetAnalysis } from "./get-analysis.js";
+
+@Injectable()
+export class CreateAnalysis {
+  readonly #logger = new Logger(CreateAnalysis.name);
+
+  constructor(
+    private readonly database: Database,
+    private readonly aiModels: AiModels,
+    private readonly images: Images,
+    private readonly profiles: Profiles,
+    private readonly continueWithImage: ContinueWithImage,
+    private readonly getAnalysis: GetAnalysis,
+  ) {}
+
+  async run(context: RequestContext, request: CreateAnalysisRequest): Promise<Analysis> {
+    const { organizationId } = context;
+    const aiModel = await this.aiModels.find(context, request.ai_model_id);
+    if (!aiModel) {
+      throw new ProblemException("invalid_request", "Some fields are not valid.", [
+        { path: "ai_model_id", message: "There is no AI with this ID." },
+      ]);
+    }
+    const [imageId = ""] = request.image_ids;
+    const image = await this.images.find(context, imageId);
+    if (!image) {
+      throw new ProblemException("invalid_request", "Some fields are not valid.", [
+        { path: "image_ids.0", message: "There is no photo with this ID." },
+      ]);
+    }
+
+    const profileVersionId = await this.profiles.getActiveVersionId(organizationId);
+    const id = await this.database.asOrganization(organizationId, async (tx) => {
+      const createdId = await createAnalysis(tx, {
+        organizationId,
+        profileVersionId,
+        aiModelId: aiModel.id,
+        ai: aiModel.ai,
+        aiName: aiModel.platform_name,
+        imageId,
+      });
+      await this.continueWithImage.run(tx, context, imageId, image);
+      return createdId;
+    });
+    if (isWaiting(image)) await this.#askAgain(context, imageId);
+    return this.getAnalysis.run(context, id);
+  }
+
+  /**
+   * The message that the photo is ready can arrive after the first question and before the
+   * analysis is saved. Then no other message comes.
+   */
+  async #askAgain(context: RequestContext, imageId: string): Promise<void> {
+    try {
+      const image = await this.images.find(context, imageId);
+      await this.database.asOrganization(context.organizationId, (tx) =>
+        this.continueWithImage.run(tx, context, imageId, image),
+      );
+    } catch (error) {
+      // The analysis is saved, and CheckAnalyses asks again later.
+      this.#logger.warn({ err: error }, "Could not ask for the photo again");
+    }
+  }
+}

@@ -1,0 +1,288 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+  previewFeatures     = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrganizationKind {
+  internal
+  customer
+
+  @@map("organization_kind")
+}
+
+enum OrganizationStatus {
+  active
+  suspended
+  deleting
+
+  @@map("organization_status")
+}
+
+enum ProfileVersionStatus {
+  draft
+  testing
+  published
+  archived
+
+  @@map("profile_version_status")
+}
+
+enum AiChoice {
+  local
+  online
+
+  @@map("ai_choice")
+}
+
+enum AnalysisStatus {
+  queued
+  running
+  completed
+  failed
+  cancelled
+
+  @@map("analysis_status")
+}
+
+enum AnalysisSource {
+  web
+  api
+
+  @@map("analysis_source")
+}
+
+enum ReviewStatus {
+  not_required
+
+  @@map("review_status")
+}
+
+enum StepStatus {
+  running
+  completed
+  failed
+
+  @@map("step_status")
+}
+
+/// Only the test organization until M4 adds a module for organizations.
+/// Module: profiles
+model Organization {
+  id                 String             @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name               String
+  kind               OrganizationKind
+  status             OrganizationStatus @default(active)
+  /// The migration also checks that this is positive.
+  photoRetentionDays Int                @default(90) @map("photo_retention_days")
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  recognitionProfiles RecognitionProfile[]
+  profileVersions     ProfileVersion[]
+  analyses            Analysis[]
+  analysisImages      AnalysisImage[]
+  analysisSteps       AnalysisStep[]
+  analysisResults     AnalysisResult[]
+  detectedObjects     DetectedObject[]
+
+  @@map("organizations")
+}
+
+/// Module: profiles
+model RecognitionProfile {
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  name            String
+  description     String
+  /// New analyses use this version.
+  activeVersionId String?   @map("active_version_id") @db.Uuid
+  archivedAt      DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization  Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  activeVersion ProfileVersion?  @relation("active_version", fields: [activeVersionId], references: [id], onDelete: Restrict)
+  versions      ProfileVersion[] @relation("versions")
+
+  @@unique([organizationId, name])
+  @@map("recognition_profiles")
+}
+
+/// A trigger in the migration refuses every change to a published version.
+/// Module: profiles
+model ProfileVersion {
+  id             String               @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  profileId      String               @map("profile_id") @db.Uuid
+  versionNumber  Int                  @map("version_number")
+  status         ProfileVersionStatus @default(draft)
+  definition     Json
+  definitionHash String               @map("definition_hash")
+  /// null when VIE itself published it.
+  publishedBy    String?              @map("published_by") @db.Uuid
+  publishedAt    DateTime?            @map("published_at") @db.Timestamptz(3)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  profile      RecognitionProfile   @relation("versions", fields: [profileId], references: [id], onDelete: Restrict)
+  activeIn     RecognitionProfile[] @relation("active_version")
+  analyses     Analysis[]
+
+  @@unique([profileId, versionNumber])
+  @@map("profile_versions")
+}
+
+/// Module: analyses
+model Analysis {
+  id                 String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  organizationId     String         @map("organization_id") @db.Uuid
+  profileVersionId   String         @map("profile_version_id") @db.Uuid
+  status             AnalysisStatus @default(queued)
+  ai                 AiChoice
+  /// Belongs to the AI service, so there is no foreign key. null when there were no saved AIs yet.
+  aiModelId          String?        @map("ai_model_id") @db.Uuid
+  /// For people, such as "Groq". Stays the same when someone deletes the AI.
+  aiName             String         @map("ai_name")
+  source             AnalysisSource
+  customerReference  String?        @map("customer_reference")
+  reviewStatus       ReviewStatus   @default(not_required) @map("review_status")
+  errorCode          String?        @map("error_code")
+  errorDetail        String?        @map("error_detail")
+  /// Millionths of a dollar. Customers never see this.
+  providerCostMicros BigInt         @default(0) @map("provider_cost_micros")
+  startedAt          DateTime?      @map("started_at") @db.Timestamptz(3)
+  finishedAt         DateTime?      @map("finished_at") @db.Timestamptz(3)
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  profileVersion ProfileVersion   @relation(fields: [profileVersionId], references: [id], onDelete: Restrict)
+  images         AnalysisImage[]
+  steps          AnalysisStep[]
+  result         AnalysisResult?
+  objects        DetectedObject[]
+
+  /// An ID holds its time, so this also gives the newest first.
+  @@index([organizationId, id])
+  @@index([organizationId, status])
+  @@map("analyses")
+}
+
+/// Module: analyses
+model AnalysisImage {
+  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  analysisId     String   @map("analysis_id") @db.Uuid
+  /// Belongs to the Image service, so there is no foreign key.
+  imageId        String   @map("image_id") @db.Uuid
+  position       Int
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  analysis     Analysis     @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@unique([analysisId, imageId])
+  @@index([organizationId, imageId])
+  @@map("analysis_images")
+}
+
+/// Module: analyses
+model AnalysisStep {
+  id             String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  analysisId     String     @map("analysis_id") @db.Uuid
+  stepKey        String     @map("step_key")
+  imageId        String     @map("image_id") @db.Uuid
+  attempt        Int        @default(1)
+  status         StepStatus @default(running)
+  /// Belongs to the AI service, so there is no foreign key.
+  executionId    String?    @map("execution_id") @db.Uuid
+  usedFallback   Boolean    @default(false) @map("used_fallback")
+  startedAt      DateTime   @map("started_at") @db.Timestamptz(3)
+  deadlineAt     DateTime   @map("deadline_at") @db.Timestamptz(3)
+  finishedAt     DateTime?  @map("finished_at") @db.Timestamptz(3)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  analysis     Analysis     @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@unique([analysisId, stepKey, imageId, attempt])
+  @@index([deadlineAt], map: "analysis_steps_running", where: raw("status = 'running'"))
+  @@map("analysis_steps")
+}
+
+/// Module: analyses
+model AnalysisResult {
+  id              String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  organizationId  String   @map("organization_id") @db.Uuid
+  analysisId      String   @unique @map("analysis_id") @db.Uuid
+  contractVersion String   @map("contract_version")
+  /// The exact answer that customers receive. An old one has no ai_name.
+  result          Json
+  schemaValid     Boolean  @map("schema_valid")
+  ruleViolations  String[] @map("rule_violations")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  analysis     Analysis     @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@map("analysis_results")
+}
+
+/// The objects of a result as rows, for searching and counting.
+/// Module: analyses
+model DetectedObject {
+  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  analysisId     String   @map("analysis_id") @db.Uuid
+  imageId        String   @map("image_id") @db.Uuid
+  label          String
+  attributes     Json
+  boxX           Float    @map("box_x")
+  boxY           Float    @map("box_y")
+  boxWidth       Float    @map("box_width")
+  boxHeight      Float    @map("box_height")
+  outline        Json?
+  confidence     Float?
+  executionId    String   @map("execution_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  analysis     Analysis     @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId])
+  @@index([organizationId, label])
+  @@map("detected_objects")
+}
+
+/// Written by saveMessage and read by OutboxSender, both in packages/infrastructure.
+/// Module: none
+model OutboxMessage {
+  id        String    @id @db.Uuid
+  name      String
+  message   Json
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt    DateTime? @map("sent_at") @db.Timestamptz(3)
+
+  @@index([createdAt, id], map: "outbox_messages_unsent", where: raw("sent_at IS NULL"))
+  @@map("outbox_messages")
+}
+
+/// Written by MessageReceiver in packages/infrastructure.
+/// Module: none
+model ProcessedMessage {
+  id          String   @id @db.Uuid
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(3)
+
+  @@map("processed_messages")
+}
