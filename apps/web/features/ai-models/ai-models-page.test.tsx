@@ -341,6 +341,34 @@ describe("adding an AI", () => {
     expect(models()).toEqual(["llama-scout"]);
   });
 
+  it("starts from a page without any AI, and uses the first one at once", async () => {
+    ais = [];
+    answers["POST /api/v1/ai-models"] = () => {
+      ais = [{ ...GROQ, is_active: true }];
+      return Response.json(ais[0], { status: 201 });
+    };
+    await open();
+    expect(
+      screen.getByText("VIE has no AI yet. Add the first one, and VIE uses it for new photos."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(isMainAction("Add AI")).toBe(true);
+    await press("Add AI");
+    await press("Cancel");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add AI" }));
+
+    await press("Add AI");
+    expect(screen.queryByText(/^VIE has no AI yet/)).toBeNull();
+    choosePlatform("groq");
+    type("Key", KEY);
+    type("Model", GROQ.model);
+    await press("Save AI");
+    expect(screen.getByText(/is saved\. VIE uses it for new photos\.$/)).toBeTruthy();
+    expect(within(row("Groq")).getByText("In use")).toBeTruthy();
+    expect(buttonsOf("Groq")).toEqual(["Change"]);
+    expect(isMainAction("Add AI")).toBe(true);
+  });
+
   it("closes without saving", async () => {
     await openForm("groq");
     await press("Cancel");

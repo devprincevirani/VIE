@@ -103,3 +103,29 @@ model ProcessedMessage {
 
   @@map("processed_messages")
 }
+
+/// A file, when the setting IMAGE_STORAGE is "database". Only src/storage uses it.
+/// Module: none
+model StoredFile {
+  id         String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// null until the file is complete.
+  storageKey String?           @unique @map("storage_key")
+  /// 0 until the file is complete.
+  sizeBytes  Int               @default(0) @map("size_bytes")
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  pieces     StoredFilePiece[]
+
+  @@map("stored_files")
+}
+
+/// Module: none
+model StoredFilePiece {
+  fileId  String     @map("file_id") @db.Uuid
+  /// The first piece is 0.
+  number  Int
+  content Bytes
+  file    StoredFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@id([fileId, number])
+  @@map("stored_file_pieces")
+}

@@ -1,3 +1,4 @@
+import { IS_HOSTED } from "../../lib/where-vie-runs";
 import { CopyBar } from "./copy-and-save";
 import { useCopy } from "./use-copy";
 
@@ -12,7 +13,8 @@ export function UseInSoftware({
   hasChecks: boolean;
 }) {
   const address = `${window.location.origin}/api/v1/analyses/${analysisId}`;
-  const example = `curl ${address}`;
+  // curl then asks for the password. Any user name is fine.
+  const example = IS_HOSTED ? `curl --user vie ${address}` : `curl ${address}`;
   const { element, ...copying } = useCopy<HTMLElement>(example);
   return (
     <>
@@ -29,7 +31,10 @@ export function UseInSoftware({
           {example}
         </code>
         <p className="text-small text-ink-soft">
-          For now, VIE answers only on this computer. Keys for other companies come later.
+          {IS_HOSTED
+            ? "It asks for the password of this VIE."
+            : "For now, VIE answers only on this computer."}{" "}
+          Keys for other companies come later.
           {hasChecks && " Your own checks are not in this answer yet. Save CSV has them."}
         </p>
       </div>

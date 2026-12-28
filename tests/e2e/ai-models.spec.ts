@@ -96,8 +96,9 @@ async function fakeCore(page: Page, ...ais: AiModel[]) {
     if (route.request().method() === "GET") {
       return route.fulfill({ json: { items: core.ais, platforms: PLATFORMS } });
     }
-    core.ais = [...core.ais, GROQ];
-    return route.fulfill({ status: 201, json: GROQ });
+    const added = { ...GROQ, is_active: core.ais.length === 0 };
+    core.ais = [...core.ais, added];
+    return route.fulfill({ status: 201, json: added });
   });
   await page.route("**/api/v1/ai-models/available", (route) => {
     const { key } = route.request().postDataJSON() as { key: string };
@@ -179,6 +180,27 @@ test("adds an AI with a key, and uses it", async ({ page }) => {
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(
     KEY,
   );
+});
+
+test("leads from the start to the first AI when there is none", async ({ page }) => {
+  await fakeCore(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+  await expect(page.getByText(/^VIE has no AI yet/)).toBeVisible();
+  await expectGoodPage(page);
+  await page.getByRole("link", { name: "Add AI", exact: true }).click();
+  await expect(page).toHaveTitle("AI models | VIE");
+  await expect(page.getByText(/^VIE has no AI yet/)).toBeVisible();
+  await expectGoodPage(page);
+
+  await page.getByRole("button", { name: "Add AI" }).click();
+  await page.getByLabel("Platform").selectOption("Groq");
+  await page.getByLabel("Key", { exact: true }).fill(KEY);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("radio", { name: GROQ.model })).toBeChecked();
+  await page.getByRole("button", { name: "Save AI" }).click();
+  await expect(row(page, "Groq")).toContainText("In use");
 });
 
 test("changes to the other local AI, and says that it must load first", async ({ page }) => {

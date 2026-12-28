@@ -4,7 +4,7 @@ VIE turns photos into structured data that other software can use.
 
 A company sends a photo and says what it wants to know. VIE asks one or more AI models, checks the answer, and returns it in one standard format. People can correct the results, and those corrections show how accurate VIE really is.
 
-> **Status:** M2, the first analysis, is done. You can upload a photo and see what the AI found, on your own computer. You can also make templates, which say what to look for and which JSON you get back. There is no sign-in yet, so VIE answers only on the computer where it runs.
+> **Status:** M2, the first analysis, is done. You can upload a photo and see what the AI found, on your own computer. You can also make templates, which say what to look for and which JSON you get back. There is no sign-in yet, so VIE answers only on the computer where it runs. Only the test version on Render can be opened online, with one password for everyone.
 
 ## Example
 
@@ -188,4 +188,5 @@ Run `pnpm check` before saving changes to git. More commands and help with probl
 | [Run VIE in Docker](docs/deployment/DOCKER.md) | Using VIE without installing anything else |
 | [Local development](docs/deployment/LOCAL-DEVELOPMENT.md) | Commands, ports and help with problems |
 | [Security](docs/security/SECURITY.md) | Main risks and protections |
+| [VIE on Render](docs/deployment/RENDER.md) | A free test version online, with a password |
 | [Hosting on AWS](docs/deployment/AWS-MIGRATION.md) | One option for running VIE online |

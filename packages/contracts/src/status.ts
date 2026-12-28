@@ -17,6 +17,7 @@ export const statusResponseSchema = z.object({
   status: z.enum(["working", "degraded"]),
   checked_at: z.iso.datetime(),
   request_id: z.string().min(1),
+  /** Without "local_ai" when this VIE has no local AI. */
   checks: z.array(dependencyCheckSchema),
 });
 export type StatusResponse = z.infer<typeof statusResponseSchema>;

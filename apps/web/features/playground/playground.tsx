@@ -75,7 +75,7 @@ export function Playground() {
   const problemAt =
     templates.state.name === "problem"
       ? TEMPLATE_SECTION
-      : aiState.name === "problem"
+      : aiState.name === "problem" || aiState.name === "empty"
         ? AI_SECTION
         : null;
   const analyze = async () => {

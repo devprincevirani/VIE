@@ -11,6 +11,11 @@ export const coreSettingsSchema = z.object({
   REDIS_URL: connectionUrl(/^rediss?$/),
   IMAGE_URL: z.url({ protocol: /^https?$/ }),
   AI_URL: z.url({ protocol: /^https?$/ }),
+  /**
+   * The name under which other people open VIE, such as vie.onrender.com. Only for a VIE that asks
+   * for a password first. Without it, VIE answers only on this computer.
+   */
+  CORE_PUBLIC_HOST: z.hostname().optional(),
   /** Signs the calls between services. All services need the same value. */
   INTERNAL_AUTH_SECRET: z.string().min(32),
 });

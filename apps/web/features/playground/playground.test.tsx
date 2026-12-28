@@ -384,6 +384,38 @@ describe("the choice of AI", () => {
     expect(requests).toHaveLength(asked);
   });
 
+  it("sends no photo before there is an AI, and says where to add one", async () => {
+    ais = [];
+    await open();
+    choose(file("room.jpg", "image/jpeg"));
+    const text = screen.getByText("VIE has no AI yet. Add one, and it can look at your photos.");
+    expect(text.closest("[role=status]")).not.toBeNull();
+    expect(screen.getByRole("link", { name: "Add AI" }).getAttribute("href")).toBe("/ai-models");
+    expect(screen.queryByText(/was deleted/)).toBeNull();
+    expect(screen.getByRole("link", { name: "See why" }).getAttribute("href")).toBe("#ai");
+    expectAnalyze("disabled");
+    fireEvent.click(analyzeButton());
+    // Only a person can add one, so the page does not ask again by itself.
+    await wait(REPEAT_AFTER_MS * 5);
+    expect(requests).toHaveLength(1);
+
+    ais = [{ ...GROQ, is_active: true }];
+    fireEvent(document, new Event("visibilitychange"));
+    await wait(0);
+    expectChosen("Groq");
+    expectAnalyze("enabled");
+  });
+
+  it("asks for a choice when no AI is in use", async () => {
+    ais = [GROQ];
+    await open();
+    choose(file("room.jpg", "image/jpeg"));
+    expect(screen.getByText("No AI is in use.")).toBeTruthy();
+    expectAnalyze("disabled");
+    fireEvent.click(radio("Groq"));
+    expectAnalyze("enabled");
+  });
+
   it("says where to add a missing key", async () => {
     ais = [LOCAL, notReady({ ...GROQ, has_key: false }, "no_key")];
     await open();

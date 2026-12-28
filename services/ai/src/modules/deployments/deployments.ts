@@ -15,11 +15,16 @@ export type QueueLimits = Pick<Deployment, "queue" | "requestsPerMinute" | "maxR
 @Injectable()
 export class Deployments {
   readonly platforms: Platform[];
+  /** The IDs of these platforms. */
+  readonly offered: string[];
   readonly keys: KeyLock;
-  /** By model. One for all, because it remembers for a moment whether the server runs. */
+  /**
+   * By model. One for all, because it remembers for a moment whether the server runs. Empty when
+   * this VIE has no local AI.
+   */
   readonly #localAdapters: Map<string, VisionModelAdapter>;
   readonly #logger = new Logger(Deployments.name);
-  readonly #local: Platform;
+  readonly #local: Platform | undefined;
   /** Set when the local AIs are saved. */
   #localQueue: string | null = null;
 
@@ -29,35 +34,40 @@ export class Deployments {
   ) {
     this.platforms = createPlatforms(options);
     this.keys = new KeyLock(options.AI_KEYS_SECRET);
-    this.#local = this.getPlatform(LOCAL);
+    this.offered = this.platforms.map(({ id }) => id);
+    const local = this.platforms.find(({ id }) => id === LOCAL);
+    this.#local = local;
     this.#localAdapters = new Map(
-      LOCAL_MODELS.map((model) => [
-        model,
-        createAdapter(this.#local, { address: null, model, key: null }),
-      ]),
+      local &&
+        LOCAL_MODELS.map((model) => [
+          model,
+          createAdapter(local, { address: null, model, key: null }),
+        ]),
     );
   }
 
   async list(): Promise<Deployment[]> {
     await this.prepare();
-    return (await listRows(this.database.client)).map((row) => this.open(row));
+    return (await listRows(this.database.client, this.offered)).map((row) => this.open(row));
   }
 
   /** null when nobody saved it, or when it was deleted. */
   async find(id: string): Promise<Deployment | null> {
     await this.prepare();
-    const row = z.uuid().safeParse(id).success ? await findRow(this.database.client, id) : null;
+    const row = z.uuid().safeParse(id).success
+      ? await findRow(this.database.client, this.offered, id)
+      : null;
     return row && this.open(row);
   }
 
   /** What the queues need, for every AI that steps can wait for. */
   async listQueues(): Promise<QueueLimits[]> {
     await this.prepare();
-    const rows = await listRowsWithSteps(this.database.client);
+    const rows = await listRowsWithSteps(this.database.client, this.offered);
     return rows.map((row) => ({ ...row, queue: this.#queueOf(row) }));
   }
 
-  /** Works without the database. */
+  /** Works without the database. Empty when this VIE has no local AI. */
   findLocalStates(): Promise<ModelState[]> {
     return Promise.all([...this.#localAdapters.values()].map((adapter) => adapter.findState()));
   }
@@ -84,6 +94,7 @@ export class Deployments {
 
   /** The first use in this process saves the local AIs. */
   async prepare(): Promise<void> {
+    if (!this.#local) return;
     this.#localQueue ??= await saveLocal(this.database.client, this.#local);
   }
 

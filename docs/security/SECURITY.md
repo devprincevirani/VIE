@@ -73,6 +73,16 @@ There is no sign-in until M4. Until then:
 - Everyone who can open this VIE can add, change and choose the AI. That is only a person at this computer. From M4, only VIE administrators can.
 - Everyone who can open this VIE can also add, change and delete templates, except the built-in Renovation. From M4, the roles of an organization decide.
 
+### The test version on Render
+
+[This version](../deployment/RENDER.md) can be opened through the internet, so more applies to it:
+
+- The web app asks for one password before every page and every request. VIE does not start without a password of at least 16 characters.
+- Only the signed links of photos work without the password. They end after a while and cannot be guessed.
+- Core also answers under the name of that site (`CORE_PUBLIC_HOST`), and under no other one. Other websites are still refused.
+- Only the web app can be reached from outside. The services, PostgreSQL and Redis cannot.
+- Everyone with the password can do everything. So it is only for test photos.
+
 ## When each protection is built
 
 | Milestone | Protections |

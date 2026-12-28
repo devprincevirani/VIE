@@ -1,0 +1,45 @@
+# VIE on the free plan of Render: a test version for showing VIE, with one password for everyone.
+# How to use it: docs/deployment/RENDER.md
+services:
+  - type: web
+    name: vie
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerfilePath: ./infrastructure/render/Dockerfile
+    dockerContext: .
+    # A change goes live only when a person starts it on render.com.
+    autoDeployTrigger: "off"
+    envVars:
+      - key: VIE_PASSWORD
+        generateValue: true
+      # Passwords, photo links and the saved keys of AI platforms depend on it, so never change it.
+      - key: VIE_SECRET
+        generateValue: true
+      - key: VIE_DATABASE_URL
+        fromDatabase:
+          name: vie-database
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: vie-queues
+          property: connectionString
+
+  - type: keyvalue
+    name: vie-queues
+    plan: free
+    region: singapore
+    # BullMQ needs noeviction, so waiting work is never dropped.
+    maxmemoryPolicy: noeviction
+    # No address on the internet can reach it.
+    ipAllowList: []
+
+databases:
+  - name: vie-database
+    # Expires 30 days after it was made.
+    plan: free
+    region: singapore
+    postgresMajorVersion: "18"
+    ipAllowList: []

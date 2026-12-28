@@ -7,9 +7,10 @@ afterEach(() => {
 });
 
 /** Every text that says how to start or repair VIE. */
-async function adviceFor(mode: "production" | "development", shared = "") {
+async function adviceFor(mode: "production" | "development", shared = "", hosted = "") {
   vi.stubEnv("NODE_ENV", mode);
   vi.stubEnv("NEXT_PUBLIC_VIE_SHARED", shared);
+  vi.stubEnv("NEXT_PUBLIC_VIE_HOSTED", hosted);
   vi.resetModules();
   const { describeStatus } = await import("../features/status/describe-status");
   const names = ["database", "redis", "image", "ai", "local_ai"] as const;
@@ -47,4 +48,10 @@ it("names only files that people with the shared version have", async () => {
   expect(advice).toContain("start.sh (Mac and Linux) or start.cmd (Windows)");
   expect(advice).toContain("docker compose logs core");
   expect(advice).not.toMatch(/pnpm|\.env|docker-compose\.app\.yml|\[core\]/);
+});
+
+it("gives people who open VIE through the internet no commands", async () => {
+  const advice = await adviceFor("production", "", "1");
+  expect(advice).toContain("render.com");
+  expect(advice).not.toMatch(/pnpm|docker|\.env|start\.sh|Terminal/i);
 });

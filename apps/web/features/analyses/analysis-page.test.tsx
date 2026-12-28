@@ -681,6 +681,13 @@ describe("trying again after another AI failed", () => {
     expect(requests.at(-1)?.body).toMatchObject({ ai_model_id: LOCAL.id });
   });
 
+  it("offers only the same AI when this VIE has no local AI", async () => {
+    ais = [{ ...GROQ, is_active: true }];
+    answers.analysis = failed({ ai: "online", ai_name: "Groq" });
+    await open();
+    expect(offers()).toEqual(["Try again with Groq"]);
+  });
+
   it("takes the model that failed when the platform has two", async () => {
     const other = { ...GROQ, id: IMAGE_ID, model: "another-model", model_name: "Another model" };
     ais = [LOCAL, CAREFUL, GROQ, other];

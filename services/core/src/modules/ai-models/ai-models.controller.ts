@@ -50,7 +50,7 @@ export class AiModelsController {
     description: "Also says which platforms can be added. An answer never contains a key.",
   })
   @ApiOkResponse({
-    description: "The saved AIs, with the local one first, and the platforms.",
+    description: "The saved AIs, with the local ones first, and the platforms.",
     standardSchema: aiModelsResponseSchema,
   })
   list(@RequestId() requestId: string): Promise<AiModelsResponse> {
@@ -61,7 +61,7 @@ export class AiModelsController {
   @ApiOperation({
     summary: "Add an AI",
     description:
-      "VIE asks the platform first, and saves nothing when the key or the model is wrong. The new AI is not active yet.",
+      "VIE asks the platform first, and saves nothing when the key or the model is wrong. The new AI is active only when no other one is.",
   })
   @ApiCreatedResponse({ description: "The saved AI.", standardSchema: aiModelSchema })
   create(

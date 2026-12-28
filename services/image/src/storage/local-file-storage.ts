@@ -3,79 +3,27 @@ import { createReadStream } from "node:fs";
 import { mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
-import { createFileLink, type FileLink, readFileLink } from "./file-links.js";
-import type { FileStorage, UploadTarget } from "./file-storage.js";
-
-export class FileTooLargeError extends Error {
-  override readonly name = "FileTooLargeError";
-}
+import { FileStorage, type Upload } from "./file-storage.js";
+import { limitSize } from "./limit-size.js";
 
 function ignoreMissing(error: unknown): null {
   if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
   throw error;
 }
 
-const inSeconds = (seconds: number): number => Math.round(Date.now() / 1000 + seconds);
-
-/** Keeps files in a folder on this computer. The Image service itself answers the links. */
-export class LocalFileStorage implements FileStorage {
+/** Keeps files in a folder on this computer. */
+export class LocalFileStorage extends FileStorage {
   readonly #folder: string;
   readonly #temporaryFolder: string;
-  readonly #linkSecret: string;
 
   constructor(folder: string, linkSecret: string) {
+    super(linkSecret);
     this.#folder = resolve(folder);
     this.#temporaryFolder = join(this.#folder, "temporary");
-    this.#linkSecret = linkSecret;
   }
 
-  createUploadTarget({
-    key,
-    maxBytes,
-    expiresInSeconds,
-  }: {
-    key: string;
-    maxBytes: number;
-    expiresInSeconds: number;
-  }): UploadTarget {
-    const expiresAt = inSeconds(expiresInSeconds);
-    return {
-      url: createFileLink(this.#linkSecret, { method: "PUT", key, expiresAt, maxBytes }),
-      method: "PUT",
-      headers: { "content-type": "application/octet-stream" },
-      expiresAt: new Date(expiresAt * 1000),
-    };
-  }
-
-  createDownloadUrl({ key, expiresInSeconds }: { key: string; expiresInSeconds: number }): string {
-    const expiresAt = inSeconds(expiresInSeconds);
-    return createFileLink(this.#linkSecret, { method: "GET", key, expiresAt, maxBytes: null });
-  }
-
-  /** For the address that answers the links. Returns null if the link is not valid. */
-  readLink(method: FileLink["method"], url: string): FileLink | null {
-    return readFileLink(this.#linkSecret, method, url);
-  }
-
-  write({ key, content }: { key: string; content: Readable }): Promise<void> {
-    return this.saveUpload({ key, content, maxBytes: Infinity, keep: (save) => save() });
-  }
-
-  /**
-   * Writes to a temporary file first, so a file under its real name is always complete. `keep`
-   * decides if the file gets that name: it calls `save`, or throws.
-   */
-  async saveUpload({
-    key,
-    content,
-    maxBytes,
-    keep,
-  }: {
-    key: string;
-    content: Readable;
-    maxBytes: number;
-    keep: (save: () => Promise<void>) => Promise<void>;
-  }): Promise<void> {
+  /** Writes to a temporary file first, which then gets its real name. */
+  async saveUpload({ key, content, maxBytes, keep }: Upload): Promise<void> {
     const path = this.#path(key);
     const temporary = join(this.#temporaryFolder, randomUUID());
     await mkdir(this.#temporaryFolder, { recursive: true });
@@ -94,20 +42,16 @@ export class LocalFileStorage implements FileStorage {
     return Promise.resolve(createReadStream(this.#path(key)));
   }
 
-  async getInfo(key: string): Promise<{ sizeBytes: number; contentType: string } | null> {
+  protected async getSize(key: string): Promise<number | null> {
     const file = await stat(this.#path(key)).catch(ignoreMissing);
-    if (!file) return null;
-    // Every copy is a JPEG. An original has no known type, and never gets a download link.
-    const contentType = key.endsWith(".jpg") ? "image/jpeg" : "application/octet-stream";
-    return { sizeBytes: file.size, contentType };
+    return file && file.size;
   }
 
   async delete(key: string): Promise<void> {
     await rm(this.#path(key), { force: true });
   }
 
-  /** A process that is killed during an upload leaves its temporary file behind. */
-  async deleteOldTemporaryFiles(olderThanMs: number): Promise<void> {
+  async deleteInterruptedUploads(olderThanMs: number): Promise<void> {
     const names = await readdir(this.#temporaryFolder).catch(ignoreMissing);
     for (const name of names ?? []) {
       const path = join(this.#temporaryFolder, name);
@@ -126,14 +70,7 @@ export class LocalFileStorage implements FileStorage {
 async function writeWithLimit(path: string, content: Readable, maxBytes: number): Promise<void> {
   const file = await open(path, "wx");
   try {
-    let size = 0;
-    // Keeps the connection open after an error, so that the answer can still reach the browser.
-    const chunks = content.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>;
-    for await (const chunk of chunks) {
-      size += chunk.length;
-      if (size > maxBytes) throw new FileTooLargeError();
-      await file.appendFile(chunk);
-    }
+    for await (const chunk of limitSize(content, maxBytes)) await file.appendFile(chunk);
     await file.sync();
   } finally {
     await file.close();

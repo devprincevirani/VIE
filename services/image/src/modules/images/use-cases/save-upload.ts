@@ -2,7 +2,7 @@ import type { Readable } from "node:stream";
 import { Injectable } from "@nestjs/common";
 import { ProblemException } from "@vie/service-kit";
 import { Database } from "../../../infrastructure/index.js";
-import { FileTooLargeError, LocalFileStorage } from "../../../storage/index.js";
+import { FileStorage, FileTooLargeError } from "../../../storage/index.js";
 import { ImagesRepository } from "../data/images-repository.js";
 import { readOriginalKey } from "../rules/storage-keys.js";
 
@@ -12,7 +12,7 @@ export class SaveUpload {
   constructor(
     private readonly database: Database,
     private readonly images: ImagesRepository,
-    private readonly storage: LocalFileStorage,
+    private readonly storage: FileStorage,
   ) {}
 
   async run(key: string, maxBytes: number, content: Readable): Promise<void> {

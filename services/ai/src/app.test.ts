@@ -11,7 +11,8 @@ import {
   problemSchema,
 } from "@vie/contracts";
 import { InternalCallError, InternalClient, signInternalToken } from "@vie/infrastructure";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { loadSettings } from "@vie/service-kit";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createApp } from "./app.js";
 import { type AiOptions, Database } from "./infrastructure/index.js";
@@ -361,6 +362,7 @@ describe("the local AI", () => {
     );
     const address = await other.getUrl();
     expect(await call(localAiResponseSchema, "GET", "/local-ai", undefined, address)).toEqual({
+      used: true,
       available: false,
       unavailable_reason: "not_running",
     });
@@ -374,7 +376,11 @@ describe("the local AI", () => {
     cleanups.push(() => alone.close());
     const address = await alone.getUrl();
     const answer = call(localAiResponseSchema, "GET", "/local-ai", undefined, address);
-    expect(await answer).toEqual({ available: false, unavailable_reason: "not_running" });
+    expect(await answer).toEqual({
+      used: true,
+      available: false,
+      unavailable_reason: "not_running",
+    });
     expect((await fetch(`${address}/health/live`)).status).toBe(200);
     expect((await fetch(`${address}/health/ready`)).status).toBe(503);
   });
@@ -391,7 +397,100 @@ describe("the local AI", () => {
   });
 });
 
-it("the settings need no key", () => {
+describe("without a local AI", () => {
+  let server: NestExpressApplication;
+  let address: string;
+  const ask = <T>(schema: z.ZodType<T>, method: Method, path: string, body?: unknown) =>
+    call(schema, method, path, body, address);
+  const addHere = (body: object = {}, to = address) =>
+    call(
+      aiModelSchema,
+      "POST",
+      "/ai-models",
+      { platform: "groq", key: KEY, model: MODEL, ...body },
+      to,
+    );
+  const listHere = () => ask(aiModelsResponseSchema, "GET", "/ai-models");
+
+  beforeEach(async () => {
+    await owner.client.modelDeployment.deleteMany();
+    const platformUrls = { groq: `${platform.url}/groq`, ollama: `${platform.url}/ollama` };
+    server = await start({ LOCAL_AI_URL: undefined, platformUrls });
+    address = await server.getUrl();
+    cleanups.push(() => server.close());
+  });
+
+  it("VIE saves none, and offers only online platforms", async () => {
+    const { items, platforms } = await listHere();
+    expect(items).toEqual([]);
+    expect(platforms.map(({ id }) => id)).toEqual(["groq", "gemini", "openai", "other"]);
+    expect(await owner.client.modelDeployment.count()).toBe(0);
+    expect(await ask(localAiResponseSchema, "GET", "/local-ai")).toEqual({
+      used: false,
+      available: false,
+      unavailable_reason: null,
+    });
+    for (const body of [{ platform: "local" }, { platform: "ollama", model: "qwen3-vl" }]) {
+      expect(await refuse(addHere(body))).toMatchObject(
+        wrongField("platform", "VIE does not know this platform."),
+      );
+    }
+  });
+
+  it("the first AI is active at once, and can get a new key", async () => {
+    const first = await addHere();
+    expect(first.is_active).toBe(true);
+    const second = await addHere({ model: "other/model" });
+    expect(second.is_active).toBe(false);
+
+    const path = `/ai-models/${first.id}`;
+    expect(await refuse(ask(z.undefined(), "DELETE", path))).toMatchObject({ status: 409 });
+    expect(await ask(aiModelSchema, "PATCH", path, { key: KEY })).toEqual(first);
+    expect((await listHere()).items).toEqual([first, second]);
+  });
+
+  it("only one is active when two people add the first one at the same moment", async () => {
+    const added = await Promise.all([addHere(), addHere()]);
+    expect(added.filter(({ is_active }) => is_active)).toHaveLength(1);
+  });
+
+  it("the local AIs from before are gone, also the active one", async () => {
+    const before = await start();
+    cleanups.push(() => before.close());
+    const saved = await call(
+      aiModelsResponseSchema,
+      "GET",
+      "/ai-models",
+      undefined,
+      await before.getUrl(),
+    );
+    const old = saved.items.find(({ is_active }) => is_active);
+    expect(old?.platform_name).toBe("Local AI – Careful");
+
+    expect((await listHere()).items).toEqual([]);
+    for (const useOld of [
+      () => ask(aiModelSchema, "PUT", "/ai-models/active", { id: old?.id }),
+      () => ask(aiModelSchema, "PATCH", `/ai-models/${old?.id}`, { model: MODEL }),
+      () => ask(z.undefined(), "DELETE", `/ai-models/${old?.id}`),
+    ]) {
+      expect(await refuse(useOld())).toMatchObject({ status: 404 });
+    }
+    const groq = await addHere();
+    expect(groq.is_active).toBe(true);
+    expect((await listHere()).items).toEqual([groq]);
+    const queues = await server.get(Deployments, { strict: false }).listQueues();
+    expect(queues.map(({ queue }) => queue)).toEqual([groq.id]);
+  });
+
+  it("is the only case where a new AI becomes active", async () => {
+    const normal = await start({ platformUrls: { groq: `${platform.url}/groq` } });
+    cleanups.push(() => normal.close());
+    // Nobody has asked for the list yet, so the local AIs are not saved.
+    expect((await addHere({}, await normal.getUrl())).is_active).toBe(false);
+  });
+});
+
+it("the settings need no key and no local AI", () => {
   const { AI_DATABASE_URL, REDIS_URL, IMAGE_URL, LOCAL_AI_URL, INTERNAL_AUTH_SECRET } =
     createOptions();
   const required = {
@@ -405,4 +504,6 @@ it("the settings need no key", () => {
   expect(aiSettingsSchema.parse(required)).toMatchObject({
     OLLAMA_URL: "http://127.0.0.1:11434",
   });
+  const withoutLocalAi = loadSettings(aiSettingsSchema, { ...required, LOCAL_AI_URL: "" });
+  expect(withoutLocalAi.LOCAL_AI_URL).toBeUndefined();
 });

@@ -464,6 +464,31 @@ describe("creating an analysis", () => {
     expect(await owner.client.analysis.count()).toBe(before);
   });
 
+  it("says what to do when there is no AI, or none in use", async () => {
+    const before = await owner.client.analysis.count();
+    const saved = fake.aiModels.splice(0);
+    const refused = async () => {
+      const response = await post({ image_ids: [fake.addImage().id] });
+      return problemSchema.parse(await response.json());
+    };
+    try {
+      expect(await refused()).toMatchObject({
+        status: 409,
+        code: "conflict",
+        detail: "VIE has no AI yet. Add one on the page AI models.",
+      });
+      fake.addAiModel();
+      expect(await refused()).toMatchObject({
+        status: 409,
+        code: "conflict",
+        detail: "No AI is in use. Choose one on the page AI models.",
+      });
+    } finally {
+      fake.aiModels.splice(0, Infinity, ...saved);
+    }
+    expect(await owner.client.analysis.count()).toBe(before);
+  });
+
   it.each([
     ["Image", "AI_URL", "Photos are not available right now. Try again later."],
     ["AI", "IMAGE_URL", "VIE's AI service is not running. Try again in a moment."],

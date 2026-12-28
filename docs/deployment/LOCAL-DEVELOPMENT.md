@@ -29,7 +29,7 @@ The Renovation Intelligence containers start with Docker Desktop and use port 30
 ### AI models on this Mac
 
 - LFM3-VL 2B runs in Docker with llama.cpp, on the processor. It looks at one photo at a time. The settings of both sizes are in `infrastructure/docker/local-ai/models.ini`.
-- Another llama.cpp server can take its place. Set `LOCAL_AI_URL`. The server must offer both models, with the names `LFM3-VL-2B-Q4` and `LFM3-VL-2B-Q8`.
+- Another llama.cpp server can take its place. Set `LOCAL_AI_URL`. The server must offer both models, with the names `LFM3-VL-2B-Q4` and `LFM3-VL-2B-Q8`. Without `LOCAL_AI_URL`, VIE has no local AI.
 - Other AIs are added on the page **AI models**. For Ollama on this Mac, VIE uses `OLLAMA_URL`, which is `http://127.0.0.1:11434`.
 - Groq, Gemini and OpenAI run on their own servers, so this Mac's speed does not matter.
 - PyTorch no longer publishes new versions for Intel Macs, so the Vision service runs in a Linux container.

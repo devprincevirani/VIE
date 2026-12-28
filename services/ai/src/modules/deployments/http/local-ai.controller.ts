@@ -15,9 +15,10 @@ export class LocalAiController {
   @Get()
   async get(): Promise<LocalAiResponse> {
     const states = await this.deployments.findLocalStates();
+    const used = states.length > 0;
     const problem =
       states.map((state) => state.problem).find((each) => each !== null) ??
       (states.some(({ loading }) => loading === "failed") ? "not_running" : null);
-    return { available: problem === null, unavailable_reason: problem };
+    return { used, available: used && problem === null, unavailable_reason: problem };
   }
 }

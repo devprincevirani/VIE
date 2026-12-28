@@ -2,6 +2,7 @@ import { randomUUID, randomUUIDv7 } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { prisma } from "../test-database.js";
 import { testSettings } from "../test-settings.js";
+import { ForgetfulPg } from "./database.js";
 import { Database } from "./index.js";
 
 const app = new Database(testSettings.IMAGE_TEST_DATABASE_URL, 3);
@@ -116,4 +117,19 @@ it("the running service cannot change the migration history or a table", async (
     /permission denied/,
   );
   await expect(app.client.$executeRaw`DROP TABLE images`).rejects.toThrow(/must be owner/);
+});
+
+it("the values of a query do not stay in memory", async () => {
+  const adapter = await new ForgetfulPg(testSettings.IMAGE_TEST_DATABASE_URL).connect();
+  const query = {
+    sql: "SELECT $1::text",
+    args: ["a large photo"],
+    argTypes: [{ scalarType: "string" as const, arity: "scalar" as const }],
+  };
+  try {
+    expect((await adapter.queryRaw(query)).rows).toEqual([["a large photo"]]);
+    expect(query.args).toEqual([]);
+  } finally {
+    await adapter.dispose();
+  }
 });

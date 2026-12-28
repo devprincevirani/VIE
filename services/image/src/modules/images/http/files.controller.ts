@@ -2,14 +2,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
 import { Controller, Get, HttpCode, Put, Req, Res } from "@nestjs/common";
 import { ProblemException } from "@vie/service-kit";
-import { type FileLink, LocalFileStorage } from "../../../storage/index.js";
+import { type FileLink, FileStorage } from "../../../storage/index.js";
 import { SaveUpload } from "../use-cases/save-upload.js";
 
 /** Answers the signed links. The browser reaches it through the web app, and the AI service directly. */
 @Controller("files")
 export class FilesController {
   constructor(
-    private readonly storage: LocalFileStorage,
+    private readonly storage: FileStorage,
     private readonly saveUpload: SaveUpload,
   ) {}
 

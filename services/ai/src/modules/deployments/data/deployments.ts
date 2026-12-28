@@ -7,29 +7,52 @@ const LOCK = 7_270_001;
 /** Longer than a step can wait. */
 const DAY_MS = 24 * 3_600_000;
 
-/** Every change waits for the one before it, so there is always exactly one active AI. */
+/** Every change waits for the one before it, so there is never more than one active AI. */
 export async function lockDeployments(tx: DatabaseTransaction): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK})`;
 }
 
+/** The IDs of the platforms that VIE offers now. A row of another one can be from an earlier setup. */
+type Offered = readonly string[];
+const isOffered = (offered: Offered) => ({ platform: { in: [...offered] } });
+
 /** The local AIs first, then the oldest first. */
-export async function listRows(client: DatabaseTransaction): Promise<ModelDeployment[]> {
+export async function listRows(
+  client: DatabaseTransaction,
+  offered: Offered,
+): Promise<ModelDeployment[]> {
   const rows = await client.modelDeployment.findMany({
-    where: { deletedAt: null },
+    where: { ...isOffered(offered), deletedAt: null },
     orderBy: { id: "asc" },
   });
   return rows.sort((a, b) => Number(b.platform === LOCAL) - Number(a.platform === LOCAL));
 }
 
 /** Also the ones that were just deleted, because steps can still wait for them. */
-export function listRowsWithSteps(client: DatabaseTransaction): Promise<ModelDeployment[]> {
+export function listRowsWithSteps(
+  client: DatabaseTransaction,
+  offered: Offered,
+): Promise<ModelDeployment[]> {
   return client.modelDeployment.findMany({
-    where: { OR: [{ deletedAt: null }, { deletedAt: { gt: new Date(Date.now() - DAY_MS) } }] },
+    where: {
+      ...isOffered(offered),
+      OR: [{ deletedAt: null }, { deletedAt: { gt: new Date(Date.now() - DAY_MS) } }],
+    },
   });
 }
 
-export function findRow(client: DatabaseTransaction, id: string): Promise<ModelDeployment | null> {
-  return client.modelDeployment.findUnique({ where: { id, deletedAt: null } });
+export function findRow(
+  client: DatabaseTransaction,
+  offered: Offered,
+  id: string,
+): Promise<ModelDeployment | null> {
+  return client.modelDeployment.findUnique({
+    where: { ...isOffered(offered), id, deletedAt: null },
+  });
+}
+
+export async function hasActiveRow(tx: DatabaseTransaction, offered: Offered): Promise<boolean> {
+  return (await tx.modelDeployment.count({ where: { ...isOffered(offered), isActive: true } })) > 0;
 }
 
 export interface NewDeployment {

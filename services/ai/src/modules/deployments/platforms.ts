@@ -81,7 +81,7 @@ export function createPlatforms(options: AiOptions): Platform[] {
       name: "Local AI",
       ai: "local",
       format: "openai",
-      url: new URL("/v1", LOCAL_AI_URL).href,
+      url: LOCAL_AI_URL === undefined ? null : new URL("/v1", LOCAL_AI_URL).href,
       needsKey: false,
       keyPage: null,
       suggestedModel: null,
@@ -180,10 +180,12 @@ export function createPlatforms(options: AiOptions): Platform[] {
       suggestedModel: null,
     },
   ];
-  return platforms.map((platform) => ({
-    ...platform,
-    url: platformUrls[platform.id] ?? platform.url,
-  }));
+  return (
+    platforms
+      // A server without the local AI is not the computer of a person, so it has no Ollama either.
+      .filter(({ ai }) => ai === "online" || LOCAL_AI_URL !== undefined)
+      .map((platform) => ({ ...platform, url: platformUrls[platform.id] ?? platform.url }))
+  );
 }
 
 /** What a person can add. */

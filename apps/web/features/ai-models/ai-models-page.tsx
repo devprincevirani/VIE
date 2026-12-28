@@ -8,7 +8,7 @@ import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { DeleteButton } from "../../ui/delete-button";
 import { Badge, Notice } from "../../ui/notice";
-import { Loading, PageTitle } from "../../ui/page";
+import { EmptyState, Loading, PageTitle } from "../../ui/page";
 import { AiForm } from "./ai-form";
 import {
   describeAiProblem,
@@ -49,7 +49,7 @@ export function AiModelsPage() {
     setIsAdding(false);
     setNewest(ai.id);
     show(
-      `${fullName(ai)} is saved. Press "Use this" to use it for new photos.`,
+      `${fullName(ai)} is saved. ${ai.is_active ? "VIE uses it for new photos." : 'Press "Use this" to use it for new photos.'}`,
       (items) => [...items.filter(({ id }) => id !== ai.id), ai],
       ai,
     );
@@ -57,6 +57,20 @@ export function AiModelsPage() {
 
   // After adding one, the next step is "Use this" in the list.
   const newestWaits = answer?.items.some(({ id, is_active }) => id === newest && !is_active);
+  const isEmpty = answer?.items.length === 0;
+  const add = answer && !isAdding && (
+    <Button
+      ref={addButton}
+      tone={newestWaits ? "outline" : "solid"}
+      icon="plus"
+      onClick={() => {
+        setNotice(null);
+        setIsAdding(true);
+      }}
+    >
+      Add AI
+    </Button>
+  );
 
   return (
     <div>
@@ -64,19 +78,7 @@ export function AiModelsPage() {
         title="AI models"
         intro="Choose which AI looks at your new photos, and see where they go."
       >
-        {answer && !isAdding && (
-          <Button
-            ref={addButton}
-            tone={newestWaits ? "outline" : "solid"}
-            icon="plus"
-            onClick={() => {
-              setNotice(null);
-              setIsAdding(true);
-            }}
-          >
-            Add AI
-          </Button>
-        )}
+        {!isEmpty && add}
       </PageTitle>
 
       <div ref={noticeBox} role="status" tabIndex={-1} className="rounded-control">
@@ -114,7 +116,12 @@ export function AiModelsPage() {
         </section>
       )}
 
-      {answer && (
+      {isEmpty && !isAdding && (
+        <EmptyState text="VIE has no AI yet. Add the first one, and VIE uses it for new photos.">
+          {add}
+        </EmptyState>
+      )}
+      {answer && !isEmpty && (
         // While a form is open, the card next to it keeps its own height.
         <ul role="list" className="grid grid-cols-1 gap-4 has-[form]:items-start md:grid-cols-2">
           {inUseFirst(answer.items).map((ai) => (

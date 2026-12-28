@@ -4,7 +4,12 @@ import { ApiError, sendJson } from "../../lib/api";
 import { type AiProblem, describeAiProblem } from "../ai-models/describe-ai";
 import { type SavedAis, useAiModels, useRepeat } from "../ai-models/use-ai-models";
 
-export type AiState = { name: "checking" } | { name: "ready" } | ({ name: "problem" } & AiProblem);
+export type AiState =
+  | { name: "checking" }
+  | { name: "ready" }
+  /** Nobody has added an AI yet. */
+  | { name: "empty" }
+  | ({ name: "problem" } & AiProblem);
 
 /**
  * The AI for the next photo: the active one, until the person chooses another. A change in another
@@ -23,7 +28,7 @@ export function useChosenAi() {
   if (chosenId === null && active) setChosenId(active.id);
 
   const chosen = items?.find(({ id }) => id === chosenId) ?? null;
-  const state = describeState(saved, chosen);
+  const state = describeState(saved, chosenId, chosen);
   useRepeat(state.name === "problem", askAgain);
 
   /** One at a time, so the last choice always wins. */
@@ -62,9 +67,17 @@ async function makeActive(id: string): Promise<string | null> {
   }
 }
 
-function describeState({ answer, problem }: SavedAis, chosen: AiModel | null): AiState {
+function describeState(
+  { answer, problem }: SavedAis,
+  chosenId: string | null,
+  chosen: AiModel | null,
+): AiState {
   if (problem !== null) return { name: "problem", title: "VIE is not ready.", advice: problem };
   if (answer === null) return { name: "checking" };
+  if (answer.items.length === 0) return { name: "empty" };
+  if (chosenId === null) {
+    return { name: "problem", title: "No AI is in use.", advice: "Choose one." };
+  }
   if (chosen === null) {
     return { name: "problem", title: "This AI was deleted.", advice: "Choose another one." };
   }

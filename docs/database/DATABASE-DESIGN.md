@@ -9,7 +9,7 @@ How VIE's databases work. The full list of tables, columns and indexes is in [se
 | Database | Tables | Starts in |
 |---|---|---|
 | `vie_core` | 26 | M1 |
-| `vie_image` | 2 | M2 |
+| `vie_image` | 4 | M2 |
 | `vie_ai` | 3 | M2 |
 
 From M2, each database also has `outbox_messages` and `processed_messages`. M5 adds `idempotency_records` to Core. All three databases run on one PostgreSQL server.

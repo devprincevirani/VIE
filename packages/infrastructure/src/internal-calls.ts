@@ -15,6 +15,7 @@ import {
 } from "@vie/contracts";
 import { ProblemException } from "@vie/service-kit";
 import { z } from "zod";
+import { timeLimit } from "./time-limits.js";
 
 const TOKEN_LIFETIME_MS = 60_000;
 
@@ -137,7 +138,7 @@ export class InternalClient {
       organizationId,
       requestId,
       body,
-      timeoutMs = this.options.timeoutMs ?? 5_000,
+      timeoutMs = this.options.timeoutMs ?? timeLimit(5_000),
     }: InternalRequestOptions,
   ): Promise<T> {
     const { from, to, baseUrl, secret } = this.options;

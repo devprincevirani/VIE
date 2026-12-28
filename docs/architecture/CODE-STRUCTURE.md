@@ -116,7 +116,7 @@ Abstract Factory, Bridge, Composite, CQRS, Event Sourcing, Flyweight, Memento, P
 1. Create `modules/<name>/` with `index.ts` and `<name>.module.ts`, and add the module to `app.module.ts`.
 2. Write the rule and its test first, then the use case, the query and the controller.
 3. Export from `index.ts` only what another module needs.
-4. Write `/// Module: <name>` above each of its tables in `schema.prisma`, and give every table with customer data an `organization_id` and Row-Level Security in its first migration.
+4. Write `/// Module: <name>` above each of its tables in `schema.prisma`, and give every table with customer data an `organization_id` and Row-Level Security in its first migration. The two stored-file tables of Image are the only exception: they take the place of a folder, and a signed link protects each file.
 5. Run `pnpm check`.
 
 ## Adding a message

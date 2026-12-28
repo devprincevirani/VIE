@@ -3,7 +3,7 @@ import type { CanActivate, ExecutionContext } from "@nestjs/common";
 import { ProblemException } from "@vie/service-kit";
 
 /** The names under which a person on this computer opens VIE, and the web app's name for Core. */
-const LOCAL_NAMES = new Set(["localhost", "127.0.0.1", "[::1]", "core"]);
+const LOCAL_NAMES = ["localhost", "127.0.0.1", "[::1]", "core"];
 
 /**
  * There is no sign-in until M4, so any website that a person opens could use VIE through their
@@ -12,7 +12,18 @@ const LOCAL_NAMES = new Set(["localhost", "127.0.0.1", "[::1]", "core"]);
  * its own name at this computer is known by that name. The web app passes on the name that the
  * browser used in x-forwarded-host.
  */
-export class LocalOnlyGuard implements CanActivate {
+export class KnownAddressGuard implements CanActivate {
+  readonly #names: Set<string>;
+  readonly #advice: string;
+
+  /** The public host is only for a VIE that asks for a password first. */
+  constructor(publicHost?: string) {
+    this.#names = new Set(publicHost ? [...LOCAL_NAMES, publicHost] : LOCAL_NAMES);
+    this.#advice = publicHost
+      ? `VIE answers only at https://${publicHost}.`
+      : "VIE answers only on this computer. Open it at http://localhost:3001.";
+  }
+
   canActivate(context: ExecutionContext): boolean {
     const { headers } = context.switchToHttp().getRequest<IncomingMessage>();
     const site = headers["sec-fetch-site"];
@@ -22,13 +33,10 @@ export class LocalOnlyGuard implements CanActivate {
     if (headers.origin !== undefined) names.push(headers.origin);
     if (
       (site === undefined || site === "same-origin" || site === "none") &&
-      names.every((name) => LOCAL_NAMES.has(URL.parse(name)?.hostname ?? ""))
+      names.every((name) => this.#names.has(URL.parse(name)?.hostname ?? ""))
     ) {
       return true;
     }
-    throw new ProblemException(
-      "unauthorized",
-      "VIE answers only on this computer. Open it at http://localhost:3001.",
-    );
+    throw new ProblemException("unauthorized", this.#advice);
   }
 }

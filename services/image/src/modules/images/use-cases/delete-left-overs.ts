@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { LocalFileStorage } from "../../../storage/index.js";
+import { FileStorage } from "../../../storage/index.js";
 import { ImagesRepository } from "../data/images-repository.js";
 import { DeleteImage } from "./delete-image.js";
 
@@ -11,13 +11,13 @@ export class DeleteLeftOvers {
   constructor(
     private readonly images: ImagesRepository,
     private readonly deleteImage: DeleteImage,
-    private readonly storage: LocalFileStorage,
+    private readonly storage: FileStorage,
   ) {}
 
   async run(): Promise<void> {
     for (const { id, organizationId } of await this.images.findLeftOver()) {
       await this.deleteImage.run(organizationId, id);
     }
-    await this.storage.deleteOldTemporaryFiles(DAY_MS);
+    await this.storage.deleteInterruptedUploads(DAY_MS);
   }
 }

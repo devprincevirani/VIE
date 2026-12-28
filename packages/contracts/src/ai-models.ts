@@ -39,7 +39,7 @@ export const aiModelSchema = z.object({
   note: z.string().nullable(),
   address: z.string().nullable(),
   has_key: z.boolean(),
-  /** VIE uses this one for every new photo. Exactly one is active. */
+  /** VIE uses this one for every new photo. Never more than one is active. */
   is_active: z.boolean(),
   available: z.boolean(),
   unavailable_reason: z.enum(["not_running", "starting", "no_key"]).nullable(),

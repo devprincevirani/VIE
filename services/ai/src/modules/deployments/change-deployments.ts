@@ -8,6 +8,7 @@ import {
   createRow,
   describeModel,
   findRow,
+  hasActiveRow,
   lockDeployments,
 } from "./data/deployments.js";
 import { createAdapter, type Deployment, nameOf } from "./deployment.js";
@@ -38,6 +39,7 @@ export class ChangeDeployments {
     return this.#ask(platform, address, adapter);
   }
 
+  /** The first AI is active at once, so a person can use VIE without another step. */
   async add(request: CreateAiModelRequest): Promise<Deployment> {
     const { platform, address, key } = this.#readPlace(request);
     const { model } = request;
@@ -45,9 +47,13 @@ export class ChangeDeployments {
     const encryptedKey = key
       ? this.deployments.keys.lock(key, { platform: platform.id, endpoint: address })
       : null;
-    const row = await this.#change((tx) =>
-      createRow(tx, { platform, model, address, encryptedKey }),
-    );
+    // Where there is a local AI, it is the first one.
+    await this.deployments.prepare();
+    const row = await this.#change(async (tx) => {
+      const created = await createRow(tx, { platform, model, address, encryptedKey });
+      const hasActive = await hasActiveRow(tx, this.deployments.offered);
+      return hasActive ? created : activateRow(tx, created.id);
+    });
     return this.deployments.open(row);
   }
 
@@ -61,7 +67,7 @@ export class ChangeDeployments {
     if (key || !platform.needsKey) await this.#check(platform, address, newModel, key ?? null);
     else await this.#checkModel(platform, address, newModel, saved.adapter);
     const row = await this.#change(async (tx) => {
-      if (!(await findRow(tx, id))) throw notFound();
+      if (!(await findRow(tx, this.deployments.offered, id))) throw notFound();
       return tx.modelDeployment.update({
         where: { id },
         data: {
@@ -81,7 +87,7 @@ export class ChangeDeployments {
   async activate(id: string): Promise<Deployment> {
     await this.deployments.prepare();
     const row = await this.#change(async (tx) => {
-      if (!(await findRow(tx, id))) throw notFound();
+      if (!(await findRow(tx, this.deployments.offered, id))) throw notFound();
       return activateRow(tx, id);
     });
     return this.deployments.open(row);
@@ -90,7 +96,7 @@ export class ChangeDeployments {
   /** Erases the key. The row stays, because calls belong to it. */
   async delete(id: string): Promise<void> {
     await this.#change(async (tx) => {
-      const row = await findRow(tx, id);
+      const row = await findRow(tx, this.deployments.offered, id);
       if (!row) throw notFound();
       if (row.platform === LOCAL) {
         throw new ProblemException(

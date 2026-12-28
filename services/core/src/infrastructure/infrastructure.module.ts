@@ -1,4 +1,5 @@
 import { type DynamicModule, Global, Module } from "@nestjs/common";
+import { timeLimit } from "@vie/infrastructure";
 import type { CoreSettings } from "../settings.js";
 import { Database } from "./database.js";
 import { AiService, ImageService } from "./internal-services.js";
@@ -37,7 +38,12 @@ export class InfrastructureModule {
           provide: AiService,
           useFactory: () =>
             // The page waits for this answer, so do not wait long.
-            new AiService({ ...calls, to: "ai", baseUrl: options.AI_URL, timeoutMs: 3_000 }),
+            new AiService({
+              ...calls,
+              to: "ai",
+              baseUrl: options.AI_URL,
+              timeoutMs: timeLimit(3_000),
+            }),
         },
       ],
       exports: [Database, RedisConnection, ImageService, AiService],

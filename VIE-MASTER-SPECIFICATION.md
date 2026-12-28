@@ -842,6 +842,7 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 |---|---|---|---|---|
 | `images` | Yes | status, storage_key, original_name, content_type, size_bytes, width, height, sha256, rejected_reason, delete_after | Organization and time, organization and sha256, delete_after | M2 |
 | `image_derivatives` | Yes | image_id, kind (model, display, thumbnail), storage_key, width, height, size_bytes | Unique image and kind | M2 |
+| `stored_files`, `stored_file_pieces` | | storage_key, size_bytes, and the content in pieces of 1 MB. Only used with `IMAGE_STORAGE=database` | Unique key | M2 |
 
 ## 12.6 AI
 
@@ -1161,9 +1162,13 @@ Every module has the shape in [Code structure](docs/architecture/CODE-STRUCTURE.
 | `CORE_DATABASE_URL` and the same for Image and AI | The running service. It cannot change the structure of its database. |
 | `CORE_MIGRATION_DATABASE_URL` and the same for Image and AI | Only for migrations |
 | `REDIS_URL` | Messages and queues |
-| `IMAGE_STORAGE_DIR` | Folder for photos |
+| `IMAGE_STORAGE` | Where photos are kept: `disk`, or `database` for a server that does not keep its files |
+| `IMAGE_STORAGE_DIR` | Folder for photos, only for `disk` |
 | `INTERNAL_AUTH_SECRET`, `IMAGE_LINK_SECRET` | Random values that sign internal calls and file links |
-| `LOCAL_AI_URL` | The server of the two local AIs |
+| `LOCAL_AI_URL` | The server of the two local AIs. Without it, VIE has no local AI |
+| `CORE_PUBLIC_HOST` | The name of a VIE that people open through the internet, only behind a password |
+| `TIME_LIMIT_FACTOR` | From 1 to 10. How much longer the services wait for each other on a slow processor. Normally 1 |
+| `VIE_PASSWORD` | The password that the web app then asks for |
 | `OLLAMA_URL` | Ollama on this computer |
 | `AI_KEYS_SECRET` | Random value that encrypts the saved keys of AI platforms. Only for the AI service. Never change it, because the saved keys could not be opened. |
 
@@ -1218,7 +1223,7 @@ Each milestone ends with something a person can see and test. Do not start the n
 - An AI can be added and chosen without a code change or a restart, and its key cannot be read in the database, an answer or a log.
 - VIE starts from the shared file on an empty computer, and the file holds no keys, settings or photos.
 
-M2 and M3 accept connections only from the computer they run on, and use one test organization. There is no sign-in yet.
+M2 and M3 accept connections only from the computer they run on, and use one test organization. There is no sign-in yet. The one exception is a free [test version on Render](docs/deployment/RENDER.md), for showing VIE with test photos. It asks for one password before anything else, has no local AI, and keeps its photos in PostgreSQL. It does not replace M7.
 
 ## New interface, between M2 and M3
 
@@ -1317,7 +1322,7 @@ The owner approved this on December 28, 2026, so that people can use VIE for any
 
 **Result:** three to five invited companies use VIE online.
 
-- Hosting for all services, hosted file storage and a secret store.
+- Hosting for all services, hosted file storage and a secret store. The [test version on Render](docs/deployment/RENDER.md) is too small for this.
 - Backups, monitoring, alerts and error reporting.
 - Two-step sign-in, photo deletion rules and organization deletion.
 - Admin screens. For AI models: health, prices, limits and customer photos allowed. The rest exists since M2.

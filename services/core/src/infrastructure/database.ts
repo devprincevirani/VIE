@@ -1,6 +1,6 @@
 import { Logger, type OnApplicationShutdown } from "@nestjs/common";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { inOrganization } from "@vie/infrastructure";
+import { inOrganization, timeLimit } from "@vie/infrastructure";
 import { ProblemException } from "@vie/service-kit";
 import { type Prisma, PrismaClient } from "../generated/prisma/client.js";
 
@@ -16,10 +16,11 @@ export class Database implements OnApplicationShutdown {
       adapter: new PrismaPg({
         connectionString: url,
         max: poolSize,
-        connectionTimeoutMillis: 1_500,
+        connectionTimeoutMillis: timeLimit(1_500),
         // Also drops a connection that has gone silent, so it cannot block the pool.
-        query_timeout: 5_000,
+        query_timeout: timeLimit(5_000),
       }),
+      transactionOptions: { maxWait: timeLimit(2_000) },
       errorFormat: "minimal",
     });
   }

@@ -29,8 +29,10 @@ export const modelCopyLinksResponseSchema = z.object({
 export type ModelCopyLinksResponse = z.infer<typeof modelCopyLinksResponseSchema>;
 
 /** Answer of GET ai:/internal/v1/local-ai. Needs no database. */
-export const localAiResponseSchema = aiModelSchema.pick({
-  available: true,
-  unavailable_reason: true,
-});
+export const localAiResponseSchema = aiModelSchema
+  .pick({ available: true, unavailable_reason: true })
+  .extend({
+    /** False on a server without a local AI. Then nothing is wrong, but "available" is false too. */
+    used: z.boolean(),
+  });
 export type LocalAiResponse = z.infer<typeof localAiResponseSchema>;

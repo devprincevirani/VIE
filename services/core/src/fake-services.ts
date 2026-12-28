@@ -231,7 +231,11 @@ async function runAiRoute(
   switch (`${method} ${path.replace("/internal/v1", "").replace(id || " ", ":id")}`) {
     case "GET /local-ai": {
       const local = fake.aiModels.find(({ platform }) => platform === "local");
-      return { available: local?.available, unavailable_reason: local?.unavailable_reason };
+      return {
+        used: local !== undefined,
+        available: local?.available ?? false,
+        unavailable_reason: local?.unavailable_reason ?? null,
+      };
     }
     case "GET /ai-models":
       return { items: fake.aiModels, platforms: PLATFORMS };
@@ -243,6 +247,7 @@ async function runAiRoute(
         model,
         model_name: model,
         has_key: key !== undefined,
+        is_active: !fake.aiModels.some((each) => each.is_active),
       });
       if (key) fake.keys.set(created.id, key);
       return created;

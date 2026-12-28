@@ -1,5 +1,7 @@
 import { type AiModel } from "@vie/contracts";
+import { ButtonLink } from "../../ui/button";
 import { Notice } from "../../ui/notice";
+import { EmptyState } from "../../ui/page";
 import { describeLoading, whereThePhotoGoes } from "../ai-models/describe-ai";
 import { ChoiceCard, ChoiceSection } from "./choice-cards";
 import { type AiState } from "./use-chosen-ai";
@@ -24,7 +26,7 @@ export function AiPicker({ id, items, chosen, state, disabled, onChoose }: AiPic
       title="AI for your photos"
       link={{ href: "/ai-models", name: "Add or change AI" }}
       disabled={disabled}
-      cardsClassName="min-h-34"
+      cardsClassName={state.name === "empty" ? "" : "min-h-34"}
       cards={items?.map(({ id, ai, platform_name, model_name, note }) => (
         <ChoiceCard
           key={id}
@@ -43,6 +45,13 @@ export function AiPicker({ id, items, chosen, state, disabled, onChoose }: AiPic
       ))}
     >
       <div role="status">
+        {state.name === "empty" && (
+          <EmptyState text="VIE has no AI yet. Add one, and it can look at your photos.">
+            <ButtonLink href="/ai-models" icon="plus">
+              Add AI
+            </ButtonLink>
+          </EmptyState>
+        )}
         {state.name === "checking" && <p className="pt-3 text-ink-soft">Looking for your AIs…</p>}
         {state.name === "ready" && loading !== null && (
           <p className="pt-3 text-ink-soft">{loading}</p>
