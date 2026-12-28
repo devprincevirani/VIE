@@ -6,7 +6,6 @@ import {
 import { describe, expect, it } from "vitest";
 import { asExtract, copyOf, NEW_TEMPLATE, textOf } from "./copy-template";
 import { BUILT_IN, CAR, CAR_TASK } from "./fake-templates";
-import { readStructure } from "./read-structure";
 
 describe("a copy of a list of objects", () => {
   it("asks for the same objects, with a place and the same choices", () => {
@@ -63,9 +62,8 @@ describe("a copy of a list of objects", () => {
 
 describe("the text in the editor", () => {
   it("says the same as the saved template", () => {
-    const text = textOf(CAR);
-    expect(text.instructions).toBe(CAR_TASK.instructions);
-    expect(readStructure(text.example).shape).toEqual(CAR_TASK.answer);
+    const { instructions, answer } = textOf(CAR);
+    expect({ type: "extract", instructions, answer }).toEqual(CAR_TASK);
   });
 
   it("gives a copy a name that is free and not too long", () => {
@@ -76,8 +74,8 @@ describe("the text in the editor", () => {
   });
 
   it("starts with an example that works", () => {
-    const { shape } = readStructure(NEW_TEMPLATE.example);
-    const body = { name: "Test", task: { type: "extract", instructions: "Look.", answer: shape } };
+    const { answer } = NEW_TEMPLATE;
+    const body = { name: "Test", task: { type: "extract", instructions: "Look.", answer } };
     expect(createRecognitionProfileRequestSchema.safeParse(body).success).toBe(true);
   });
 });

@@ -19,7 +19,8 @@ export function makeCsv(objects: Pick<NumberedObject, "number" | "object">[]): s
     ...objects.map(({ number, object: { label, attributes, box, confidence } }) => [
       number,
       label,
-      ...names.map((name) => attributes[name] ?? ""),
+      // A person can also call a field "constructor", which every object seems to have.
+      ...names.map((name) => (Object.hasOwn(attributes, name) ? (attributes[name] ?? "") : "")),
       box.x,
       box.y,
       box.width,
@@ -33,6 +34,7 @@ export function makeCsv(objects: Pick<NumberedObject, "number" | "object">[]): s
 function toCell(value: string | number): string {
   if (typeof value === "number") return String(value);
   // A spreadsheet runs text that begins like this as a formula. The AI wrote it, so nobody checked it.
-  const text = /^[=+\-@\t\r\n]/.test(value) ? `'${value}` : value;
+  const isNumber = /^-?\d+(\.\d+)?$/.test(value);
+  const text = /^[=+\-@\t\r\n]/.test(value) && !isNumber ? `'${value}` : value;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }

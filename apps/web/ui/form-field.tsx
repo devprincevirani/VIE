@@ -4,7 +4,7 @@ export const INPUT =
   "min-h-11 w-full rounded-control border border-edge bg-card px-3 aria-invalid:border-2 aria-invalid:border-bad disabled:opacity-60";
 
 interface FormFieldProps {
-  label: string;
+  label: React.ReactNode;
   hint?: React.ReactNode;
   error: string | undefined;
   children: (control: {

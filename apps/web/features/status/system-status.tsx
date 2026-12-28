@@ -106,7 +106,7 @@ function WhatToDo({ steps }: { steps: Step[] }) {
             {command !== undefined && (
               <>
                 {" "}
-                <code className="inline-block rounded-code bg-card px-2 py-1 font-mono text-small text-ink select-all">
+                <code className="inline-block rounded-code bg-card px-2 py-1 font-mono text-small text-ink select-all wrap-anywhere">
                   {command}
                 </code>
               </>

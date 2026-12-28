@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({
 const LIST = "/api/v1/recognition-profiles";
 const ONE = `${LIST}/${CAR.id}`;
 const PROMPT = "What should the AI do?";
-const ANSWER = "What should the answer look like?";
+const JSON_TEXT = "Example in JSON";
 
 let detail: RecognitionProfileDetail;
 /** What each address answers, such as "POST /api/v1/recognition-profiles". */
@@ -71,8 +71,9 @@ describe("a new template", () => {
     type("Name", " Car damage ");
     type("Description (optional)", "Finds damage on a car.");
     type(PROMPT, "List the damage of this car.");
+    await press("JSON");
     type(
-      ANSWER,
+      JSON_TEXT,
       `{"can_drive": true, "damages": [
         {"part": "the damaged part", "severity": "low | medium | high", "place": "box"}
       ]}`,
@@ -132,11 +133,100 @@ describe("a new template", () => {
   });
 });
 
+describe("the fields of the answer", () => {
+  it("make a template without JSON, and show what comes back", async () => {
+    await openNew();
+    type("Name", "Car damage");
+    type(PROMPT, "List the damage of this car.");
+    type("Name: field 1", "can_drive");
+    type("Kind: can_drive", "yes_no");
+    type("What belongs here (optional): can_drive", "");
+    type("Name: field 2", "damages");
+    type("Name: field 1 in damages", "part");
+    type("What belongs here (optional): part in damages", "the damaged part");
+    type("Name: field 2 in damages", "severity");
+    type("Choices: severity in damages", "low, medium,high");
+    const example = screen.getByRole("region", { name: "What you get back" }).textContent;
+    expect(example).toContain(`"severity": "low | medium | high"`);
+    await press("Save");
+    expect(requests[0]?.body).toMatchObject({ task: CAR_TASK });
+  });
+
+  it("can be added, moved and removed with the keyboard in the right place", async () => {
+    await openNew();
+    await press("Add field to objects");
+    expect(document.activeElement).toBe(field("Name: field 4 in objects"));
+    type("Name: field 4 in objects", "color");
+    await press("Move up: color in objects");
+    expect(names()).toEqual(["summary", "objects", "name", "condition", "color", "place"]);
+    expect(document.activeElement).toBe(button("Move up: color in objects"));
+    await press("Move up: objects");
+    expect(document.activeElement).toBe(button("Move up: objects"));
+    expect(button("Move up: objects").getAttribute("aria-disabled")).toBe("true");
+
+    await press("Remove: objects");
+    expect(document.activeElement).toBe(field("Name: field 1"));
+    await press("Remove: summary");
+    expect(document.activeElement).toBe(button("Add field"));
+    await press("Save");
+    expect(screen.getByText("The answer has a part without fields.")).toBeTruthy();
+  });
+
+  it("show each message until its field is good", async () => {
+    await openNew();
+    type("Name", "Cars");
+    type(PROMPT, "Look at the car.");
+    await press("Add field");
+    type("Kind: summary", "choice");
+    await press("Save");
+    expect(requests).toEqual([]);
+    expect(document.activeElement).toBe(field("Choices: summary"));
+    expectError("Name: field 3", "A field needs a name.");
+    type("Choices: summary", "good, bad");
+    expect(field("Choices: summary").getAttribute("aria-invalid")).toBe("false");
+    expectError("Name: field 3", "A field needs a name.");
+    type("Name: field 3", "summary");
+    expect(screen.getByText("Two fields have the same name.")).toBeTruthy();
+    type("Name: field 3", "color");
+    await press("Save");
+    expect(requests).toHaveLength(1);
+  });
+
+  it("can be a list, with simple items or with fields", async () => {
+    await openNew();
+    type("Name", "Cars");
+    type(PROMPT, "Look at the car.");
+    await press("A list");
+    expect(names()[0]).toBe("summary");
+    type("Each item is: the answer", "text");
+    expect(names()).toEqual([]);
+    type("What belongs here (optional): the answer", "a color");
+    await press("Save");
+    expect(requests[0]?.body).toMatchObject({
+      task: { answer: { kind: "list", item: { kind: "text", hint: "a color" } } },
+    });
+  });
+
+  it("wait until a mistake in the JSON is gone", async () => {
+    await openNew();
+    await press("JSON");
+    type(JSON_TEXT, `{"color": "text"`);
+    await press("Fields");
+    expect(screen.getByText(/^Correct the JSON first.*closing }/)).toBeTruthy();
+    expect(field(JSON_TEXT).value).toBe(`{"color": "text"`);
+    type(JSON_TEXT, `{"color": "text"}`);
+    expect(screen.queryByText(/^Correct the JSON first/)).toBeNull();
+    await press("Fields");
+    expect(names()).toEqual(["color"]);
+  });
+});
+
 describe("what VIE understood", () => {
   it("follows the example in plain words", async () => {
     await openNew();
+    await press("JSON");
     type(
-      ANSWER,
+      JSON_TEXT,
       `{"total": 3, "safe": true, "tags": ["text"], "damages": [{"part": "the damaged part", "severity": "how bad: low | high", "place": "box"}]}`,
     );
     await wait(READ_AFTER_MS);
@@ -157,23 +247,23 @@ describe("what VIE understood", () => {
     ]);
   });
 
-  it("says what is wrong with the JSON, and keeps the last good fields", async () => {
+  it("says what is wrong with the JSON, and shows no old fields", async () => {
     await openNew();
-    type(ANSWER, `{"color": "text"}`);
+    await press("JSON");
+    type(JSON_TEXT, `{"color": "text"}`);
     await wait(READ_AFTER_MS);
-    type(ANSWER, `{"color": "text"`);
+    type(JSON_TEXT, `{"color": "text"`);
     await wait(READ_AFTER_MS);
     const preview = screen.getByRole("region", { name: "VIE does not understand this yet" });
     const shown = within(preview).getByRole("status").textContent;
     expect(shown).toMatch(/closing }/);
-    const old = within(preview).getByText("color").closest("[aria-hidden=true]");
-    expect(old?.classList.contains("opacity-50")).toBe(true);
+    expect(within(preview).queryByText("color")).toBeNull();
 
     type("Name", "Cars");
     type(PROMPT, "Look at the car.");
     await press("Save");
-    expectError(ANSWER, shown);
-    expect(document.activeElement).toBe(field(ANSWER));
+    expectError(JSON_TEXT, shown);
+    expect(document.activeElement).toBe(field(JSON_TEXT));
     expect(requests).toEqual([]);
   });
 });
@@ -184,7 +274,8 @@ describe("a copy", () => {
     await openNew();
     expect(field("Name").value).toBe("Home copy");
     expect(field(PROMPT).value).toContain("- window: A window with its frame.");
-    expect(field(ANSWER).value).toContain(`"label": "window | ceiling_light"`);
+    await press("JSON");
+    expect(field(JSON_TEXT).value).toContain(`"label": "window | ceiling_light"`);
     await press("Save");
     expect(requests.at(-1)).toMatchObject({
       address: `POST ${LIST}`,
@@ -223,6 +314,7 @@ describe("a saved template", () => {
 
   it("does not save a text without changes, but still opens the photo page", async () => {
     await openSaved();
+    await press("JSON");
     await press("Save");
     expect(screen.getByText(/^Nothing changed/)).toBeTruthy();
     await press("Save and try on a photo");
@@ -278,8 +370,10 @@ async function openSaved() {
   await wait(0);
 }
 
+const button = (name: string) => screen.getByRole("button", { name });
+
 async function press(name: string) {
-  fireEvent.click(screen.getByRole("button", { name }));
+  fireEvent.click(button(name));
   await wait(0);
 }
 
@@ -290,6 +384,10 @@ function field(label: string) {
 function type(label: string, value: string) {
   fireEvent.change(field(label), { target: { value } });
 }
+
+/** The names of the fields, from top to bottom. */
+const names = () =>
+  screen.queryAllByLabelText<HTMLInputElement>(/^Name: /).map(({ value }) => value);
 
 function versions() {
   return screen.getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent);

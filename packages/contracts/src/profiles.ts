@@ -6,7 +6,9 @@ const profileName = z
   .string()
   .trim()
   .min(1, "Give the template a name.")
-  .max(60, "Use at most 60 characters.");
+  .max(60, "Use at most 60 characters.")
+  // Two names that look the same would only confuse people.
+  .regex(/^[^\p{C}]*$/u, "The name has an invisible character. Type it again.");
 const description = z.string().trim().max(200, "Use at most 200 characters.");
 
 /** What VIE looks for in a photo, and what the answer looks like. */

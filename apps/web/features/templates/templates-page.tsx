@@ -123,7 +123,7 @@ function SavedCard({
   const { id, name, is_built_in } = template;
   const label = <span className="sr-only">: {name}</span>;
   return (
-    <TemplateCard template={template} badge={is_built_in && <Badge>Comes with VIE</Badge>}>
+    <TemplateCard template={template} badge={is_built_in && <Badge>From VIE</Badge>}>
       <ButtonLink href={`/?template=${id}`} icon="photo">
         Use on a photo{label}
       </ButtonLink>

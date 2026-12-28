@@ -62,7 +62,7 @@ export async function createRow(
 export async function describeModel(tx: DatabaseTransaction, platform: Platform, model: string) {
   const known = platform.knownModels[model];
   const provider_name = { provider: platform.name ?? platform.id, name: known?.name ?? model };
-  const details = { license: known?.license ?? "unknown", capabilities: ["detect"] };
+  const details = { license: known?.license ?? "unknown", capabilities: ["detect", "extract"] };
   const { id: modelId } = await tx.model.upsert({
     where: { provider_name },
     create: { ...provider_name, ...details },

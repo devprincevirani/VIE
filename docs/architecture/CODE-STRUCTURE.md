@@ -130,3 +130,24 @@ Abstract Factory, Bridge, Composite, CQRS, Event Sourcing, Flyweight, Memento, P
 ## Adding an AI provider
 
 Follow [Provider abstraction](PROVIDER-ABSTRACTION.md#adding-a-provider). Nothing outside the AI service changes.
+
+## Adding a ready-made template
+
+A ready-made template is only data. The words of a subject, such as "vehicle", belong in its file and nowhere else in the code.
+
+1. Copy a file in `services/core/src/modules/profiles/ready-made/`, such as `receipt.ts`, and change it. `shapes.ts` there has a short name for each kind of field.
+2. Add it to the list in `index.ts` there. The page **Templates** shows them in this order.
+3. Add its name to `ready-made.test.ts`. The tests also check that it is short enough for the local AI: at most 600 characters and 10 fields.
+4. Try it on a real photo with the local AI.
+
+A person who added the template before keeps their own copy, so a later change of the file does not reach them.
+
+## Adding a kind of task
+
+VIE has two: `detect` finds objects from a list, and `extract` gives an answer that a person designed. Most new subjects need a template, not a new kind of task.
+
+1. Add what the task needs and what it gives back to `packages/contracts/src/vision.ts`.
+2. Add a case to `prepareTask` in `services/ai/src/adapters/prepare-task.ts`: the instructions, the JSON Schema and the function that reads the answer. The type check fails until the case is there. The adapters do not change.
+3. In Core, decide in `analyses/use-cases/complete-step.ts` which part of the result it fills. Add its name to `task` in `packages/contracts/src/analysis.ts`, for the list of analyses.
+4. Show it in the web app, in `features/analyses/`.
+5. Test the reader with good, bad and cut off answers.

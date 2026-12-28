@@ -97,6 +97,38 @@ describe("finding the answer in the text", () => {
     expect(read(`[${JSON.stringify(kitchen)}, {"room": "ha`, rooms)).toBeNull();
   });
 
+  it("finds the list in the layer that VIE asked for, whatever stands next to it", () => {
+    const things = list(group({ items: simple("text"), name: simple("text") }));
+    const one = { items: "a", name: "b" };
+    expect(read({ items: [one], extra: 1 }, things)).toEqual([one]);
+    expect(read(one, things)).toEqual([one]);
+    const rooms = list(group({ name: simple("text"), summary: simple("text") }));
+    const answer = { summary: "one", items: [{ name: "a" }] };
+    expect(read(answer, rooms)).toEqual([{ name: "a", summary: null }]);
+    const boxes = list(group({ name: simple("text"), items: list(simple("text")) }));
+    expect(read({ name: "empty", items: [] }, boxes)).toEqual([{ name: "empty", items: [] }]);
+  });
+
+  it("takes the last answer, not a plan, a copy of the format or a part of a sentence", () => {
+    const count = group({ count: simple("number"), color: simple("text") });
+    const three = { count: 3, color: null };
+    expect(read('<think>Maybe {"count": 2}? No.</think>{"count": 3}', count)).toEqual(three);
+    expect(read('Format: {"count": 1, "color": "..."} {"count": 3}', count)).toEqual(three);
+    expect(read('{"count": 3} as {"count": null, "color": "..."}', count)).toEqual(three);
+    expect(read('{"count": 2} {"count": 3', count)).toBeNull();
+    expect(read('{"count": 2} {"count": 3,}', count)).toBeNull();
+    const names = list(simple("text"));
+    expect(read('I start with []. {"items": ["a"]} I never use [].', names)).toEqual(["a"]);
+    expect(read('Maybe ["a"]? No: {"items": []}', names)).toEqual([]);
+  });
+
+  it("does not call a wrong answer an empty one", () => {
+    const names = list(group({ name: simple("text") }));
+    expect(read({ name: ["a", "b"] }, names)).toBeNull();
+    expect(read({ items: [{ name: { first: "a" } }] }, names)).toBeNull();
+    expect(read({ items: [{ name: "" }] }, names)).toEqual([]);
+  });
+
   it("stays fast with many brackets", () => {
     const startedAt = performance.now();
     for (const text of ["[".repeat(200_000), "[a ".repeat(200_000), '{"a":'.repeat(100_000)]) {

@@ -4,7 +4,7 @@ VIE turns photos into structured data that other software can use.
 
 A company sends a photo and says what it wants to know. VIE asks one or more AI models, checks the answer, and returns it in one standard format. People can correct the results, and those corrections show how accurate VIE really is.
 
-> **Status:** M2, the first analysis, is done. You can upload a photo and see what the AI found, on your own computer. There is no sign-in yet, so VIE answers only on the computer where it runs.
+> **Status:** M2, the first analysis, is done. You can upload a photo and see what the AI found, on your own computer. You can also make templates, which say what to look for and which JSON you get back. There is no sign-in yet, so VIE answers only on the computer where it runs.
 
 ## Example
 
@@ -28,7 +28,7 @@ A renovation company sends a photo of a kitchen. VIE returns data like this, sho
 }
 ```
 
-Renovation is the first industry. What VIE looks for is set in a **recognition profile**, not in the code, so other industries can be added later.
+Renovation is the first industry. What VIE looks for is set in a **recognition profile**, not in the code. In the web app it is called a **template**, and you can make your own for any other subject.
 
 ## What it will do
 
@@ -70,9 +70,10 @@ Main technology: Next.js, NestJS, TypeScript, PostgreSQL, Redis, and Python for 
 | M1 | Foundation: the project runs with one command | Done |
 | M2 | Upload a photo and see what the AI of your choice found | Done |
 | | New interface: results in 3D, and new pages from one file. Added before M3. | Built |
+| | Templates: your own instructions and your own JSON. The first part of M5, added before M3. | Built |
 | M3 | Accuracy test on real photos, then decide whether to continue | Planned |
 | M4 | Accounts, roles and API keys | Planned |
-| M5 | Recognition profiles and public API | Planned |
+| M5 | The rest of recognition profiles, and the public API | Planned |
 | M6 | Human review and quality checks | Planned |
 | M7 | Online hosting and private beta | Planned |
 | M8 | Specialized models, where they are needed | Planned |
@@ -108,6 +109,38 @@ You can save several, and exactly one is active. Choose a model that can read ph
 
 If the active AI does not work, VIE says so. It never changes to another one by itself.
 
+### Make a template
+
+A template says what VIE looks for and which JSON you get back. Open the page **Templates**. You can add a ready-made one: vehicle damage, shop shelf, property listing, site safety or receipt. Or press **New template**:
+
+1. Write what the AI should do, as you would say it to a person.
+2. Show what the answer should look like, with an example in JSON. You can also fill in a form with the fields, or paste a JSON Schema.
+3. Press **Save and try on a photo**.
+
+```json
+{
+  "vehicle_type": "car | van | motorcycle",
+  "safe_to_drive": true,
+  "damages": [
+    { "part": "which part is damaged", "severity": "low | medium | high", "place": "box" }
+  ]
+}
+```
+
+| In the example | The AI gives |
+|---|---|
+| `"which part is damaged"` | Text. Your sentence tells the AI what to write. |
+| `"low \| medium \| high"` | One of these |
+| `true`, `3` | Yes or no, a number |
+| `"box"` | The place, which VIE also draws on the photo |
+| `[ ]` | A list. Write one item, and the AI adds as many as it finds. |
+
+You get exactly these fields back, in `data` of the result. A field is `null` when the photo does not show it. VIE makes sure of the form, not that every answer is right.
+
+Every change of the instructions or the fields makes a new version. Old results keep theirs, and you can go back. The template **Renovation** cannot be changed, but you can make a copy. With the local AI, short instructions with a few fields work best.
+
+VIE is not made to recognize who a person is, to give medical advice or to read identity cards. Do not make templates for that.
+
 ## Developing it
 
 You need [Node.js 26](https://nodejs.org), [pnpm 12](https://pnpm.io) and [Docker Desktop](https://www.docker.com/products/docker-desktop/). Open Docker Desktop first, then run:
@@ -124,6 +157,7 @@ The first start also downloads the AI model (1.3 GB). Then open http://localhost
 |---|---|
 | http://localhost:3001 | Analyze a photo |
 | http://localhost:3001/analyses | History: every analyzed photo |
+| http://localhost:3001/templates | Templates: what VIE looks for, and the JSON you get back |
 | http://localhost:3001/ai-models | The AI that VIE uses |
 | http://localhost:3001/status | Whether every part of VIE works |
 | http://localhost:3001/components | Every part of the interface. Only with `pnpm dev`. |

@@ -26,12 +26,20 @@ const fieldName = z
   .string()
   .min(1, "A field needs a name.")
   .max(64, "Use at most 64 characters for the name of a field.")
-  .regex(/^[^\p{C}"\\]+$/u, "The name of a field has a character that VIE cannot use.")
+  // Persian and Hindi words can need the two invisible characters at the end.
+  .regex(
+    /^(?:[^\p{C}"\\]|\u200c|\u200d)+$/u,
+    "The name of a field has a quote, a backslash or an invisible character. Type it again.",
+  )
   .refine((name) => name.trim() === name, "Remove the spaces around the name of the field.")
   .refine((name) => name !== "__proto__", "VIE cannot use this name for a field.")
   // JavaScript puts such names first, so the fields would lose their order.
   .refine((name) => !/^\d+$/.test(name), "The name of a field needs more than digits.");
-const choice = z.string().trim().min(1, "A choice is empty.").max(100);
+const choice = z
+  .string()
+  .trim()
+  .min(1, "A choice is empty.")
+  .max(100, "Use at most 100 characters for a choice.");
 
 /** Not a recursive schema, so nobody can send one that is endlessly deep. */
 function shapeWithin(levels: number): z.ZodType<AnswerShape> {
@@ -41,11 +49,15 @@ function shapeWithin(levels: number): z.ZodType<AnswerShape> {
     hint,
     choices: z
       .array(choice)
-      .min(1)
+      .min(1, "Write at least one choice.")
       .max(50, "Use at most 50 choices for a field.")
       .refine((all) => new Set(all).size === all.length, "A choice is there twice."),
   });
-  if (levels === 1) return z.discriminatedUnion("kind", [simple, choices]);
+  if (levels === 1) {
+    return z.discriminatedUnion("kind", [simple, choices], {
+      error: `Use at most ${MAX_LEVELS} levels of groups and lists.`,
+    });
+  }
   const inner = shapeWithin(levels - 1);
   return z.discriminatedUnion("kind", [
     simple,
@@ -57,7 +69,7 @@ function shapeWithin(levels: number): z.ZodType<AnswerShape> {
       fields: z
         .array(z.object({ name: fieldName, shape: inner }))
         .min(1, "The answer has a part without fields.")
-        .max(MAX_ANSWER_FIELDS)
+        .max(MAX_ANSWER_FIELDS, `Use at most ${MAX_ANSWER_FIELDS} fields.`)
         .refine(
           (fields) => new Set(fields.map(({ name }) => name)).size === fields.length,
           "Two fields have the same name.",

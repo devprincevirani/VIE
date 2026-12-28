@@ -42,3 +42,11 @@ it("never gives a spreadsheet something that runs as a formula", () => {
   const [, line] = csv(object('=HYPERLINK("http://example.com","Open")'));
   expect(line).toMatch(/^1,"'=HYPERLINK\(""http/);
 });
+
+it("keeps negative numbers, and knows a field that every object seems to have", () => {
+  const attributes = { constructor: "-5", formula: "-5+1" };
+  const lines = csv(object("a"), object("b", attributes));
+  expect(lines[1]).not.toContain("function");
+  expect(lines[2]).toContain(",-5,");
+  expect(lines[2]).toContain("'-5+1");
+});

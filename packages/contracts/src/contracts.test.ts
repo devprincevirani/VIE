@@ -113,7 +113,7 @@ describe("answer contract", () => {
     [
       "a new line in a name",
       group(["a\nb", text]),
-      "The name of a field has a character that VIE cannot use.",
+      "The name of a field has a quote, a backslash or an invisible character. Type it again.",
     ],
     [
       "a long name",

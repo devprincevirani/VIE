@@ -17,8 +17,12 @@ type Value = string | number | boolean | Box | null | Value[] | { [name: string]
 /**
  * Reads the answer that a person designed from the text of a model. The result is built from the
  * shape, so it has every field and nothing else. Returns null when the text has no usable answer.
+ * The last answer counts, because some models write a plan or a draft first. A less complete one
+ * after it does not.
  */
 export function readAnswer(text: string, shape: AnswerShape, order: BoxOrder): AnswerData | null {
+  let best: AnswerData | null = null;
+  let bestSize = 0;
   let position = 0;
   while (position < text.length) {
     if (!startsJson(text, position)) {
@@ -28,12 +32,30 @@ export function readAnswer(text: string, shape: AnswerShape, order: BoxOrder): A
     // A part of a broken or cut off answer can look like a whole one, so nothing inside is used.
     const end = findEnd(text, position);
     if (end === undefined) return null;
-    const answer = readRoot(parseAt(text, position)?.json, shape, order);
-    if (answer) return answer;
+    const json = parseAt(text, position)?.json;
+    const answer = readRoot(json, shape, order);
+    if (json === undefined) best = null;
+    else if (answer) {
+      const size = countGiven(json, shape);
+      const isBetter = saysSomething(answer, json) && (size >= bestSize || isEmpty(best as Value));
+      if (best === null || isBetter) [best, bestSize] = [answer, size];
+    }
     position = end;
   }
-  return null;
+  return best;
 }
+
+/** How many of the wanted fields the model answered, also with null. */
+function countGiven(json: object, shape: AnswerShape): number {
+  if (shape.kind !== "group") return 0;
+  const given = findGroup(json, shape.fields, MAX_LAYERS) ?? {};
+  const values = shape.fields.map(({ name }) => findField(given, name, shape.fields));
+  return values.filter((value) => value !== undefined && !isCopied(value)).length;
+}
+
+/** False for a copy of the format, and for a "[]" in a sentence. {"items": []} is a real answer. */
+const saysSomething = (answer: AnswerData, json: object): boolean =>
+  !isEmpty(answer as Value) || (Array.isArray(answer) && !Array.isArray(json));
 
 /** Tells the start of JSON from a bracket in a sentence, such as "[the list]". */
 function startsJson(text: string, start: number): boolean {
@@ -49,8 +71,11 @@ function readRoot(json: unknown, shape: AnswerShape, order: BoxOrder): AnswerDat
     return group && readGroup(group, shape, order);
   }
   if (shape.kind !== "list") return null;
-  const items = findList(json, shape.item, order);
-  return items && readList(items, shape, order);
+  const given = findList(json, shape.item, order);
+  if (!given) return null;
+  const items = readList(given, shape, order);
+  // The model said something, but nothing of the right kind. That is not the same as "nothing found".
+  return items.length === 0 && !isBlank(given) ? null : items;
 }
 
 /** The object with the wanted fields. Some models put it in a list or in another object. */
@@ -67,7 +92,13 @@ function findList(json: unknown, item: AnswerShape, order: BoxOrder): unknown[] 
     Array.isArray(value) && isListOf(toItems(value, item, order), item, order);
   if (!isObject(json) || Array.isArray(json)) return fits(json) ? json : null;
   const fields = json as Fields;
-  const list = [fields.items, ...Object.values(fields)].find(fits);
+  // VIE asks for this layer. One item can also have an empty list with this name.
+  const isOwnList =
+    isBlank(fields.items) &&
+    item.kind === "group" &&
+    item.fields.some(({ name }) => name === "items");
+  if (fits(fields.items) && !isOwnList) return fields.items;
+  const list = Object.values(fields).find(fits);
   const isItem = item.kind === "group" && hasAnyField(fields, item.fields);
   // An item can have a list of its own. A layer around the list has nothing else in it.
   if (isItem && !(list && Object.keys(fields).length === 1)) return [fields];
@@ -146,6 +177,9 @@ function toItems(value: unknown, item: AnswerShape, order: BoxOrder): unknown[] 
   return Array.isArray(value) && !isOneBox ? value : [value];
 }
 
+/** Three dots are a copy of the format that VIE asked for. */
+const isCopied = (value: unknown): boolean => value === "..." || value === "…";
+
 function readText(value: unknown): string | null {
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (typeof value !== "string") return null;
@@ -156,7 +190,7 @@ function readText(value: unknown): string | null {
     .replaceAll("\0", "")
     .replace(/\p{Surrogate}/gu, "")
     .trim();
-  return text === "" || text === "null" ? null : text;
+  return text === "" || text === "null" || isCopied(text) ? null : text;
 }
 
 /** Such as "3", "1,250.50" or "$ 12.90". Not "12,5", because that can mean two things. */
@@ -221,6 +255,10 @@ function isEmpty(value: Value): boolean {
   if (Array.isArray(value)) return value.length === 0;
   return value === null || (typeof value === "object" && Object.values(value).every(isEmpty));
 }
+
+/** The same for what a model gave, before it is read. */
+const isBlank = (value: unknown): boolean =>
+  isObject(value) ? Object.values(value).every(isBlank) : readText(value) === null;
 
 /** The shape says what a value is, so the types below are certain. */
 function hasBox(value: Value, shape: AnswerShape): boolean {

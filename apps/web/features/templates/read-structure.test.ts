@@ -139,9 +139,10 @@ describe("a mistake", () => {
   it("about the size of the answer is explained", () => {
     const names = Array.from({ length: 61 }, (_, index) => [`field_${index}`, "text"]);
     expect(problemOf(JSON.stringify(Object.fromEntries(names)))).toBe("Use at most 60 fields.");
-    const tooDeep = "The answer has too many parts inside each other.";
-    expect(problemOf(`${"[".repeat(7)}1${"]".repeat(7)}`)).toContain(tooDeep);
-    expect(problemOf("[".repeat(100_000))).toBe(tooDeep);
+    expect(problemOf(`${"[".repeat(7)}1${"]".repeat(7)}`)).toBe(
+      "Use at most 6 levels of groups and lists.",
+    );
+    expect(problemOf("[".repeat(100_000))).toBe("The answer has too many parts inside each other.");
   });
 });
 

@@ -154,7 +154,10 @@ const list = (page: Page, name: "Your templates" | "Ready-made") =>
 const card = (area: Locator, name: string) =>
   area.getByRole("listitem").filter({ has: area.page().getByRole("heading", { name }) });
 
-const exampleField = (page: Page) => page.getByLabel("What should the answer look like?");
+/** New templates start with "Fields". */
+const openView = (page: Page, name: "Fields" | "JSON") =>
+  page.getByRole("button", { name, exact: true }).click();
+const exampleField = (page: Page) => page.getByLabel("Example in JSON");
 
 /** The first visit to a page may wait until the development server has built it. */
 const expectAddress = (page: Page, address: string) =>
@@ -193,7 +196,7 @@ test("shows the own templates and the ready-made ones", async ({ page }) => {
 
   // Nobody can change the one that comes with VIE, only copy it.
   const builtIn = card(list(page, "Your templates"), "Renovation");
-  await expect(builtIn).toContainText("Comes with VIE");
+  await expect(builtIn).toContainText("From VIE");
   await expect(builtIn).toContainText("Finds: wall, ceiling light");
   await expect(builtIn.getByRole("link", { name: /^Use on a photo/ })).toHaveAttribute(
     "href",
@@ -251,6 +254,7 @@ test("makes a template from a pasted example, and tries it on a photo", async ({
 
   await page.getByLabel("Name", { exact: true }).fill("My cars");
   await page.getByLabel("What should the AI do?").fill(TASK.instructions);
+  await openView(page, "JSON");
   await exampleField(page).fill(EXAMPLE);
   const understood = page.getByRole("region", { name: "VIE understood" });
   await expect(understood).toContainText("vehicleType one of: car, truck, bus");
@@ -263,17 +267,61 @@ test("makes a template from a pasted example, and tries it on a photo", async ({
   expect(core.sent).toEqual([{ name: "My cars", description: "", task: TASK }]);
 });
 
+test("makes a template from fields, with only the keyboard", async ({ page }) => {
+  const core = await fakeCore(page);
+  await page.goto("/templates/new");
+  await page.getByLabel("Name", { exact: true }).fill("My cars");
+  await page.getByLabel("What should the AI do?").fill(TASK.instructions);
+  await page.getByRole("button", { name: /^Remove ?: objects$/ }).press("Enter");
+  await expect(page.getByLabel("Name: field 1")).toBeFocused();
+
+  await page.getByRole("button", { name: "Add field" }).press("Enter");
+  await expect(page.getByLabel("Name: field 2")).toBeFocused();
+  await page.keyboard.type("vehicleType");
+  // Enter in a field must not save the template.
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Kind: vehicleType").selectOption("One of these choices");
+  await page.getByLabel("Choices: vehicleType").fill("car, truck");
+  await page.getByRole("button", { name: /^Move up ?: vehicleType$/ }).press("Enter");
+  await expect(page.getByRole("button", { name: /^Move up ?: vehicleType$/ })).toBeFocused();
+  await expect(page.getByRole("region", { name: "What you get back" })).toContainText(
+    '"vehicleType": "car | truck"',
+  );
+
+  // The other view has the same fields.
+  await openView(page, "JSON");
+  await expect(exampleField(page)).toHaveValue(/"vehicleType": "car \| truck",\n {2}"summary"/);
+  await openView(page, "Fields");
+  expect(core.sent).toEqual([]);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expectAddress(page, "/templates");
+  expect(core.sent[0]?.task).toMatchObject({
+    answer: {
+      kind: "group",
+      fields: [
+        { name: "vehicleType", shape: { kind: "choice", choices: ["car", "truck"] } },
+        { name: "summary", shape: { kind: "text" } },
+      ],
+    },
+  });
+});
+
 test("explains a broken example, and sends nothing until it is good", async ({ page }) => {
   const core = await fakeCore(page);
   await page.goto("/templates/new");
   await page.getByLabel("Name", { exact: true }).fill("My cars");
   await page.getByLabel("What should the AI do?").fill(TASK.instructions);
+  await openView(page, "JSON");
   const example = exampleField(page);
   await example.fill(BROKEN);
   const mistake = "Line 2: a comma or a closing } is missing.";
   await expect(
     page.getByRole("region", { name: "VIE does not understand this yet" }),
   ).toContainText(mistake);
+  // The fields would lose what they cannot read, so they do not open.
+  await openView(page, "Fields");
+  await expect(page.getByText("Correct the JSON first")).toContainText(mistake);
+  await expect(example).toHaveValue(BROKEN);
 
   const saveButton = page.getByRole("button", { name: "Save", exact: true });
   await saveButton.click();
@@ -303,9 +351,19 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expectGoodAtEverySize(page);
     });
 
-    test("a new template with mistakes", async ({ page }) => {
+    test("a new template with fields", async ({ page }) => {
       await fakeCore(page);
       await page.goto("/templates/new");
+      await page.getByRole("button", { name: "Add field to objects" }).click();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.getByText("A field needs a name.")).toBeVisible();
+      await expectGoodAtEverySize(page);
+    });
+
+    test("a new template with mistakes in its JSON", async ({ page }) => {
+      await fakeCore(page);
+      await page.goto("/templates/new");
+      await openView(page, "JSON");
       await page.getByText("What can I write here?").click();
       await exampleField(page).fill(BROKEN);
       await expect(

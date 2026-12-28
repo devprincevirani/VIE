@@ -388,13 +388,13 @@ for (const colorScheme of ["light", "dark"] as const) {
     for (const words of ["Vehicle typeCar", "Is drivableNo", "PlateNot visible", "NotesNone"]) {
       await expect(inWords).toContainText(words);
     }
-    // The numbers follow the names, so the door is number 2.
-    const door = page.getByRole("button", { name: "2 Show on photo" });
+    // The numbers follow the answer. For Renovation they follow the names.
+    const door = page.getByRole("button", { name: "1 Show on photo" });
     await door.click();
     await expect(door).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator('[data-tag="2"]')).toHaveText("2 Door");
-    await expect(page.locator('[data-box="2"]')).toHaveCSS("opacity", "1");
-    await expect(page.locator('[data-box="1"]')).toHaveCSS("opacity", "0.25");
+    await expect(page.locator('[data-tag="1"]')).toHaveText("1 Door");
+    await expect(page.locator('[data-box="1"]')).toHaveCSS("opacity", "1");
+    await expect(page.locator('[data-box="2"]')).toHaveCSS("opacity", "0.25");
     await expectGoodPage(page);
     await page.setViewportSize({ width: 320, height: 640 });
     await expectGoodPage(page);

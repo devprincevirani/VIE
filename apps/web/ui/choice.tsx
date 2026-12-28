@@ -27,7 +27,7 @@ export function Choice<Value extends string>({
           onClick={() => {
             onChange(option);
           }}
-          className="min-h-11 flex-1 cursor-pointer rounded-[0.4375rem] px-3.5 font-semibold whitespace-nowrap text-idle-ink transition-colors duration-150 hover:bg-card/60 aria-pressed:bg-signal aria-pressed:text-on-signal"
+          className="min-h-11 max-w-full flex-auto cursor-pointer rounded-[0.4375rem] px-3.5 font-semibold text-idle-ink transition-colors duration-150 hover:bg-card/60 aria-pressed:bg-signal aria-pressed:text-on-signal"
         >
           {name}
         </button>

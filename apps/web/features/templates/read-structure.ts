@@ -1,4 +1,6 @@
 import { type AnswerShape, answerSchema, countFields, MAX_ANSWER_FIELDS } from "@vie/contracts";
+import { type JsonValue as Value, MAX_NESTING, Mistake, TOO_DEEP } from "./json-value";
+import { isJsonSchema, readJsonSchema } from "./read-json-schema";
 
 /*
  * People show the answer they want with an example. A text in it says what belongs there:
@@ -8,20 +10,14 @@ import { type AnswerShape, answerSchema, countFields, MAX_ANSWER_FIELDS } from "
  * A "\" before "|", ":" or "\" makes it an ordinary character.
  */
 
-/** A Map shows when a field is there twice. */
-type Value = string | number | boolean | null | Value[] | Map<string, Value>;
-
-/** Its message is for the person who wrote the example. */
-class Mistake extends Error {}
-
-const TOO_DEEP = "The answer has too many parts inside each other.";
-
-/** Turns an example of the answer into its shape. Text around the example is fine. */
+/** Turns an example of the answer, or its JSON Schema, into its shape. Text around it is fine. */
 export function readStructure(
   text: string,
 ): { shape: AnswerShape; problem: null } | { shape: null; problem: string } {
   try {
-    return { shape: check(toShape(readExample(text), null)), problem: null };
+    const value = readExample(text);
+    const shape = isJsonSchema(value) ? readJsonSchema(value) : toShape(value, null);
+    return { shape: check(shape), problem: null };
   } catch (error) {
     if (error instanceof Mistake) return { shape: null, problem: error.message };
     throw error;
@@ -89,8 +85,7 @@ function parse(text: string, start: number): Value {
   };
 
   const readValue = (level: number): Value => {
-    // Far more than an answer can have. It keeps the browser from running out of memory.
-    if (level > 50) throw new Mistake(TOO_DEEP);
+    if (level > MAX_NESTING) throw new Mistake(TOO_DEEP);
     take(/\s*/y);
     if (text[at] === "{") {
       const fields = new Map<string, Value>();
@@ -272,17 +267,9 @@ function check(shape: AnswerShape): AnswerShape {
   }
   const result = answerSchema.safeParse(shape);
   if (result.success) return result.data;
-  const [issue] = result.error.issues;
-  const name = findName(shape, issue?.path ?? []);
-  throw new Mistake(`${name === "" ? "" : `"${name}": `}${explain(issue)}`);
-}
-
-function explain(issue: { code?: string; message: string } | undefined): string {
-  if (!issue || issue.code === "invalid_union") return TOO_DEEP;
-  // The only rule without words of its own.
-  return issue.message.startsWith("Too big")
-    ? "Use at most 100 characters for a choice."
-    : issue.message;
+  const [{ path, message } = { path: [], message: TOO_DEEP }] = result.error.issues;
+  const name = findName(shape, path);
+  throw new Mistake(`${name === "" ? "" : `"${name}": `}${message}`);
 }
 
 /** The deepest field on the way to a mistake, or "" outside a field. */

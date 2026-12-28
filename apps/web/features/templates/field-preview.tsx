@@ -2,48 +2,35 @@ import type { AnswerShape } from "@vie/contracts";
 import { useEffect, useId, useState } from "react";
 import { Notice } from "../../ui/notice";
 import { fieldsIn, hintOf, kindInWords } from "./describe-template";
-import { readStructure } from "./read-structure";
+import type { readStructure } from "./read-structure";
 
 /** While a person types, the JSON is almost never complete. */
 export const READ_AFTER_MS = 400;
 
-/** Shows how VIE understands the example, a moment after the last key. */
-export function FieldPreview({ example }: { example: string }) {
+/** Shows how VIE understands the JSON, a moment after the last key. */
+export function FieldPreview({ read }: { read: ReturnType<typeof readStructure> }) {
   const id = useId();
-  const [understood, setUnderstood] = useState(() => readStructure(example));
-  const [lastGood, setLastGood] = useState(understood.shape);
+  const [understood, setUnderstood] = useState(read);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      const next = readStructure(example);
-      setUnderstood(next);
-      if (next.shape) setLastGood(next.shape);
+      setUnderstood(read);
     }, READ_AFTER_MS);
     return () => {
       clearTimeout(timer);
     };
-  }, [example]);
+  }, [read]);
 
-  const { problem } = understood;
+  const { shape, problem } = understood;
   return (
     <section aria-labelledby={id}>
       <h2 id={id} className="pb-1 font-semibold">
         {problem === null ? "VIE understood" : "VIE does not understand this yet"}
       </h2>
-      <div role="status">
-        {problem !== null && (
-          <Notice tone="warn" className="mb-3">
-            {problem}
-          </Notice>
-        )}
-      </div>
-      {lastGood && (
-        <div
-          // The old fields are only something to look back at.
-          aria-hidden={problem !== null}
-          className={`rounded-control bg-ground p-4 transition-opacity ${problem === null ? "" : "opacity-50"}`}
-        >
-          <AnswerFields shape={lastGood} />
+      <div role="status">{problem !== null && <Notice tone="warn">{problem}</Notice>}</div>
+      {shape && (
+        <div className="rounded-control bg-ground p-4">
+          <AnswerFields shape={shape} />
         </div>
       )}
     </section>
@@ -52,11 +39,12 @@ export function FieldPreview({ example }: { example: string }) {
 
 /** The whole answer as a list that everybody can read. */
 export function AnswerFields({ shape }: { shape: AnswerShape }) {
+  const isList = shape.kind === "list";
   return (
     <>
-      {shape.kind === "list" && (
+      {(isList || shape.hint !== "") && (
         <p className="pb-2.5 wrap-anywhere">
-          The answer is {kindInWords(shape)}
+          {isList && `The answer is ${kindInWords(shape)}`}
           <Hint shape={shape} />
         </p>
       )}
