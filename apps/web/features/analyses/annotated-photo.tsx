@@ -16,8 +16,10 @@ const VIEWS = [
 ] as const;
 
 /** In rem, so a tag grows with the text. */
-const TAG_HEIGHT = 1.25;
-const tagWidth = (number: number): number => 0.6875 + 0.5625 * String(number).length;
+const TAG_HEIGHT = 1;
+const tagWidth = (number: number): number => 0.3 + 0.45 * String(number).length;
+/** A chosen object also shows its name, so its tag is larger. */
+const CHOSEN_TAG_HEIGHT = 1.25;
 
 /** How the photo is turned and lifted at the start. The places of the numbers depend on it. */
 const TURN = { x: 14, y: -32 };
@@ -217,10 +219,11 @@ function Scene({
             }}
             className={`stage-layer cursor-pointer border-2 bg-origin-border bg-no-repeat starting:transform-[translateZ(0)] ${
               is3d && selected === number
-                ? "border-signal shadow-[0_0_0_2px_#fff]"
-                : "border-[#fff] shadow-[0_0_0_1.5px_#000,inset_0_0_0_1.5px_#000]"
+                ? "shadow-[0_0_0_1.5px_#fff,0_0_0_2.5px_#000]"
+                : "shadow-[0_0_0_1px_rgb(0_0_0/0.55)]"
             } ${strength(item)}`}
             style={{
+              borderColor: item.color,
               ...placeOf(item),
               ...(is3d && cutOut(address, item)),
               ...css({
@@ -236,6 +239,7 @@ function Scene({
       {objects.map((item, index) => {
         const { number } = item;
         const label = labels[index];
+        const tagHeight = chosen === item ? CHOSEN_TAG_HEIGHT : TAG_HEIGHT;
         return (
           <span
             key={number}
@@ -244,13 +248,14 @@ function Scene({
             onClick={() => {
               toggle(item);
             }}
-            className={`stage-label max-w-[45cqw] cursor-pointer truncate text-center text-small font-bold whitespace-nowrap tabular-nums outline outline-[#fff] ${
-              chosen === item ? "bg-signal px-1.5 text-on-signal" : "bg-[#000] text-[#fff]"
+            className={`stage-label max-w-[45cqw] cursor-pointer truncate text-center font-bold whitespace-nowrap text-[#000] tabular-nums outline outline-[#000]/55 ${
+              chosen === item ? "px-1.5 text-small" : "text-[0.75rem]"
             } ${selected === number ? "z-1" : ""} ${strength(item)}`}
             style={{
+              backgroundColor: item.color,
               minWidth: `${tagWidth(number)}rem`,
-              height: `${TAG_HEIGHT}rem`,
-              lineHeight: `${TAG_HEIGHT}rem`,
+              height: `${tagHeight}rem`,
+              lineHeight: `${tagHeight}rem`,
               ...css({
                 "--height": heightOf(item),
                 "--raise": chosen === item ? `${RAISE}rem` : "0rem",
@@ -290,7 +295,7 @@ function cutOut(address: string, { object: { box } }: NumberedObject): React.CSS
 }
 
 /** Lines from the corners of a chosen object to its place on the photo. */
-function Threads({ item: { object }, height }: { item: NumberedObject; height: number }) {
+function Threads({ item: { object, color }, height }: { item: NumberedObject; height: number }) {
   const { x, y, width, height: tall } = object.box;
   return [
     [x, y],
@@ -300,8 +305,9 @@ function Threads({ item: { object }, height }: { item: NumberedObject; height: n
   ].map(([left = 0, top = 0], index) => (
     <div
       key={index}
-      className="absolute h-0.5 origin-left transform-[rotateY(-90deg)] bg-signal/70 transition-[width] duration-700 starting:w-0!"
+      className="absolute h-0.5 origin-left transform-[rotateY(-90deg)] opacity-80 transition-[width] duration-700 starting:w-0!"
       style={{
+        backgroundColor: color,
         left: percent(left),
         top: percent(top),
         width: `calc(var(--depth) * ${height} + ${RAISE}rem)`,

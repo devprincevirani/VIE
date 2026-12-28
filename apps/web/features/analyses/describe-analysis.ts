@@ -1,4 +1,5 @@
 import type { Analysis, AnalysisObject, Image } from "@vie/contracts";
+import { MARK_COLORS, pickColors } from "./pick-colors";
 
 /** "ceiling_light" becomes "Ceiling light". */
 export function readable(name: string): string {
@@ -9,15 +10,22 @@ export function readable(name: string): string {
 export interface NumberedObject {
   /** Shown on the photo and in the list, to connect the two. */
   number: number;
+  /** Of its box, and of its number on the photo and in the list. */
+  color: string;
   object: AnalysisObject;
 }
 
 /** Objects with the same name stand together in the list, and get numbers in that order. */
 export function numberObjects(analysis: Analysis): NumberedObject[] {
-  return analysis.images
+  const objects = analysis.images
     .flatMap(({ objects }) => objects)
-    .toSorted((a, b) => a.label.localeCompare(b.label) || a.box.x - b.box.x)
-    .map((object, index) => ({ number: index + 1, object }));
+    .toSorted((a, b) => a.label.localeCompare(b.label) || a.box.x - b.box.x);
+  const colors = pickColors(objects.map(({ box }) => box));
+  return objects.map((object, index) => ({
+    number: index + 1,
+    color: colors[index] ?? MARK_COLORS[0],
+    object,
+  }));
 }
 
 export interface Heading {

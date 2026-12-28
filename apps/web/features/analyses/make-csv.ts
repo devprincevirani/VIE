@@ -1,7 +1,7 @@
 import type { NumberedObject } from "./describe-analysis";
 
 /** One line for each object. The names of the columns are the places of the values in the JSON. */
-export function makeCsv(objects: NumberedObject[]): string {
+export function makeCsv(objects: Pick<NumberedObject, "number" | "object">[]): string {
   const names = [
     ...new Set(objects.flatMap(({ object }) => Object.keys(object.attributes))),
   ].toSorted();
