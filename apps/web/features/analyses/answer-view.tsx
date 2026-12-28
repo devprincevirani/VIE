@@ -2,7 +2,7 @@ import type { AnswerData } from "@vie/contracts";
 import { Button } from "../../ui/button";
 import { type NumberedObject, readable } from "./describe-analysis";
 import { isGroup, type Places } from "./find-places";
-import { NumberMark, STAYS_IN_VIEW } from "./object-list";
+import { NumberMark } from "./object-list";
 
 interface View {
   places: Places;
@@ -120,7 +120,7 @@ function Place({ item, view: { selected, onSelect } }: { item: NumberedObject; v
       onClick={() => {
         onSelect(selected === number ? null : number);
       }}
-      className={`my-1 aria-pressed:border-signal aria-pressed:bg-signal aria-pressed:text-on-signal aria-pressed:not-aria-disabled:hover:border-signal ${STAYS_IN_VIEW}`}
+      className="my-1 aria-pressed:border-signal aria-pressed:bg-signal aria-pressed:text-on-signal aria-pressed:not-aria-disabled:hover:border-signal"
     >
       <NumberMark {...item} /> Show on photo
     </Button>

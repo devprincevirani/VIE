@@ -1,6 +1,6 @@
 import { analysisListSchema } from "@vie/contracts";
-import { AnalysisCard } from "../features/analyses/analysis-card";
 import { dayOf, isWaiting } from "../features/analyses/describe-analysis";
+import { PhotoHistory } from "../features/analyses/photo-history";
 import { cards, definePage } from "../kit";
 import { ButtonLink } from "../ui/button";
 
@@ -19,7 +19,7 @@ export default definePage({
     cards({
       from: "/api/v1/analyses",
       schema: analysisListSchema,
-      card: (analysis) => <AnalysisCard analysis={analysis} />,
+      cardsOf: (analyses) => <PhotoHistory analyses={analyses} />,
       groupBy: dayOf,
       canChange: isWaiting,
       empty: {

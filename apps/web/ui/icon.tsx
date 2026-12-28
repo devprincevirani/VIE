@@ -10,6 +10,8 @@ const SHAPES = {
   laptop: "M5 5h14v10H5zM2.5 19h19",
   cloud: "M7 18.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 11a3.8 3.8 0 0 1-.5 7.5z",
   check: "m5 12.5 4.5 4.5L19 7.5",
+  cross: "m6 6 12 12M18 6 6 18",
+  pencil: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
   plus: "M12 5v14M5 12h14",
   trash: "M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13",
   copy: "M8.5 8.5h11v11h-11zM15.5 8.5v-4h-11v11h4",

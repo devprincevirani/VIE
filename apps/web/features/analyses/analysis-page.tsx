@@ -25,6 +25,7 @@ import { type AttributeFilter, matches } from "./filter-objects";
 import { findPlaces } from "./find-places";
 import { type AnalysisView, followAnalysis } from "./follow-analysis";
 import { ObjectPanel } from "./object-panel";
+import { useChecks } from "./use-checks";
 import { WaitingSteps } from "./waiting-steps";
 
 export function AnalysisPage({ id }: { id: string }) {
@@ -35,8 +36,9 @@ export function AnalysisPage({ id }: { id: string }) {
     problem: null,
     notFound: false,
   });
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<readonly number[]>([]);
   const [filter, setFilter] = useState<AttributeFilter | null>(null);
+  const [checks, setCheck] = useChecks(id);
   const [deletedHere, setDeletedHere] = useState(false);
 
   useEffect(() => {
@@ -56,14 +58,20 @@ export function AnalysisPage({ id }: { id: string }) {
   const data = analysis?.data ?? null;
   const hasPanel = hasObjects || isWaiting || data !== null;
 
+  /** The photo and an answer show one object as chosen. Only the list of objects has groups. */
+  const chosen = selected.length === 1 ? (selected[0] ?? null) : null;
+  const choose = (number: number | null) => {
+    setSelected(number === null ? [] : [number]);
+  };
+
   const hidePhoto = () => {
     setDeletedHere(true);
-    setSelected(null);
+    setSelected([]);
     setView((before) => ({ ...before, image: null, photoDeleted: true }));
   };
   const showOnly = (next: AttributeFilter | null) => {
     setFilter(next);
-    setSelected(null);
+    setSelected([]);
   };
   const actions = (notFound || (analysis && !isWaiting)) && (
     <>
@@ -80,66 +88,90 @@ export function AnalysisPage({ id }: { id: string }) {
 
   return (
     <>
-      <PageTitle live title={heading.title} intro={heading.detail} tone={isBad ? "bad" : undefined}>
-        {!isBad && actions}
-      </PageTitle>
-      {isBad && actions && <div className="flex flex-wrap gap-2.5 pb-5">{actions}</div>}
-      {problem !== null && !notFound && analysis !== null && (
-        <Notice role="alert" tone="bad" className="mb-4">
-          {problem} Trying again.
-        </Notice>
-      )}
-      {photoDeleted && (
-        <PhotoDeleted hasResult={hasObjects || data !== null} takeFocus={deletedHere} />
-      )}
-      <div
-        className={`flex flex-col gap-4 ${hasPanel && !photoDeleted ? "lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem]" : ""}`}
-      >
-        {!photoDeleted && (photo || isWaiting) && (
-          // On a phone it stays in view, so a box is visible while its name is chosen in a long list.
-          // With very large text the list needs the whole screen.
-          <div className="bg-ground max-lg:[@media(min-height:36rem)]:sticky max-lg:[@media(min-height:36rem)]:top-0 max-lg:[@media(min-height:36rem)]:z-2">
-            <AnnotatedPhoto
-              image={photo}
-              objects={objects}
-              isWaiting={isWaiting}
-              selected={selected}
-              isShown={({ object }) => matches(object, filter)}
-              onSelect={setSelected}
-            />
+      {/* A phone shows the photo first, and these buttons after it. */}
+      <div className="flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-8">
+        <PageTitle
+          live
+          title={heading.title}
+          intro={heading.detail}
+          tone={isBad ? "bad" : undefined}
+        />
+        {!isBad && actions && (
+          <div className="flex flex-wrap gap-2.5 max-lg:order-last max-lg:pt-5 lg:self-end lg:pb-5">
+            {actions}
           </div>
         )}
-        {isWaiting && <WaitingSteps analysis={analysis} isPhotoReady={photo !== null} />}
-        {analysis && data !== null && (
-          <AnswerPanel
-            data={data}
-            objects={objects}
-            places={findPlaces(analysis, objects)}
-            selected={selected}
-            onSelect={photoDeleted ? null : setSelected}
-            fileName={`vie-${id}`}
-            // As high as the photo next to it, and never lower than a few lines.
-            className={photoDeleted ? "" : "lg:h-0 lg:min-h-[max(100%,24rem)]"}
-          />
-        )}
-        {hasObjects && data === null && (
-          <ObjectPanel
-            objects={objects}
-            selected={selected}
-            onSelect={photoDeleted ? null : setSelected}
-            filter={filter}
-            onFilter={showOnly}
-            fileName={`vie-${id}`}
-            // As high as the photo next to it. A longer list scrolls by itself.
-            className={photoDeleted ? "" : "lg:h-0 lg:min-h-full"}
-          />
-        )}
-      </div>
-      {analysis && !isWaiting && (
-        <div className="pt-5">
-          <Facts facts={factsOf(analysis)} />
+        <div className="min-w-0 lg:col-span-2">
+          {isBad && actions && <div className="flex flex-wrap gap-2.5 pb-5">{actions}</div>}
+          {problem !== null && !notFound && analysis !== null && (
+            <Notice role="alert" tone="bad" className="mb-4">
+              {problem} Trying again.
+            </Notice>
+          )}
+          {photoDeleted && (
+            <PhotoDeleted hasResult={hasObjects || data !== null} takeFocus={deletedHere} />
+          )}
+          <div
+            className={`flex flex-col gap-4 ${hasPanel && !photoDeleted ? "lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem]" : ""}`}
+          >
+            {!photoDeleted && (photo || isWaiting) && (
+              // On a phone it stays in view, so a box is visible while its name is chosen in a long list.
+              // With very large text the list needs the whole screen.
+              <div className="bg-ground max-lg:[@media(min-height:36rem)]:sticky max-lg:[@media(min-height:36rem)]:top-0 max-lg:[@media(min-height:36rem)]:z-2">
+                <AnnotatedPhoto
+                  image={photo}
+                  objects={objects}
+                  isWaiting={isWaiting}
+                  selected={chosen}
+                  isShown={({ number, object }) =>
+                    selected.length > 1 ? selected.includes(number) : matches(object, filter)
+                  }
+                  checks={checks}
+                  onSelect={choose}
+                />
+              </div>
+            )}
+            {isWaiting && <WaitingSteps analysis={analysis} isPhotoReady={photo !== null} />}
+            {analysis && data !== null && (
+              <AnswerPanel
+                data={data}
+                objects={objects}
+                places={findPlaces(analysis, objects)}
+                selected={chosen}
+                onSelect={photoDeleted ? null : choose}
+                fileName={`vie-${id}`}
+                // As high as the photo next to it, and never lower than a few lines.
+                className={photoDeleted ? "" : "lg:h-0 lg:min-h-[max(100%,24rem)]"}
+              />
+            )}
+            {hasObjects && data === null && (
+              <ObjectPanel
+                objects={objects}
+                photo={
+                  photo?.display_url && photo.width && photo.height
+                    ? { address: photo.display_url, ratio: photo.width / photo.height }
+                    : null
+                }
+                checks={checks}
+                onCheck={setCheck}
+                selected={selected}
+                onSelect={photoDeleted ? null : setSelected}
+                filter={filter}
+                onFilter={showOnly}
+                fileName={`vie-${id}`}
+                analysisId={id}
+                // As high as the photo next to it. A longer list scrolls by itself.
+                className={photoDeleted ? "" : "lg:h-0 lg:min-h-full"}
+              />
+            )}
+          </div>
+          {analysis && !isWaiting && (
+            <div className="pt-5">
+              <Facts facts={factsOf(analysis)} />
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </>
   );
 }

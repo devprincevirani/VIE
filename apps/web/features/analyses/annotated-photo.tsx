@@ -7,6 +7,7 @@ import { Stage, type StageMode } from "../../ui/stage";
 import { type NumberedObject, readable } from "./describe-analysis";
 import { placeTags, type Size } from "./place-tags";
 import { type Label, placeTagsIn3d } from "./place-tags-in-3d";
+import { type Checks, isNotThere, nameOf } from "./use-checks";
 import { usePhotoView } from "./use-photo-view";
 import { fitScale } from "./view-in-3d";
 
@@ -44,6 +45,8 @@ interface AnnotatedPhotoProps {
   selected: number | null;
   /** The others are only there faintly. */
   isShown: (item: NumberedObject) => boolean;
+  /** What a person said about the objects. */
+  checks: Checks;
   onSelect: (number: number | null) => void;
 }
 
@@ -57,6 +60,7 @@ export function AnnotatedPhoto({
   isWaiting,
   selected,
   isShown,
+  checks,
   onSelect,
 }: AnnotatedPhotoProps) {
   const [chosenView, chooseView] = usePhotoView();
@@ -75,7 +79,7 @@ export function AnnotatedPhoto({
   const view = isWaiting ? "3d" : hasObjects ? chosenView : "flat";
   const is3d = view === "3d";
   const heights = findHeights(objects, lift);
-  const { scale, labels } = arrange(objects, heights, sizes, view);
+  const { scale, labels } = arrange(objects, heights, sizes, view, selected);
   return (
     <>
       <Stage
@@ -112,6 +116,7 @@ export function AnnotatedPhoto({
             is3d={is3d}
             selected={selected}
             isShown={isShown}
+            checks={checks}
             onSelect={onSelect}
             onBroken={() => {
               setIsBroken(true);
@@ -168,6 +173,7 @@ function Scene({
   is3d,
   selected,
   isShown,
+  checks,
   onSelect,
   onBroken,
 }: SceneProps) {
@@ -180,7 +186,9 @@ function Scene({
 
   const heightOf = ({ number }: NumberedObject) => heights.get(number) ?? 0;
   const fromLow = objects.toSorted((a, b) => heightOf(a) - heightOf(b));
-  const chosen = is3d ? objects.find(({ number }) => number === selected) : undefined;
+  const chosen = objects.find(({ number }) => number === selected);
+  /** Comes out of the photo. */
+  const raised = is3d ? chosen : undefined;
 
   return (
     <>
@@ -196,14 +204,14 @@ function Scene({
           src={address}
           alt="The analyzed photo"
           draggable={false}
-          className={`size-full transition-[filter] duration-500 ${is3d && objects.length > 0 ? (chosen ? "brightness-85 grayscale-70" : "brightness-60 grayscale-90") : ""}`}
+          className={`size-full transition-[filter] duration-500 ${is3d && objects.length > 0 ? (raised ? "brightness-85 grayscale-70" : "brightness-60 grayscale-90") : ""}`}
           onError={onBroken}
         />
         {is3d &&
           objects.map((item) => (
             <div
               key={item.number}
-              className={`absolute bg-[#000]/45 shadow-[0_0_1rem_0.5rem_rgb(0_0_0/0.45)] transition-opacity duration-500 ${isFaint(item) || chosen ? "opacity-0" : ""}`}
+              className={`absolute bg-[#000]/45 shadow-[0_0_1rem_0.5rem_rgb(0_0_0/0.45)] transition-opacity duration-500 ${isFaint(item) || raised ? "opacity-0" : ""}`}
               style={placeOf(item)}
             />
           ))}
@@ -218,23 +226,23 @@ function Scene({
               toggle(item);
             }}
             className={`stage-layer cursor-pointer border-2 bg-origin-border bg-no-repeat starting:transform-[translateZ(0)] ${
-              is3d && selected === number
+              selected === number
                 ? "shadow-[0_0_0_1.5px_#fff,0_0_0_2.5px_#000]"
                 : "shadow-[0_0_0_1px_rgb(0_0_0/0.55)]"
-            } ${strength(item)}`}
+            } ${isNotThere(item.object.id, checks) ? "border-dashed" : ""} ${strength(item)}`}
             style={{
               borderColor: item.color,
               ...placeOf(item),
               ...(is3d && cutOut(address, item)),
               ...css({
                 "--height": heightOf(item),
-                "--raise": chosen === item ? `${RAISE}rem` : "0rem",
+                "--raise": raised === item ? `${RAISE}rem` : "0rem",
               }),
             }}
           />
         );
       })}
-      {chosen && <Threads item={chosen} height={heightOf(chosen)} />}
+      {raised && <Threads item={raised} height={heightOf(raised)} />}
       {/* The numbers come after all boxes, so no line goes through them. */}
       {objects.map((item, index) => {
         const { number } = item;
@@ -258,7 +266,7 @@ function Scene({
               lineHeight: `${tagHeight}rem`,
               ...css({
                 "--height": heightOf(item),
-                "--raise": chosen === item ? `${RAISE}rem` : "0rem",
+                "--raise": raised === item ? `${RAISE}rem` : "0rem",
                 // Closer to the eye than every box, and the chosen one closer than the others.
                 "--near": chosen === item ? 0.85 : 0.7,
                 "--label-x": label?.x ?? 0,
@@ -269,7 +277,7 @@ function Scene({
             }}
           >
             {number}
-            {chosen === item && ` ${readable(item.object.label)}`}
+            {chosen === item && ` ${readable(nameOf(item.object, checks))}`}
           </span>
         );
       })}
@@ -342,6 +350,7 @@ function arrange(
   heights: ReadonlyMap<number, number>,
   { photo, stage, eye, rem }: Sizes,
   view: StageMode,
+  selected: number | null,
 ): { scale: number; labels: Label[] } {
   if (photo.width === 0) return { scale: SCALE, labels: [] };
   const tags = objects.map(({ number }) => ({
@@ -350,12 +359,12 @@ function arrange(
   }));
   if (view === "flat") {
     const boxes = objects.map(({ object }) => object.box);
-    const labels = placeTags(boxes, photo, tags).map(({ x, y }) => ({
-      x: x / photo.width,
-      y: y / photo.height,
-      fromRight: false,
-      size: 1,
-    }));
+    const labels = placeTags(boxes, photo, tags).map(({ x, y }, index) => {
+      // The chosen one also shows its name. On the right side of the photo it grows to the left.
+      const fromRight = objects[index]?.number === selected && x > photo.width * 0.6;
+      const width = fromRight ? (tags[index]?.width ?? 0) : 0;
+      return { x: (x + width) / photo.width, y: y / photo.height, fromRight, size: 1 };
+    });
     return { scale: SCALE, labels };
   }
   const depth = Math.min(DEPTH.rem * rem, (DEPTH.cqw / 100) * stage.width);

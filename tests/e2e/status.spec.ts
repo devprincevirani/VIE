@@ -71,16 +71,14 @@ test("does not check again by itself", async ({ page }) => {
 
 test("can check now with only the keyboard", async ({ page }) => {
   await openWorkingPage(page);
-  // The header comes first: VIE, light or dark, Analyze, History, AI models, Templates and Status.
-  for (let stop = 0; stop < 7; stop += 1) await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: "Status" })).toBeFocused();
-  await page.keyboard.press("Tab");
-  // `pnpm dev` has one more page at the end of the menu.
-  const parts = page.getByRole("link", { name: "Parts" });
-  if ((await parts.count()) > 0) {
-    await expect(parts).toBeFocused();
+  // The header comes first. Its order is not the same on a phone and on a computer.
+  const header = page.getByRole("banner");
+  await expect(header.getByRole("link", { name: "Status" })).toBeVisible();
+  for (const stop of await header.locator("a:visible, button:visible").all()) {
     await page.keyboard.press("Tab");
+    await expect(stop).toBeFocused();
   }
+  await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Check now" })).toBeFocused();
 
   const answered = page.waitForResponse(isStatusAnswer, { timeout: 2_000 });

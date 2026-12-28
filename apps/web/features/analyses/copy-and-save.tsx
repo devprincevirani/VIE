@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
 import { Button } from "../../ui/button";
 import type { NumberedObject } from "./describe-analysis";
 import { makeCsv } from "./make-csv";
+import type { Checks } from "./use-checks";
+import { useCopy } from "./use-copy";
 
 /** Data as other software gets it, with buttons to take it along. */
 export function CopyAndSave({
@@ -15,24 +16,11 @@ export function CopyAndSave({
   /** Buttons that save a file. */
   children: React.ReactNode;
 }) {
-  const text = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useState<"yes" | "refused" | null>(null);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(json);
-      setCopied("yes");
-    } catch {
-      // Also when the address of VIE is not a safe one. The browser then has no clipboard for it.
-      if (text.current) window.getSelection()?.selectAllChildren(text.current);
-      setCopied("refused");
-    }
-  };
-
+  const { element, ...copying } = useCopy<HTMLPreElement>(json);
   return (
     <>
       <pre
-        ref={text}
+        ref={element}
         role="region"
         aria-label={label}
         tabIndex={0}
@@ -40,18 +28,33 @@ export function CopyAndSave({
       >
         {json}
       </pre>
-      <div className="flex flex-wrap gap-2 border-t border-line p-3">
-        <Button icon="copy" className="flex-1" onClick={() => void copy()}>
-          {copied === "yes" ? "Copied" : "Copy"}
-        </Button>
-        {children}
-        <p role="status" className={copied === "refused" ? "basis-full text-small" : "sr-only"}>
-          {copied === "yes" && "Copied"}
-          {copied === "refused" &&
-            "This browser does not let VIE copy. The text is selected, so you can copy it yourself."}
-        </p>
-      </div>
+      <CopyBar {...copying}>{children}</CopyBar>
     </>
+  );
+}
+
+/** The button for useCopy, and how it went. */
+export function CopyBar({
+  copied,
+  copy,
+  children,
+}: Omit<ReturnType<typeof useCopy>, "element"> & {
+  /** More buttons. */
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2 border-t border-line p-3">
+      <Button icon="copy" className="flex-1" onClick={() => void copy()}>
+        {copied === "yes" ? "Copied" : "Copy"}
+      </Button>
+      {children}
+      {/* It is always there, because a screen reader only reads a change. */}
+      <p role="status" className={copied === "refused" ? "basis-full text-small" : "sr-only"}>
+        {copied === "yes" && "Copied"}
+        {copied === "refused" &&
+          "This browser does not let VIE copy. The text is selected, so you can copy it yourself."}
+      </p>
+    </div>
   );
 }
 
@@ -69,14 +72,23 @@ export function SaveJson({ json, fileName }: { json: string; fileName: string })
   );
 }
 
-export function SaveCsv({ objects, fileName }: { objects: NumberedObject[]; fileName: string }) {
+export function SaveCsv({
+  objects,
+  checks,
+  fileName,
+}: {
+  objects: NumberedObject[];
+  /** What a person said about the objects. */
+  checks?: Checks;
+  fileName: string;
+}) {
   return (
     <Button
       icon="download"
       className="flex-1"
       onClick={() => {
         // The mark at the start tells Excel that the text is UTF-8.
-        save(["\uFEFF", makeCsv(objects)], "text/csv", `${fileName}.csv`);
+        save(["\uFEFF", makeCsv(objects, checks)], "text/csv", `${fileName}.csv`);
       }}
     >
       Save CSV

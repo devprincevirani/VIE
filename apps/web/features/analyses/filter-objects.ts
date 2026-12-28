@@ -1,4 +1,6 @@
 import type { AnalysisObject } from "@vie/contracts";
+import type { NumberedObject } from "./describe-analysis";
+import { type Checks, nameOf } from "./use-checks";
 
 /** Keeps only the objects with one value of one attribute, such as "condition" and "damaged". */
 export interface AttributeFilter {
@@ -19,3 +21,9 @@ export function findFilters(objects: AnalysisObject[]): (AttributeFilter & { cou
       .toSorted((a, b) => a.count - b.count || a.value.localeCompare(b.value));
   });
 }
+
+/** Objects with the same name together, by the alphabet. */
+export const groupByName = (objects: NumberedObject[], checks: Checks): NumberedObject[][] =>
+  [...Map.groupBy(objects, ({ object }) => nameOf(object, checks))]
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .map(([, same]) => same);

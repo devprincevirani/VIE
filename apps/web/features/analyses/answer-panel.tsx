@@ -6,7 +6,7 @@ import { AnswerView } from "./answer-view";
 import { CopyAndSave, SaveCsv, SaveJson } from "./copy-and-save";
 import type { NumberedObject } from "./describe-analysis";
 import type { Places } from "./find-places";
-import { useChosenRow } from "./use-chosen-row";
+import { STAYS_IN_VIEW, useChosenRow } from "./use-chosen-row";
 
 const PARTS = [
   ["answer", "Answer"],
@@ -40,7 +40,7 @@ export function AnswerPanel({
 
   return (
     <section aria-labelledby="answer" className={className}>
-      <Card className="flex flex-col overflow-hidden lg:h-full">
+      <Card className={`flex flex-col overflow-clip lg:h-full ${STAYS_IN_VIEW}`}>
         <h2 id="answer" className="sr-only">
           What the AI answered
         </h2>

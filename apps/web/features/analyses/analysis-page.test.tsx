@@ -1,8 +1,9 @@
 import type { AiModel, Analysis, Image } from "@vie/contracts";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GROQ, LOCAL, savedAis } from "../ai-models/fake-ai-models";
 import { AnalysisPage } from "./analysis-page";
+import { forgetChecks } from "./use-checks";
 import { ASK_AGAIN_AFTER_MS } from "./follow-analysis";
 
 const push = vi.fn();
@@ -102,7 +103,6 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  // A phone, so the photo is flat until a person chooses 3D.
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener() {},
@@ -131,6 +131,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  forgetChecks();
   requests.length = 0;
   push.mockClear();
   vi.unstubAllGlobals();
@@ -237,6 +238,7 @@ describe("the list and the data", () => {
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     await open();
     press("Data");
+    press("JSON");
     const text = screen.getByRole("region", { name: "Objects as JSON" }).textContent;
     expect(parse(text)).toEqual(objects);
     press("Copy");
@@ -249,6 +251,7 @@ describe("the list and the data", () => {
     vi.stubGlobal("navigator", {});
     await open();
     press("Data");
+    press("JSON");
     press("Copy");
     await wait(0);
     expect(screen.getByText(/The text is selected/)).toBeTruthy();
@@ -370,6 +373,9 @@ describe("an answer to a person's own template", () => {
     expect(screen.getByRole("img")).toBeTruthy();
     expect(boxes()).toEqual([]);
     expect(listed()).toEqual(["milk", "bread", "Not visible"]);
+    // Nothing to lift, and no objects to check.
+    expect(screen.queryByRole("group", { name: "View" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Check the result" })).toBeNull();
     press("JSON");
     expect(screen.queryByRole("button", { name: "Save CSV" })).toBeNull();
   });
@@ -386,6 +392,14 @@ describe("an answer to a person's own template", () => {
     expect(screen.getByText(/^The photo was deleted/).textContent).toContain("still here");
     expect(values()).toContain("Place: Number 1");
     expect(screen.queryByRole("button", { name: /Show on photo/ })).toBeNull();
+  });
+
+  it("is still there after the photo was deleted, also without any place", async () => {
+    answers.analysis = () => Response.json(answer({ data: { store: "Corner shop" } }, []));
+    answers.image = () => problem(404, "not_found", "There is no photo with this ID.");
+    await open();
+    expect(screen.getByText(/^The photo was deleted/).textContent).toContain("still here");
+    expect(values()).toEqual(["Store: Corner shop"]);
   });
 
   it("says which version of the template it used, also when it failed", async () => {
@@ -410,10 +424,126 @@ describe("an answer to a person's own template", () => {
   });
 });
 
+describe("checking the result", () => {
+  const objects = [
+    object("door", 0.1, { condition: "worn" }),
+    object("door", 0.3, { condition: "good" }),
+    object("sink", 0.5, { condition: "worn" }),
+  ];
+  const bar = () => screen.getByRole("group", { name: "Check the result" });
+  const progress = () => within(bar()).getByRole("status").textContent;
+  beforeEach(() => {
+    answers.analysis = () => Response.json(analysis({}, objects));
+  });
+
+  it("goes from one object to the next, and remembers the answers", async () => {
+    await open();
+    expect(progress()).toBe("Is the AI right?0 of 3 checked");
+    press("Check the objects");
+    expect(progress()).toBe("1 Door0 of 3 checked");
+    press("Right");
+    expect(progress()).toBe("2 Door1 of 3 checked");
+    press("Wrong");
+    expect(progress()).toBe("3 Sink2 of 3 checked");
+    expect(listed()[0]).toBe("1DoorCondition: WornRight");
+    expect(listed()[1]).toBe("2DoorCondition: GoodWrong");
+
+    cleanup();
+    forgetChecks();
+    await open();
+    expect(progress()).toBe("Is the AI right?2 of 3 checked");
+    press("Continue");
+    press("Right");
+    expect(progress()).toBe("3 Sink3 of 3 checked");
+    // A second press takes it back.
+    press("Right");
+    expect(progress()).toBe("3 Sink2 of 3 checked");
+  });
+
+  it("gives an object a better name, and keeps the answer of the AI", async () => {
+    await open();
+    press(/Sink/);
+    press("Rename");
+    const name = screen.getByLabelText("What is it really?");
+    expect(name).toHaveProperty("value", "Sink");
+    fireEvent.change(name, { target: { value: "Kitchen  cabinet" } });
+    press("Save name");
+    expect(listed()[2]).toBe("3Kitchen cabinetThe AI said SinkCondition: WornWrong");
+
+    press("Data");
+    press("JSON");
+    expect(parse(screen.getByRole("region", { name: "Objects as JSON" }).textContent)).toEqual(
+      objects,
+    );
+  });
+
+  it("chooses a whole group with its title, on the photo and in the list", async () => {
+    await open();
+    const faded = () =>
+      boxes()
+        .filter((box) => box.classList.contains("opacity-25"))
+        .map((box) => box.dataset["box"]);
+    press("Door 2 Select all");
+    expect(faded()).toEqual(["3"]);
+    expect(progress()).toBe("Door, all 20 of 3 checked");
+    const chosen = screen.getAllByRole("button", { pressed: true }).map((one) => one.textContent);
+    expect(chosen).toContain("1DoorCondition: Worn");
+    expect(chosen).toContain("2DoorCondition: Good");
+
+    press("Door 2 Select all");
+    expect(faded()).toEqual([]);
+    // One object alone is not a group.
+    expect(screen.queryByRole("button", { name: /Sink.*Select all/ })).toBeNull();
+  });
+
+  it("answers for a whole group, but keeps an earlier answer about one object", async () => {
+    await open();
+    press(/^1\s*Door/);
+    press("Wrong");
+    press("Door 2 Select all");
+    expect(progress()).toBe("Door, the 1 not checked yet1 of 3 checked");
+    press("Right");
+    expect(listed().slice(0, 2)).toEqual([
+      "1DoorCondition: WornWrong",
+      "2DoorCondition: GoodRight",
+    ]);
+    expect(progress()).toBe("3 Sink2 of 3 checked");
+  });
+
+  it("gives a whole group a better name, and takes it back", async () => {
+    await open();
+    const rename = (value: string) => {
+      press("Rename");
+      fireEvent.change(screen.getByLabelText("What are they really?"), { target: { value } });
+      press("Save name");
+    };
+    press("Door 2 Select all");
+    rename("Window");
+    // By the alphabet, the windows now come after the sink.
+    expect(listed()).toEqual([
+      "3SinkCondition: Worn",
+      "1WindowThe AI said DoorCondition: WornWrong",
+      "2WindowThe AI said DoorCondition: GoodWrong",
+    ]);
+    expect(progress()).toBe("3 Sink2 of 3 checked");
+
+    press("Window 2 Select all");
+    rename("Door");
+    expect(listed()[0]).toBe("1DoorCondition: Worn");
+    expect(progress()).toBe("Door, all 20 of 3 checked");
+  });
+
+  it("ignores saved text that is not from VIE", async () => {
+    localStorage.setItem(`vie-checks-${ID}`, '{"a":{"verdict":"maybe"},"b":3}');
+    await open();
+    expect(progress()).toBe("Is the AI right?0 of 3 checked");
+  });
+});
+
 describe("the view", () => {
   const view = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
 
-  it("is flat on a phone, and stays the way a person chose", async () => {
+  it("is flat at the start, and stays the way a person chose", async () => {
     await open();
     expect(view("Flat")).toBe("true");
     expect(screen.queryByText(/not a real distance/)).toBeNull();
