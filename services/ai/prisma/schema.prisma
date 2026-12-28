@@ -73,7 +73,7 @@ model ModelDeployment {
   executions            ModelExecution[]
 
   @@unique([isActive], map: "model_deployments_one_active", where: raw("is_active"))
-  @@unique([platform], map: "model_deployments_one_local", where: raw("platform = 'local'"))
+  @@unique([modelIdentifier], map: "model_deployments_local_models", where: raw("platform = 'local'"))
   @@map("model_deployments")
 }
 

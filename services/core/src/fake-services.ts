@@ -135,11 +135,13 @@ export async function startFakeServices(secret: string): Promise<FakeServices> {
         ai: "online",
         model: "small-vision",
         model_name: "small-vision",
+        note: null,
         address: null,
         has_key: true,
         is_active: false,
         available: true,
         unavailable_reason: null,
+        needs_loading: false,
         ...changes,
       };
       fake.aiModels.push(aiModel);
@@ -159,10 +161,11 @@ export async function startFakeServices(secret: string): Promise<FakeServices> {
   };
   fake.addAiModel({
     platform: "local",
-    platform_name: "Local AI",
+    platform_name: "Local AI – Fast",
     ai: "local",
-    model: "lfm3-vl-2b",
-    model_name: "LFM3-VL 2B",
+    model: "LFM3-VL-2B-Q4",
+    model_name: "LFM3-VL 2B Q4",
+    note: "Quicker.",
     has_key: false,
     is_active: true,
   });

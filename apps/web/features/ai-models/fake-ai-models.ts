@@ -2,18 +2,32 @@ import { type AiModel, type AiModelsResponse, type AiPlatform } from "@vie/contr
 
 // Made-up answers for the tests of every page that shows the saved AIs.
 
+/** The first of the two that come with VIE. Its model is in memory. */
 export const LOCAL: AiModel = {
   id: "0199a000-0000-7000-8000-0000000000c1",
   platform: "local",
-  platform_name: "Local AI",
+  platform_name: "Local AI – Fast",
   ai: "local",
-  model: "LFM3-VL-2B",
-  model_name: "LFM3-VL 2B",
+  model: "LFM3-VL-2B-Q4",
+  model_name: "LFM3-VL 2B Q4",
+  note: "Quicker.",
   address: null,
   has_key: false,
   is_active: true,
   available: true,
   unavailable_reason: null,
+  needs_loading: false,
+};
+
+export const CAREFUL: AiModel = {
+  ...LOCAL,
+  id: "0199a000-0000-7000-8000-0000000000c3",
+  platform_name: "Local AI – Careful",
+  model: "LFM3-VL-2B-Q8",
+  model_name: "LFM3-VL 2B Q8",
+  note: "A little slower. Fewer mistakes about damage.",
+  is_active: false,
+  needs_loading: true,
 };
 
 export const GROQ: AiModel = {
@@ -24,6 +38,7 @@ export const GROQ: AiModel = {
   ai: "online",
   model: "qwen/qwen3.8-27b",
   model_name: "qwen/qwen3.8-27b",
+  note: null,
   has_key: true,
   is_active: false,
 };

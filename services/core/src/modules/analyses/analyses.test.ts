@@ -140,7 +140,7 @@ function completedPayload(
   return {
     step_id: stepId,
     execution_id: randomUUID(),
-    model: "LFM3-VL-2B",
+    model: "LFM3-VL 2B Q4",
     revision: null,
     output,
     latency_ms: 1234,
@@ -282,7 +282,7 @@ describe("the whole path, through the worker and Redis", () => {
       expect(analysis).toMatchObject({
         status: "queued",
         ai: "local",
-        ai_name: "Local AI",
+        ai_name: "Local AI – Fast",
         started_at: null,
       });
 
@@ -391,7 +391,7 @@ describe("creating an analysis", () => {
 
     await receive(ready(image));
     for (const [{ id }, ai, name] of [
-      [first, localAi(), "Local AI"],
+      [first, localAi(), "Local AI – Fast"],
       [second, groq, "Groq"],
     ] as const) {
       expect(await runStepMessages(id)).toMatchObject([{ deployment: ai.id }]);
@@ -500,7 +500,9 @@ describe("messages", () => {
     const result = await get(id);
     expect(result).toMatchObject({
       status: "completed",
-      executions: [{ task: "detect", model: "LFM3-VL-2B", status: "completed", latency_ms: 1234 }],
+      executions: [
+        { task: "detect", model: "LFM3-VL 2B Q4", status: "completed", latency_ms: 1234 },
+      ],
     });
     const saved = await owner.client.analysis.findUniqueOrThrow({
       where: { id },
@@ -674,7 +676,7 @@ describe("an analysis from before people could choose an AI", () => {
       UPDATE analysis_results SET result = result - 'ai_name' WHERE analysis_id = ${id}::uuid`;
 
     expect(await get(id)).toEqual(result);
-    expect(result.ai_name).toBe("Local AI");
+    expect(result.ai_name).toBe("Local AI – Fast");
     const where = { analysisId: id };
     const saved = await owner.client.analysisResult.findUniqueOrThrow({ where });
     expect(saved.result).not.toHaveProperty("ai_name");
@@ -687,7 +689,7 @@ describe("an analysis from before people could choose an AI", () => {
     await receive(ready(image));
     expect(await get(id)).toMatchObject({
       status: "failed",
-      ai_name: "Local AI",
+      ai_name: "Local AI – Fast",
       error: {
         code: "internal_error",
         detail: "VIE was updated while this photo waited. Try again.",
@@ -717,7 +719,7 @@ describe("the regular check", () => {
       status: "failed",
       error: {
         code: "timeout",
-        detail: "Local AI took too long. Try again or choose another AI.",
+        detail: "Local AI – Fast took too long. Try again or choose another AI.",
       },
       executions: [],
     });
@@ -811,7 +813,7 @@ describe("another organization's analysis", () => {
         profileVersionId,
         aiModelId: localAi().id,
         ai: "local",
-        aiName: "Local AI",
+        aiName: "Local AI – Fast",
         imageId: image.id,
       }),
     );
@@ -853,7 +855,7 @@ describe("the list", () => {
     expect(second.items[0]).toMatchObject({
       id: oldest.id,
       status: "completed",
-      ai_name: "Local AI",
+      ai_name: "Local AI – Fast",
       image_id: images[0].id,
       object_count: 2,
       profile_name: "Renovation",

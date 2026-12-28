@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Downloads the local AI model into $MODEL_DIR. Safe to run again: it continues a stopped download
+# Downloads the local AI models into $MODEL_DIR. Safe to run again: it continues a stopped download
 # and skips files that are already complete.
 set -euo pipefail
 
 directory="${MODEL_DIR:-/models}"
-# The exact version of the files, so every computer gets the same model.
+# The exact version of the files, so every computer gets the same models.
 source_url="https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/resolve/1add221a5ea6c047fcf1eaaf2d247939d7cf8849"
 
 download() {
@@ -37,5 +37,6 @@ download() {
 
 mkdir -p "$directory"
 download LFM3-VL-2B-QAD-Q4_0.gguf 621c455376cb96a20891697deb9975c6fb47dd5ea98ed3ad1f3b7e8f24f0b1e6
+download LFM3-VL-2B-Q8_0.gguf e138e54189a751d90ea8c0b236360490613ecd465d28d68fa6094d3db7fa6727
 download mmproj-LFM3-VL-2B-Q8_0.gguf c5c5b58d544a18da919172d2d0368090ea1a4a351b6feb7f8a326a264a5918ab
-echo "The local AI model is ready."
+echo "The local AI models are ready."

@@ -1,6 +1,6 @@
 import type { ModelDeployment, PrismaClient } from "../../../generated/prisma/client.js";
 import type { DatabaseTransaction } from "../../../infrastructure/index.js";
-import { LOCAL, type Platform } from "../platforms.js";
+import { FIRST_MODEL, LOCAL, LOCAL_MODELS, type Platform } from "../platforms.js";
 
 /** Any number, as long as nothing else in this database uses it. */
 const LOCK = 7_270_001;
@@ -12,7 +12,7 @@ export async function lockDeployments(tx: DatabaseTransaction): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK})`;
 }
 
-/** The local AI first, then the oldest first. */
+/** The local AIs first, then the oldest first. */
 export async function listRows(client: DatabaseTransaction): Promise<ModelDeployment[]> {
   const rows = await client.modelDeployment.findMany({
     where: { deletedAt: null },
@@ -86,26 +86,32 @@ export async function activateRow(tx: DatabaseTransaction, id: string): Promise<
   return tx.modelDeployment.update({ where: { id }, data: { isActive: true } });
 }
 
-/** Saves the local AI as the settings describe it now. It is active until a person changes that. */
-export async function saveLocal(
-  client: PrismaClient,
-  platform: Platform,
-  model: string,
-): Promise<void> {
-  await client.$transaction(async (tx) => {
+/**
+ * Saves the local AIs as platforms.ts describes them now, and returns the ID of the first one. When
+ * no AI is active, one of them becomes active.
+ */
+export async function saveLocal(client: PrismaClient, platform: Platform): Promise<string> {
+  return client.$transaction(async (tx) => {
     await lockDeployments(tx);
-    const saved = await tx.modelDeployment.findFirst({ where: { platform: LOCAL } });
-    if (saved) {
-      await tx.modelDeployment.update({
-        where: { id: saved.id },
-        data: { ...(await describeModel(tx, platform, model)), endpoint: null },
-      });
-    } else {
-      await createRow(tx, { platform, model, address: null, encryptedKey: null });
+    const ids: string[] = [];
+    for (const model of LOCAL_MODELS) {
+      const saved = await findLocal(tx, model);
+      const { id } = saved
+        ? await tx.modelDeployment.update({
+            where: { id: saved.id },
+            data: { ...(await describeModel(tx, platform, model)), endpoint: null },
+          })
+        : await createRow(tx, { platform, model, address: null, encryptedKey: null });
+      ids.push(id);
     }
+    const [first] = ids;
+    if (!first) throw new Error("VIE has no local AI");
     if ((await tx.modelDeployment.count({ where: { isActive: true } })) === 0) {
-      const { id } = await tx.modelDeployment.findFirstOrThrow({ where: { platform: LOCAL } });
-      await activateRow(tx, id);
+      await activateRow(tx, (await findLocal(tx, FIRST_MODEL))?.id ?? first);
     }
+    return first;
   });
 }
+
+const findLocal = (tx: DatabaseTransaction, model: string): Promise<ModelDeployment | null> =>
+  tx.modelDeployment.findFirst({ where: { platform: LOCAL, modelIdentifier: model } });

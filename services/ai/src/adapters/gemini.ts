@@ -13,7 +13,7 @@ import {
   ModelError,
   type ModelRequest,
   type ModelResult,
-  type UnavailableReason,
+  type ModelState,
   type VisionModelAdapter,
 } from "./vision-model-adapter.js";
 
@@ -141,8 +141,8 @@ export class GeminiAdapter implements VisionModelAdapter {
   }
 
   /** Does not ask Google, because each call counts toward the limit. */
-  findProblem(): Promise<UnavailableReason | null> {
-    return Promise.resolve(this.#client ? null : "no_key");
+  findState(): Promise<ModelState> {
+    return Promise.resolve({ problem: this.#client ? null : "no_key", loading: "not_needed" });
   }
 }
 

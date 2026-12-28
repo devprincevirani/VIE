@@ -87,20 +87,24 @@ You need only [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 docker compose -f docker-compose.app.yml up --build --detach --wait
 ```
 
-Then open http://localhost:3001. The first start takes several minutes, because it also downloads the AI model (1.3 GB). How to stop, update and make a backup is in [Run VIE in Docker](docs/deployment/DOCKER.md).
+Then open http://localhost:3001. The first start takes several minutes, because it also downloads the AI models (3.1 GB). How to stop, update and make a backup is in [Run VIE in Docker](docs/deployment/DOCKER.md).
 
 To give VIE to another person, run `pnpm docker:share`. It makes one file, and the other person needs only Docker Desktop. See [Give VIE to another person](docs/deployment/DOCKER.md#give-vie-to-another-person).
 
 ### Choose the AI
 
-At the start, VIE uses the local AI. To use another one, open the page **AI models**:
+VIE comes with two local AIs, **Fast** and **Careful**. Careful is a little slower and makes fewer mistakes about damage. Choose one on the page **Analyze**. Only one is in memory, so the first photo after a change takes about 10 to 15 seconds longer.
+
+A new installation starts with Careful. An existing one keeps the AI that is active, and its local AI is now called Fast. Updating it downloads one more file (1.8 GB).
+
+To use an AI of another platform, open the page **AI models**:
 
 1. Press **Add AI**, choose the platform, paste your key and choose a model. VIE checks the key at once.
 2. Press **Use this**. Every new photo now goes to that AI, without a restart.
 
 | Platform | You enter | Who receives the photo |
 |---|---|---|
-| **Local AI**, LFM3-VL 2B | Nothing | Nobody. It is free and has no limit. On a computer without a graphics card, a photo takes about a minute. |
+| **Local AI – Fast** and **Local AI – Careful**, LFM3-VL 2B | Nothing | Nobody. They are free and have no limit. On a computer without a graphics card, a photo takes about a minute. |
 | **Ollama** on your computer | Model | Nobody, with a model on your computer |
 | **Groq**, **Google Gemini** or **OpenAI** | Key and model | That company |
 | **Other**, with the OpenAI format, such as OpenRouter | Address, key and model | The company behind that address |
@@ -137,7 +141,7 @@ A template says what VIE looks for and which JSON you get back. Open the page **
 
 You get exactly these fields back, in `data` of the result. A field is `null` when the photo does not show it. VIE makes sure of the form, not that every answer is right.
 
-Every change of the instructions or the fields makes a new version. Old results keep theirs, and you can go back. The template **Renovation** cannot be changed, but you can make a copy. With the local AI, short instructions with a few fields work best.
+Every change of the instructions or the fields makes a new version. Old results keep theirs, and you can go back. The template **Renovation** cannot be changed, but you can make a copy. With a local AI, short instructions with a few fields work best.
 
 VIE is not made to recognize who a person is, to give medical advice or to read identity cards. Do not make templates for that.
 
@@ -151,7 +155,7 @@ pnpm env:init
 pnpm dev
 ```
 
-The first start also downloads the AI model (1.3 GB). Then open http://localhost:3001.
+The first start also downloads the AI models (3.1 GB). Then open http://localhost:3001.
 
 | Address | Shows |
 |---|---|
@@ -163,7 +167,7 @@ The first start also downloads the AI model (1.3 GB). Then open http://localhost
 | http://localhost:3001/components | Every part of the interface. Only with `pnpm dev`. |
 | http://localhost:4000/api/docs | API documentation |
 
-Press `Ctrl + C` to stop the app, then run `pnpm infra:down` to stop its databases and the local AI. Your data is kept.
+Press `Ctrl + C` to stop the app, then run `pnpm infra:down` to stop its databases and the local AIs. Your data is kept.
 
 Run `pnpm check` before saving changes to git. More commands and help with problems are in [Local development](docs/deployment/LOCAL-DEVELOPMENT.md).
 

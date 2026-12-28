@@ -19,15 +19,27 @@ const CREATED_AT = "2026-12-26T10:00:00.000Z";
 const LOCAL: AiModel = {
   id: "0199a000-0000-7000-8000-0000000000c1",
   platform: "local",
-  platform_name: "Local AI",
+  platform_name: "Local AI – Fast",
   ai: "local",
-  model: "LFM3-VL-2B",
-  model_name: "LFM3-VL 2B",
+  model: "LFM3-VL-2B-Q4",
+  model_name: "LFM3-VL 2B Q4",
+  note: "Quicker.",
   address: null,
   has_key: false,
   is_active: true,
   available: true,
   unavailable_reason: null,
+  needs_loading: false,
+};
+const CAREFUL: AiModel = {
+  ...LOCAL,
+  id: "0199a000-0000-7000-8000-0000000000c3",
+  platform_name: "Local AI – Careful",
+  model: "LFM3-VL-2B-Q8",
+  model_name: "LFM3-VL 2B Q8",
+  note: "A little slower. Fewer mistakes about damage.",
+  is_active: false,
+  needs_loading: true,
 };
 const GROQ: AiModel = {
   ...LOCAL,
@@ -37,6 +49,7 @@ const GROQ: AiModel = {
   ai: "online",
   model: "qwen/qwen3.8-27b",
   model_name: "qwen/qwen3.8-27b",
+  note: null,
   has_key: true,
   is_active: false,
 };
@@ -94,7 +107,7 @@ const analysis = {
   id: ANALYSIS_ID,
   status: "queued",
   ai: "local",
-  ai_name: "Local AI",
+  ai_name: LOCAL.platform_name,
   profile: { id: RENOVATION.id, name: "Renovation", version: 1 },
   images: [{ id: IMAGE_ID, classifications: [], objects: [], texts: [] }],
   data: null,
@@ -118,7 +131,7 @@ function summary(number: number, changes: Partial<AnalysisSummary> = {}): Analys
     id: `0199a000-0000-7000-8000-0000000001a${number}`,
     status: "completed",
     ai: "local",
-    ai_name: "Local AI",
+    ai_name: LOCAL.platform_name,
     created_at: CREATED_AT,
     finished_at: CREATED_AT,
     error: null,
@@ -186,7 +199,7 @@ const notFound = {
 /** Fakes the services. Change `answers`, `ais` or `templates` during a test to change what they say. */
 async function fakeServices(page: Page, earlier: AnalysisSummary[] = []) {
   const services = {
-    ais: [LOCAL, GROQ_NO_KEY],
+    ais: [LOCAL, CAREFUL, GROQ_NO_KEY],
     templates: [RENOVATION, VEHICLE],
     answers: { ...works },
     requests: [] as StepName[],
@@ -281,7 +294,8 @@ const expectResultPage = (page: Page) =>
   expect(page).toHaveURL(`/analyses/${ANALYSIS_ID}`, { timeout: 20_000 });
 
 const analyzeButton = (page: Page) => page.getByRole("button", { name: "Analyze" });
-const localAi = (page: Page) => page.getByRole("radio", { name: /^Local AI/ });
+const localAi = (page: Page) => page.getByRole("radio", { name: /^Local AI – Fast/ });
+const carefulAi = (page: Page) => page.getByRole("radio", { name: /^Local AI – Careful/ });
 const groq = (page: Page) => page.getByRole("radio", { name: /^Groq/ });
 const renovation = (page: Page) => page.getByRole("radio", { name: /^Renovation/ });
 const vehicle = (page: Page) => page.getByRole("radio", { name: /^Vehicle damage/ });
@@ -455,11 +469,14 @@ test("explains why another AI cannot work, and notices when it can", async ({ pa
 test("remembers the choice, and shows it again", async ({ page }) => {
   await fakeServices(page);
   await page.goto("/");
+  await expect(localAi(page)).toBeChecked();
+  await expect(page.getByText(/must load first/)).toHaveCount(0);
   const saved = page.waitForResponse("**/api/v1/ai-models/active");
-  await groq(page).check();
+  await carefulAi(page).check();
   await saved;
+  await expect(page.getByText(/must load first/)).toBeVisible();
   await page.reload();
-  await expect(groq(page)).toBeChecked();
+  await expect(carefulAi(page)).toBeChecked();
 });
 
 test("starts with the template in the address, and then with the last choice", async ({ page }) => {
@@ -548,7 +565,7 @@ test("works with only the keyboard", async ({ page }) => {
   await page.keyboard.press("Tab");
   await expect(localAi(page)).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(groq(page)).toBeChecked();
+  await expect(carefulAi(page)).toBeChecked();
   await page.keyboard.press("ArrowUp");
   await expect(localAi(page)).toBeChecked();
 
@@ -686,6 +703,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: "Show all 8 templates" }).click();
     await vehicle(page).check();
     await expect(page.getByText(/^The local AI is small\./)).toBeVisible();
+    await carefulAi(page).check();
+    await expect(page.getByText(/must load first/)).toBeVisible();
     await expectAccessible(page);
     await expectNoSidewaysScroll(page);
     await setTextSize(page, "200%");

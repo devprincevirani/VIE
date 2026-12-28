@@ -8,10 +8,16 @@ import { InternalGuard } from "./internal.guard.js";
 export class LocalAiController {
   constructor(private readonly deployments: Deployments) {}
 
-  /** Needs no database, so the status page can tell the two apart. */
+  /**
+   * For the status page. Needs no database, so the page can tell the two apart. A model that could
+   * not load is a problem here, but its card stays usable, because the next photo tries again.
+   */
   @Get()
   async get(): Promise<LocalAiResponse> {
-    const problem = await this.deployments.localAdapter.findProblem();
+    const states = await this.deployments.findLocalStates();
+    const problem =
+      states.map((state) => state.problem).find((each) => each !== null) ??
+      (states.some(({ loading }) => loading === "failed") ? "not_running" : null);
     return { available: problem === null, unavailable_reason: problem };
   }
 }

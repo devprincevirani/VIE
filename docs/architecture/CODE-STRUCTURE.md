@@ -100,7 +100,7 @@ Use a pattern to solve a problem you can name. If you cannot name the problem, w
 | Event-Driven Architecture | Slow work must not block a request | Messages between services | M2 |
 | Outbox and Inbox | A crash must not lose a message, and a repeat must do nothing | `packages/infrastructure` | M2 |
 | Unit of Work | Everything in a transaction must belong to one organization | `Database.asOrganization()` | M2 |
-| Bulkhead | A slow provider must not block the others | One queue for each deployment | M2 |
+| Bulkhead | A slow provider must not block the others | One queue for each deployment. The two local AIs share one | M2 |
 | Proxy | A provider that keeps failing must get a pause | Around an adapter in the AI service | M3 |
 | Mediator | Steps must run in the right order without knowing each other | Core `analyses` | M3, M5 |
 | Observer | Customers' systems must hear when an analysis finishes | Webhooks | M5 |

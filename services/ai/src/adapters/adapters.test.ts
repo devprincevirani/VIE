@@ -4,7 +4,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { type FakeReply, type FakeServer, kitchenTask, startFakeServer } from "../test-support.js";
 import { GeminiAdapter, ModelError, OpenAiCompatibleAdapter } from "./index.js";
-import type { ModelRequest, ModelResult, VisionModelAdapter } from "./vision-model-adapter.js";
+import type {
+  ModelRequest,
+  ModelResult,
+  ModelState,
+  VisionModelAdapter,
+} from "./vision-model-adapter.js";
 
 const readExample = (name: string): object =>
   JSON.parse(readFileSync(new URL(`examples/${name}`, import.meta.url), "utf8")) as object;
@@ -74,6 +79,16 @@ const lastBody = (): unknown => JSON.parse(server.requests.at(-1)?.body ?? "");
 const localAnswer = (content: string | null, finish_reason = "stop"): FakeReply => ({
   body: { model: "LFM3-VL-2B", choices: [{ finish_reason, message: { content } }] },
 });
+/** The list of llama.cpp, which has two models. */
+const listed = (value: string, failed?: boolean): FakeReply => ({
+  body: {
+    data: [
+      { id: "another", status: { value: "loaded" } },
+      { id: "LFM3-VL-2B", status: { value, failed } },
+    ],
+  },
+});
+const notRunning: ModelState = { problem: "not_running", loading: "not_needed" };
 const geminiAnswer = (text: string, finishReason = "STOP"): FakeReply => ({
   body: { candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason }] },
 });
@@ -147,23 +162,30 @@ describe("the local model", () => {
     expect((await fail(local, localAnswer(null, "content_filter"))).type).toBe("content_blocked");
   });
 
-  it("says when it can be used", async () => {
-    const problemWith = (reply: FakeReply, url = server.url) => {
-      server.reply = () => reply;
-      return createLocal(url).findProblem();
-    };
-    expect(await problemWith({ body: { status: "ok" } })).toBeNull();
-    expect(server.requests[0]?.path).toBe("/health");
-    expect(await problemWith({ status: 503 })).toBe("starting");
-    expect(await problemWith("hang")).toBe("not_running");
-    expect(await problemWith({}, "http://127.0.0.1:1")).toBe("not_running");
+  it.each<[string, FakeReply, ModelState]>([
+    ["is in memory", listed("loaded"), { problem: null, loading: "not_needed" }],
+    ["is not in memory", listed("unloaded"), { problem: null, loading: "needed" }],
+    ["loads now", listed("loading"), { problem: null, loading: "needed" }],
+    ["could not load", listed("unloaded", true), { problem: null, loading: "failed" }],
+    ["is unknown to the server", { body: { data: [] } }, notRunning],
+    ["has another server", { body: "ok" }, notRunning],
+    ["has a server that starts", { status: 503 }, { problem: "starting", loading: "not_needed" }],
+    ["has a server that hangs", "hang", notRunning],
+  ])("says that it %s", async (_name, reply, state) => {
+    server.reply = () => reply;
+    expect(await createLocal().findState()).toEqual(state);
+    expect(server.requests[0]?.path).toBe("/v1/models");
   });
 
-  it("asks for its health once, however many pages are open", async () => {
+  it("says that its server does not run", async () => {
+    expect(await createLocal("http://127.0.0.1:1").findState()).toEqual(notRunning);
+  });
+
+  it("asks for its state once, however many pages are open", async () => {
     server.reply = () => ({});
     const adapter = createLocal();
-    await Promise.all([adapter.findProblem(), adapter.findProblem()]);
-    await adapter.findProblem();
+    await Promise.all([adapter.findState(), adapter.findState()]);
+    await adapter.findState();
     expect(server.requests).toHaveLength(1);
   });
 });
@@ -227,9 +249,9 @@ describe("a platform with the OpenAI format", () => {
       model: "any",
       needsKey: true,
     });
-    expect(await withoutKey.findProblem()).toBe("no_key");
+    expect(await withoutKey.findState()).toMatchObject({ problem: "no_key" });
     expect((await fail(withoutKey, answer)).type).toBe("invalid_credentials");
-    expect(await online.findProblem()).toBeNull();
+    expect(await online.findState()).toMatchObject({ problem: null });
     expect(server.requests).toHaveLength(0);
   });
 });
@@ -327,8 +349,8 @@ describe("Gemini", () => {
     server.requests.length = 0;
     const withoutKey = new GeminiAdapter({ apiKey: null, model: "any", url: server.url });
     expect((await fail(withoutKey, {})).type).toBe("invalid_credentials");
-    expect(await withoutKey.findProblem()).toBe("no_key");
-    expect(await gemini.findProblem()).toBeNull();
+    expect(await withoutKey.findState()).toMatchObject({ problem: "no_key" });
+    expect(await gemini.findState()).toMatchObject({ problem: null });
     // Knowing whether Gemini can be used never costs a call.
     expect(server.requests).toHaveLength(0);
   });

@@ -30,7 +30,6 @@ export const createOptions = (options: Partial<AiOptions> = {}): AiOptions => ({
   REDIS_URL: testSettings.REDIS_URL,
   IMAGE_URL: CLOSED_URL,
   LOCAL_AI_URL: CLOSED_URL,
-  LOCAL_AI_MODEL: "LFM3-VL-2B",
   OLLAMA_URL: CLOSED_URL,
   AI_KEYS_SECRET: "a-secret-that-only-locks-the-keys-in-tests",
   platformUrls: { groq: CLOSED_URL, gemini: CLOSED_URL, openai: CLOSED_URL },

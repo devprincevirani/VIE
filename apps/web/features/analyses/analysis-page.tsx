@@ -237,11 +237,12 @@ function TryAgain({ analysis, imageId }: { analysis: Analysis; imageId: string }
 }
 
 /**
- * The same AI, and the one that comes with VIE. No other: a photo that stayed on this computer must
+ * The same AI, and the ones that come with VIE. No other: a photo that stayed on this computer must
  * not go online without the choice on the upload page, which says where it goes.
  */
 function findAisToRetry(analysis: Analysis, items: AiModel[]): AiModel[] {
-  // An analysis knows only the name of its AI. Two models on one platform have the same name.
+  // An analysis knows only the name of its AI. Two models on one platform can have the same name.
+  // Old results say "Local AI". No AI has that name now, so they get only the ones of VIE.
   const model = analysis.executions.at(-1)?.model;
   const sameName = items.filter(
     ({ ai, platform_name }) => ai === analysis.ai && platform_name === analysis.ai_name,
@@ -250,8 +251,7 @@ function findAisToRetry(analysis: Analysis, items: AiModel[]): AiModel[] {
     sameName.find((item) => item.model === model || item.model_name === model) ??
     sameName.find(({ is_active }) => is_active) ??
     sameName[0];
-  const builtIn = items.find(isBuiltIn);
-  return [...new Set([same, builtIn])].filter((ai) => ai !== undefined);
+  return [...new Set([same, ...items.filter(isBuiltIn)])].filter((ai) => ai !== undefined);
 }
 
 /** Uses the same photo, so nothing is uploaded again, and the same template. */

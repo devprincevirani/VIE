@@ -7,7 +7,7 @@ import {
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STALLED_AFTER_MS } from "../../lib/upload-file";
-import { GROQ, LOCAL, notReady, savedAis } from "../ai-models/fake-ai-models";
+import { CAREFUL, GROQ, LOCAL, notReady, savedAis } from "../ai-models/fake-ai-models";
 import { REPEAT_AFTER_MS } from "../ai-models/use-ai-models";
 import { Playground } from "./playground";
 
@@ -98,7 +98,7 @@ beforeEach(() => {
   });
   URL.createObjectURL = vi.fn(() => "blob:photo");
   URL.revokeObjectURL = vi.fn();
-  ais = [LOCAL, GROQ];
+  ais = [LOCAL, CAREFUL, GROQ];
   templates = savedTemplates(RENOVATION, VEHICLE, SHELF);
   templatesAsked = 0;
   answers = {
@@ -240,10 +240,10 @@ describe("the photos that were already analyzed", () => {
 describe("the choice of AI", () => {
   it("shows the active AI and where the photo goes, and saves another choice", async () => {
     await open();
-    expectChosen("Local AI");
+    expectChosen("Local AI – Fast");
     expect(
       screen.getByRole("radio", {
-        name: "Local AI LFM3-VL 2B Runs on this computer. The photo is not sent to anyone.",
+        name: "Local AI – Fast LFM3-VL 2B Q4 Quicker. Runs on this computer. The photo is not sent to anyone.",
       }),
     ).toBeTruthy();
 
@@ -253,6 +253,26 @@ describe("the choice of AI", () => {
     expectChosen("Groq");
     await wait(0);
     expect(sent()).toEqual([["/api/v1/ai-models/active", { id: GROQ.id }]]);
+  });
+
+  it("says that the first photo waits, only for a local AI that must load first", async () => {
+    const loading = () =>
+      screen.queryByText(/^The first photo takes about 10 to 15 seconds longer/);
+    await open();
+    expect(loading()).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("radio", {
+        name: "Local AI – Careful LFM3-VL 2B Q8 A little slower. Fewer mistakes about damage. Runs on this computer. The photo is not sent to anyone.",
+      }),
+    );
+    expectChosen("Local AI – Careful");
+    expect(loading()?.closest("[role=status]")).toBeTruthy();
+    await wait(0);
+    expect(sent()).toEqual([["/api/v1/ai-models/active", { id: CAREFUL.id }]]);
+
+    fireEvent.click(radio("Groq"));
+    expect(loading()).toBeNull();
   });
 
   it("says next to Analyze where the photo goes, and that something is wrong", async () => {
@@ -280,7 +300,7 @@ describe("the choice of AI", () => {
     ];
     fireEvent(document, new Event("visibilitychange"));
     await wait(0);
-    expectChosen("Local AI");
+    expectChosen("Local AI – Fast");
 
     await press();
     await finishUpload(204);
@@ -294,12 +314,12 @@ describe("the choice of AI", () => {
   it("saves the last of several quick choices", async () => {
     await open();
     fireEvent.click(radio("Groq"));
-    fireEvent.click(radio("Local AI"));
+    fireEvent.click(radio("Local AI – Fast"));
     fireEvent.click(radio("Groq"));
-    fireEvent.click(radio("Local AI"));
+    fireEvent.click(radio("Local AI – Fast"));
     await wait(0);
     expect(sent().map(([, body]) => body)).toEqual([{ id: GROQ.id }, { id: LOCAL.id }]);
-    expectChosen("Local AI");
+    expectChosen("Local AI – Fast");
   });
 
   it("keeps the choice for this photo when it cannot be saved", async () => {
@@ -331,7 +351,7 @@ describe("the choice of AI", () => {
 
     // The photo is already there, so it is not sent again.
     answers["/api/v1/analyses"] = json(analysis());
-    fireEvent.click(radio("Local AI"));
+    fireEvent.click(radio("Local AI – Fast"));
     await press();
     expect(FakeUpload.all).toHaveLength(1);
     expect(push).toHaveBeenCalledOnce();
@@ -346,7 +366,7 @@ describe("the choice of AI", () => {
     choose(file("room.jpg", "image/jpeg"));
     expect(screen.getByText(title)).toBeTruthy();
     expectAnalyze("disabled");
-    expectChosen("Local AI");
+    expectChosen("Local AI – Fast");
 
     fireEvent.click(analyzeButton());
     await wait(REPEAT_AFTER_MS);
@@ -356,7 +376,7 @@ describe("the choice of AI", () => {
     await wait(REPEAT_AFTER_MS);
     expect(screen.queryByText(title)).toBeNull();
     expectAnalyze("enabled");
-    expectChosen("Local AI");
+    expectChosen("Local AI – Fast");
 
     // It works now, so there is nothing left to ask.
     const asked = requests.length;
@@ -707,7 +727,7 @@ function analysis() {
     id: ANALYSIS_ID,
     status: "queued",
     ai: "local",
-    ai_name: "Local AI",
+    ai_name: "Local AI – Fast",
     profile: { id: RENOVATION.id, name: "Renovation", version: 1 },
     images: [],
     data: null,
@@ -726,7 +746,7 @@ function summary(changes: Partial<AnalysisSummary> = {}): AnalysisSummary {
     id: crypto.randomUUID(),
     status: "completed",
     ai: "local",
-    ai_name: "Local AI",
+    ai_name: "Local AI – Fast",
     created_at: CREATED_AT,
     finished_at: CREATED_AT,
     error: null,

@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { INestApplicationContext } from "@nestjs/common";
@@ -51,7 +52,7 @@ let gemini: FakeServer;
 let images: FakeServer;
 let worker: INestApplicationContext;
 /** The IDs of the saved AIs. */
-const saved = { local: "", gemini: "" };
+const saved = { local: "", careful: "", gemini: "" };
 
 const photo = Buffer.from("the bytes of a photo");
 const link = "/files/models/photo.jpg?signature=signed-link";
@@ -70,7 +71,7 @@ function answerAsImageService({ path, headers, body }: FakeServer["requests"][nu
 
 const localAnswer = (content: string): FakeReply => ({
   body: {
-    model: "LFM3-VL-2B",
+    model: "LFM3-VL-2B-Q4",
     choices: [{ finish_reason: "stop", message: { content } }],
     usage: { prompt_tokens: 900, completion_tokens: 50 },
   },
@@ -147,8 +148,9 @@ beforeAll(async () => {
   ]);
   worker = await startWorker();
   gemini.reply = () => geminiModels;
-  const [first] = await worker.get(Deployments, { strict: false }).list();
-  saved.local = first?.id ?? "";
+  const [fast, careful] = await worker.get(Deployments, { strict: false }).list();
+  saved.local = fast?.id ?? "";
+  saved.careful = careful?.id ?? "";
   saved.gemini = await addGemini();
 }, 30_000);
 
@@ -283,8 +285,8 @@ describe("a step", () => {
       request_id: "test-1",
       payload: {
         execution_id: execution?.id,
-        model: "LFM3-VL 2B",
-        revision: "LFM3-VL-2B",
+        model: "LFM3-VL 2B Q4",
+        revision: "LFM3-VL-2B-Q4",
         output,
         latency_ms: execution?.latencyMs,
         cost_micros: 0,
@@ -431,8 +433,9 @@ describe("a failed call", () => {
 
 it("an unexpected error on the last try is still reported to Core", async () => {
   const stepId = randomUUID();
-  const { localAdapter } = worker.get(Deployments, { strict: false });
-  const mistake = vi.spyOn(localAdapter, "run").mockRejectedValue(new Error("A mistake"));
+  const fast = await worker.get(Deployments, { strict: false }).find(saved.local);
+  if (!fast) throw new Error("The local AI must be saved");
+  const mistake = vi.spyOn(fast.adapter, "run").mockRejectedValue(new Error("A mistake"));
   const message: MessageOf<"ai.run-step.v1"> = {
     id: randomUUID(),
     name: "ai.run-step.v1",
@@ -519,6 +522,27 @@ describe("the time limit", () => {
   });
 });
 
+it("the two local AIs take turns, and waiting costs a step no time", async () => {
+  local.reply = inOrder("hang", sink);
+  const first = await sendStep(saved.local, { timeLimitSeconds: 3 });
+  await vi.waitFor(() => {
+    expect(local.requests).toHaveLength(1);
+  });
+  const second = await sendStep(saved.careful, { timeLimitSeconds: 1 });
+  await delay(1_500);
+  // This computer has room for one of them.
+  expect(local.requests).toHaveLength(1);
+  expect(await waitForReport(first)).toMatchObject(failedWith("timeout"));
+  expect(await waitForReport(second)).toMatchObject({
+    name: "core.step-completed.v1",
+    payload: { model: "LFM3-VL 2B Q8" },
+  });
+  expect(local.requests.map(({ body }) => (JSON.parse(body) as { model: string }).model)).toEqual([
+    "LFM3-VL-2B-Q4",
+    "LFM3-VL-2B-Q8",
+  ]);
+}, 15_000);
+
 it("a busy local AI does not delay the online AI", async () => {
   local.reply = () => "hang";
   const slow = await sendStep(saved.local, { timeLimitSeconds: 4 });
@@ -561,7 +585,7 @@ describe("an AI that a person adds while the workers run", () => {
     const waiting = createPayload(randomUUID(), id);
     const queues = worker.get(StepQueues, { strict: false });
     const [limits] = (await worker.get(Deployments, { strict: false }).listQueues()).filter(
-      (each) => each.id === id,
+      (each) => each.queue === id,
     );
     if (!limits) throw new Error("The queue of a deleted AI must stay open");
     await queues.open(limits).add(waiting.step_id, {

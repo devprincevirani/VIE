@@ -24,7 +24,7 @@ Only Core is public. The exception is short-lived file links: they point to the 
 | Core | AI | `GET`, `POST /internal/v1/ai-models`, `PATCH`, `DELETE /internal/v1/ai-models/:id` | The saved AIs. Core passes a key on and never saves or logs it. |
 | Core | AI | `PUT /internal/v1/ai-models/active` | Choose the AI for new photos |
 | Core | AI | `POST /internal/v1/ai-models/available`, `GET /internal/v1/ai-models/:id/available` | The models on a platform |
-| Core | AI | `GET /internal/v1/local-ai` | Whether the local AI works, for the status page |
+| Core | AI | `GET /internal/v1/local-ai` | Whether the local AIs work, for the status page |
 | Core | AI | `GET /internal/v1/executions/:id` | Check a step whose message is late |
 | AI | Image | `POST /internal/v1/images/links` | Links to the model copies |
 | AI | Vision | `POST /v1/run` | Run a Python model |
@@ -55,6 +55,7 @@ When a provider says "too many requests", BullMQ pauses the whole queue. With on
 2. A worker takes the step from that queue and calls the model, unless the step was cancelled or its time has run out.
 3. The queue holds the deployment's limits for calls per minute and calls at once. All AI workers share them.
 4. A new AI gets its queue while the workers run, so adding one needs no restart.
+5. The two local AIs share one queue. Only one of their models is in memory at a time, so two photos at once would push each other out.
 
 Core does not know about these queues, so they can change without changing a contract.
 

@@ -10,7 +10,13 @@ import { DeleteButton } from "../../ui/delete-button";
 import { Badge, Notice } from "../../ui/notice";
 import { Loading, PageTitle } from "../../ui/page";
 import { AiForm } from "./ai-form";
-import { describeAiProblem, fullName, isBuiltIn, whereThePhotoGoes } from "./describe-ai";
+import {
+  describeAiProblem,
+  describeLoading,
+  fullName,
+  isBuiltIn,
+  whereThePhotoGoes,
+} from "./describe-ai";
 import { PhotoPath } from "./photo-path";
 import { useAiModels, useRepeat } from "./use-ai-models";
 
@@ -174,6 +180,7 @@ function AiCard({ ai, platforms, isNewest, onUsed, onChanged, onDeleted, onRefus
   const [failure, setFailure] = useState<string | null>(null);
   const changeButton = useRef<HTMLButtonElement>(null);
   const problem = describeAiProblem(ai);
+  const loading = ai.is_active ? describeLoading(ai) : null;
   const canChange = !isBuiltIn(ai);
   const label = <span className="sr-only">: {fullName(ai)}</span>;
 
@@ -214,6 +221,7 @@ function AiCard({ ai, platforms, isNewest, onUsed, onChanged, onDeleted, onRefus
             </span>{" "}
             <span className="block">{ai.model_name}</span>
           </h2>
+          {ai.note !== null && <p>{ai.note}</p>}
           <p className="text-ink-soft">{whereThePhotoGoes(ai.ai, ai.platform_name)}</p>
           {isBuiltIn(ai) ? (
             <p className="text-ink-soft">It comes with VIE and always stays.</p>
@@ -230,6 +238,7 @@ function AiCard({ ai, platforms, isNewest, onUsed, onChanged, onDeleted, onRefus
             {ai.unavailable_reason === "no_key" ? 'Press "Change" to add one.' : problem.advice}
           </Notice>
         )}
+        {loading !== null && <p className="pt-4 text-ink-soft">{loading}</p>}
       </div>
       {(canChange || !ai.is_active) && (
         <div className="flex flex-wrap items-center gap-2 pt-4">

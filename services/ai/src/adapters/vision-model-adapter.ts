@@ -29,11 +29,21 @@ export interface ModelResult extends ModelAnswer {
 
 export type UnavailableReason = NonNullable<AiModel["unavailable_reason"]>;
 
+export interface ModelState {
+  /** Why the model cannot be used now, or null when it can. */
+  problem: UnavailableReason | null;
+  /**
+   * Only one model of this computer fits in its memory, so another one must load first. "failed" is
+   * for a model that could not load the last time. The next photo tries it again.
+   */
+  loading: "not_needed" | "needed" | "failed";
+}
+
 export interface VisionModelAdapter {
   /** Throws only ModelError. */
   run(request: ModelRequest): Promise<ModelResult>;
-  /** Why the model cannot be used now, or null when it can. Never costs money. */
-  findProblem(): Promise<UnavailableReason | null>;
+  /** Never costs money. */
+  findState(): Promise<ModelState>;
   /** The names of all models on the platform. Shows that the key works, and never costs money. */
   listModels(signal: AbortSignal): Promise<string[]>;
 }

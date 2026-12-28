@@ -5,6 +5,6 @@ export {
   ModelError,
   type ModelImage,
   type ModelResult,
-  type UnavailableReason,
+  type ModelState,
   type VisionModelAdapter,
 } from "./vision-model-adapter.js";

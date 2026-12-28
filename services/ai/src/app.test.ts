@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import {
   type AiModel,
@@ -29,6 +30,11 @@ const organizationId = "0199a000-0000-7000-8000-000000000001";
 const secret = createOptions().INTERNAL_AUTH_SECRET;
 const KEY = "gsk_a-key-that-nobody-may-see";
 const MODEL = "qwen/qwen3.8-27b";
+
+const migration = new URL(
+  "../prisma/migrations/20261228160000_save_two_local_ais/migration.sql",
+  import.meta.url,
+);
 
 const owner = new Database(testSettings.AI_TEST_MIGRATION_DATABASE_URL);
 let platform: FakeServer;
@@ -91,6 +97,7 @@ const add = (body: object): Promise<AiModel> =>
 const activate = (id: string) => call(aiModelSchema, "PUT", "/ai-models/active", { id });
 const remove = (id: string) => call(z.undefined(), "DELETE", `/ai-models/${id}`);
 
+/** "Fast". */
 async function getLocal(): Promise<AiModel> {
   const [local] = (await list()).items;
   if (local?.platform !== "local") throw new Error("The local AI must be first");
@@ -118,21 +125,32 @@ const wrongField = (path: string, message: string | RegExp) => ({
 });
 
 describe("the saved AIs", () => {
-  it("start with the local AI, which is active", async () => {
+  it("start with the two local AIs, and the careful one is active", async () => {
     const { items, platforms } = await list();
+    const fast = {
+      id: expect.any(String) as string,
+      platform: "local",
+      platform_name: "Local AI – Fast",
+      ai: "local",
+      model: "LFM3-VL-2B-Q4",
+      model_name: "LFM3-VL 2B Q4",
+      note: "Quicker.",
+      address: null,
+      has_key: false,
+      is_active: false,
+      available: false,
+      unavailable_reason: "not_running",
+      needs_loading: false,
+    };
     expect(items).toEqual([
+      fast,
       {
-        id: expect.any(String) as string,
-        platform: "local",
-        platform_name: "Local AI",
-        ai: "local",
-        model: "LFM3-VL-2B",
-        model_name: "LFM3-VL 2B",
-        address: null,
-        has_key: false,
+        ...fast,
+        platform_name: "Local AI – Careful",
+        model: "LFM3-VL-2B-Q8",
+        model_name: "LFM3-VL 2B Q8",
+        note: "A little slower. Fewer mistakes about damage.",
         is_active: true,
-        available: false,
-        unavailable_reason: "not_running",
       },
     ]);
     const ids = platforms.map(({ id }) => id);
@@ -153,13 +171,14 @@ describe("the saved AIs", () => {
     expect((await activate(groq.id)).is_active).toBe(true);
     expect((await list()).items.map(({ id, is_active }) => [id, is_active])).toEqual([
       [local.id, false],
+      [expect.any(String), false],
       [groq.id, true],
     ]);
     expect(await refuse(remove(groq.id))).toMatchObject({ status: 409, code: "conflict" });
 
     await activate(local.id);
     await remove(groq.id);
-    expect((await list()).items).toHaveLength(1);
+    expect((await list()).items).toHaveLength(2);
     for (const again of [remove(groq.id), activate(groq.id)]) {
       expect(await refuse(again)).toMatchObject({ status: 404 });
     }
@@ -197,6 +216,44 @@ describe("the saved AIs", () => {
     await remove(id);
   });
 
+  it("keep the ID and the choice of the only local AI that VIE had before", async () => {
+    const before = await getLocal();
+    const { client } = owner;
+    const { platform_name, ...saved } = before;
+    await client.modelDeployment.deleteMany({
+      where: { platform: "local", id: { not: before.id } },
+    });
+    await client.modelDeployment.update({
+      where: { id: before.id },
+      data: { modelIdentifier: "LFM3-VL-2B", isActive: true },
+    });
+    for (const sql of [
+      'DROP INDEX "model_deployments_local_models"',
+      `CREATE UNIQUE INDEX "model_deployments_one_local"
+         ON "model_deployments"("platform") WHERE (platform = 'local')`,
+      ...readFileSync(migration, "utf8")
+        .split(";")
+        .filter((statement) => statement.trim()),
+    ]) {
+      await client.$executeRawUnsafe(sql);
+    }
+
+    const updated = await start();
+    cleanups.push(() => updated.close());
+    const answer = await call(
+      aiModelsResponseSchema,
+      "GET",
+      "/ai-models",
+      undefined,
+      await updated.getUrl(),
+    );
+    expect(platform_name).toBe("Local AI – Fast");
+    expect(answer.items).toMatchObject([
+      { ...saved, platform_name, is_active: true },
+      { platform_name: "Local AI – Careful", is_active: false },
+    ]);
+  });
+
   it("never include a changed or deleted local AI", async () => {
     const { id } = await getLocal();
     const change = call(aiModelSchema, "PATCH", `/ai-models/${id}`, { model: "other" });
@@ -230,7 +287,7 @@ describe("a new AI is refused, and not saved,", () => {
     ],
   ])("%s", async (_name, body, field, message) => {
     expect(await refuse(add(body))).toMatchObject(wrongField(field, message));
-    expect((await list()).items).toHaveLength(1);
+    expect((await list()).items).toHaveLength(2);
   });
 
   it("when the platform does not answer", async () => {
@@ -289,6 +346,29 @@ describe("a key", () => {
 });
 
 describe("the local AI", () => {
+  it("is a problem on the status page when a model could not load, but its card stays", async () => {
+    const model = (id: string, status: object) => ({
+      id,
+      status: { value: "unloaded", ...status },
+    });
+    const server = await startFakeServer(() => ({
+      body: { data: [model("LFM3-VL-2B-Q4", {}), model("LFM3-VL-2B-Q8", { failed: true })] },
+    }));
+    const other = await start({ LOCAL_AI_URL: server.url });
+    cleanups.push(
+      () => server.close(),
+      () => other.close(),
+    );
+    const address = await other.getUrl();
+    expect(await call(localAiResponseSchema, "GET", "/local-ai", undefined, address)).toEqual({
+      available: false,
+      unavailable_reason: "not_running",
+    });
+    const { items } = await call(aiModelsResponseSchema, "GET", "/ai-models", undefined, address);
+    const usable = { available: true, unavailable_reason: null, needs_loading: true };
+    expect(items).toMatchObject([usable, usable]);
+  });
+
   it("can be checked without a database", async () => {
     const alone = await start({ AI_DATABASE_URL: "postgresql://user:password@127.0.0.1:1/none" });
     cleanups.push(() => alone.close());
@@ -323,7 +403,6 @@ it("the settings need no key", () => {
     AI_KEYS_SECRET: "a-secret-that-is-long-enough-to-use",
   };
   expect(aiSettingsSchema.parse(required)).toMatchObject({
-    LOCAL_AI_MODEL: "LFM3-VL-2B",
     OLLAMA_URL: "http://127.0.0.1:11434",
   });
 });

@@ -72,7 +72,7 @@ describe("saved AIs", () => {
     expect([response.status, response.headers.get("cache-control")]).toEqual([200, "no-store"]);
     const { items, platforms } = aiModelsResponseSchema.parse(await response.json());
     expect(items).toMatchObject([
-      { platform_name: "Local AI", ai: "local", is_active: true, available: true },
+      { platform_name: "Local AI – Fast", ai: "local", is_active: true, available: true },
       { platform_name: "Google Gemini", ai: "online", unavailable_reason: "no_key" },
     ]);
     expect(platforms).toMatchObject([{ id: "groq", needs_key: true }]);

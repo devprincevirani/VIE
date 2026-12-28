@@ -1,7 +1,7 @@
 import type { AiModel, Analysis, Image } from "@vie/contracts";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GROQ, LOCAL, savedAis } from "../ai-models/fake-ai-models";
+import { CAREFUL, GROQ, LOCAL, savedAis } from "../ai-models/fake-ai-models";
 import { AnalysisPage } from "./analysis-page";
 import { forgetChecks } from "./use-checks";
 import { ASK_AGAIN_AFTER_MS } from "./follow-analysis";
@@ -48,7 +48,7 @@ function analysis(changes: Partial<Analysis> = {}, objects = [object("sink", 0.5
     id: ID,
     status: "completed",
     ai: "local",
-    ai_name: "Local AI",
+    ai_name: "Local AI – Fast",
     profile: { id: PROFILE_ID, name: "Renovation", version: 1 },
     images: [{ id: IMAGE_ID, classifications: [], objects, texts: [] }],
     data: null,
@@ -56,7 +56,7 @@ function analysis(changes: Partial<Analysis> = {}, objects = [object("sink", 0.5
       {
         id: EXECUTION_ID,
         task: "detect",
-        model: "LFM3-VL-2B",
+        model: "LFM3-VL-2B-Q4",
         revision: null,
         status: "completed",
         used_fallback: false,
@@ -88,7 +88,7 @@ const requests: { path: string; method: string; body: unknown }[] = [];
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(START) });
-  ais = [LOCAL, GROQ];
+  ais = [LOCAL, CAREFUL, GROQ];
   answers = {
     analysis: () => Response.json(analysis()),
     image: () => Response.json(image()),
@@ -187,8 +187,8 @@ describe("a finished analysis", () => {
 
   it("says which AI looked at the photo and how long it took", async () => {
     await open();
-    expect(screen.getByText("Local AI")).toBeTruthy();
-    expect(screen.getByText("LFM3-VL-2B")).toBeTruthy();
+    expect(screen.getByText("Local AI – Fast")).toBeTruthy();
+    expect(screen.getByText("LFM3-VL-2B-Q4")).toBeTruthy();
     expect(screen.getByText("1 min 5 s")).toBeTruthy();
     // It comes with VIE, so there is no version to know about.
     expect(screen.getByText("Renovation")).toBeTruthy();
@@ -575,7 +575,7 @@ describe("a running analysis", () => {
     expect(screen.getByRole("img")).toBeTruthy();
     await wait(3_000);
     expect(screen.getByText("Time since you started: 3 s")).toBeTruthy();
-    expect(listed()).toEqual(["Photo ready, done", "Answer from Local AI", "Result"]);
+    expect(listed()).toEqual(["Photo ready, done", "Answer from Local AI – Fast", "Result"]);
     expect(light()).toBe(true);
 
     answers.analysis = () => Response.json(analysis());
@@ -626,7 +626,7 @@ describe("a failed analysis", () => {
       screen.getByText("The local AI is not running. Open AI models to see what to do."),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Try again with Local AI" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again with Local AI – Fast" }));
     fireEvent.click(screen.getByRole("button", { name: "Starting…" }));
     await wait(0);
     const sent = requests.filter(({ method }) => method === "POST");
@@ -647,7 +647,7 @@ describe("a failed analysis", () => {
         errors: [{ path: "profile_id", message: "There is no such profile." }],
       });
     await open();
-    press("Try again with Local AI");
+    press("Try again with Local AI – Fast");
     await wait(0);
     expect(screen.getByRole("alert").textContent).toContain("This template was deleted.");
     expect(push).not.toHaveBeenCalled();
@@ -668,21 +668,22 @@ describe("trying again after another AI failed", () => {
   const error = { code: "rate_limited", detail: "Groq has reached its limit." } as const;
   const failed = (changes: Partial<Analysis>) => () =>
     Response.json(analysis({ status: "failed", error, executions: [], ...changes }, []));
+  const BUILT_IN = ["Try again with Local AI – Fast", "Try again with Local AI – Careful"];
   const offers = () =>
     screen.queryAllByRole("button", { name: /^Try again/ }).map(({ textContent }) => textContent);
 
-  it("offers the same AI and the local one, without an upload", async () => {
+  it("offers the same AI and the ones that come with VIE, without an upload", async () => {
     answers.analysis = failed({ ai: "online", ai_name: "Groq" });
     await open();
-    expect(offers()).toEqual(["Try again with Groq", "Try again with Local AI"]);
-    fireEvent.click(screen.getByRole("button", { name: "Try again with Local AI" }));
+    expect(offers()).toEqual(["Try again with Groq", ...BUILT_IN]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again with Local AI – Fast" }));
     await wait(0);
     expect(requests.at(-1)?.body).toMatchObject({ ai_model_id: LOCAL.id });
   });
 
   it("takes the model that failed when the platform has two", async () => {
     const other = { ...GROQ, id: IMAGE_ID, model: "another-model", model_name: "Another model" };
-    ais = [LOCAL, GROQ, other];
+    ais = [LOCAL, CAREFUL, GROQ, other];
     const execution = { ...analysis().executions[0], model: "another-model" };
     answers.analysis = failed({
       ai: "online",
@@ -695,15 +696,22 @@ describe("trying again after another AI failed", () => {
     expect(requests.at(-1)?.body).toMatchObject({ ai_model_id: other.id });
   });
 
-  it("never offers to send a photo online that stayed on this computer", async () => {
-    ais = [
-      { ...LOCAL, is_active: false },
-      { ...GROQ, is_active: true },
-    ];
-    answers.analysis = failed({ ai: "local", ai_name: "Ollama" });
+  it("offers each local AI once, first the one that failed", async () => {
+    answers.analysis = failed({ ai: "local", ai_name: CAREFUL.platform_name });
     await open();
-    expect(offers()).toEqual(["Try again with Local AI"]);
+    expect(offers()).toEqual(BUILT_IN.toReversed());
   });
+
+  // Results from before there were two say "Local AI".
+  it.each(["Ollama", "Local AI"])(
+    "never offers to send a photo of %s online, because it stayed on this computer",
+    async (ai_name) => {
+      ais = [{ ...LOCAL, is_active: false }, CAREFUL, { ...GROQ, is_active: true }];
+      answers.analysis = failed({ ai: "local", ai_name });
+      await open();
+      expect(offers()).toEqual(BUILT_IN);
+    },
+  );
 });
 
 describe("the photo", () => {

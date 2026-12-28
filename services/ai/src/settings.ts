@@ -13,7 +13,6 @@ export const aiSettingsSchema = z.object({
   REDIS_URL: connectionUrl(/^rediss?$/),
   IMAGE_URL: httpUrl,
   LOCAL_AI_URL: httpUrl,
-  LOCAL_AI_MODEL: z.string().default("LFM3-VL-2B"),
   /** For people who run Ollama on this computer. */
   OLLAMA_URL: httpUrl.default("http://127.0.0.1:11434"),
   /** Opens the saved keys of the platforms. With another secret, every key must be added again. */

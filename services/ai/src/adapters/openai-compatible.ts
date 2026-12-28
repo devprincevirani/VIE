@@ -10,6 +10,7 @@ import {
   ModelError,
   type ModelRequest,
   type ModelResult,
+  type ModelState,
   type UnavailableReason,
   type VisionModelAdapter,
 } from "./vision-model-adapter.js";
@@ -31,6 +32,15 @@ const answerSchema = z.object({
 });
 
 const modelsSchema = z.object({ data: z.array(z.object({ id: z.string() })) });
+/** Only a server with several models says which one is in memory. */
+const localModelsSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      status: z.object({ value: z.string(), failed: z.boolean().optional() }).optional(),
+    }),
+  ),
+});
 
 export interface OpenAiCompatibleOptions {
   /** What comes before "/chat/completions". */
@@ -48,7 +58,7 @@ export interface OpenAiCompatibleOptions {
 
 /** For servers with the OpenAI format, such as llama.cpp, Ollama, Groq and OpenAI itself. */
 export class OpenAiCompatibleAdapter implements VisionModelAdapter {
-  #health?: { problem: Promise<UnavailableReason | null>; checkedAt: number };
+  #health?: { state: Promise<ModelState>; checkedAt: number };
 
   constructor(private readonly options: OpenAiCompatibleOptions) {}
 
@@ -138,29 +148,38 @@ export class OpenAiCompatibleAdapter implements VisionModelAdapter {
   }
 
   /** Remembered for a moment, because every open page asks. */
-  findProblem(): Promise<UnavailableReason | null> {
+  findState(): Promise<ModelState> {
     const { key, needsKey } = this.options;
     // Without asking the platform, because each question can count toward a limit.
-    if (needsKey) return Promise.resolve(key ? null : "no_key");
+    if (needsKey) return Promise.resolve(stateOf(key ? null : "no_key"));
     const now = performance.now();
     if (!this.#health || now - this.#health.checkedAt > HEALTH_REMEMBERED_MS) {
-      this.#health = { problem: this.#checkHealth(), checkedAt: now };
+      this.#health = { state: this.#checkHealth(), checkedAt: now };
     }
-    return this.#health.problem;
+    return this.#health.state;
   }
 
-  async #checkHealth(): Promise<UnavailableReason | null> {
+  async #checkHealth(): Promise<ModelState> {
     try {
-      const response = await this.#get(
-        this.options.server === "llama.cpp" ? "/../health" : "/models",
-        { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) },
-      );
-      await response.body?.cancel();
-      // llama.cpp answers 503 while it loads the model.
-      return response.status === 503 ? "starting" : null;
+      const response = await this.#get("/models", {
+        signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+      });
+      const text = await response.text();
+      if (response.status === 503) return stateOf("starting");
+      return this.options.server === "llama.cpp" ? this.#readLocalState(text) : stateOf(null);
     } catch {
-      return "not_running";
+      return stateOf("not_running");
     }
+  }
+
+  /** The server also answers when it has no model in memory, so only its list says more. */
+  #readLocalState(text: string): ModelState {
+    const { data } = localModelsSchema.safeParse(parseJson(text));
+    const model = data?.data.find(({ id }) => id === this.options.model);
+    if (!model) return stateOf("not_running");
+    const { value, failed } = model.status ?? { value: "loaded" };
+    if (failed) return stateOf(null, "failed");
+    return stateOf(null, value === "loaded" ? "not_needed" : "needed");
   }
 
   #get(path: string, init: RequestInit): Promise<Response> {
@@ -168,6 +187,11 @@ export class OpenAiCompatibleAdapter implements VisionModelAdapter {
     return fetch(new URL(url + path), { ...init, headers: withKey(key) });
   }
 }
+
+const stateOf = (
+  problem: UnavailableReason | null,
+  loading: ModelState["loading"] = "not_needed",
+): ModelState => ({ problem, loading });
 
 const withKey = (key: string | null | undefined): Record<string, string> =>
   key ? { authorization: `Bearer ${key}` } : {};

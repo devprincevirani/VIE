@@ -11,10 +11,15 @@ import { LOCAL, type Platform } from "./platforms.js";
 export interface Deployment {
   id: string;
   platform: Platform;
+  /** Steps of AIs with the same queue run one after another. */
+  queue: string;
+  /** Such as "Groq" or "Local AI – Fast". */
+  title: string;
   /** What the platform calls the model. */
   modelIdentifier: string;
   /** For people. */
   modelName: string;
+  note: string | null;
   /** Only for a platform where a person gives the address. */
   address: string | null;
   isActive: boolean;
@@ -55,11 +60,15 @@ export function createDeployment(
   key: string | null,
 ): Deployment {
   const { modelIdentifier, endpoint: address } = row;
+  const known = platform.knownModels[modelIdentifier];
   return {
     id: row.id,
     platform,
+    queue: row.id,
+    title: known?.title ?? nameOf(platform, address),
     modelIdentifier,
-    modelName: platform.knownModels[modelIdentifier]?.name ?? modelIdentifier,
+    modelName: known?.name ?? modelIdentifier,
+    note: known?.note ?? null,
     address,
     isActive: row.isActive,
     hasKey: key !== null,
@@ -74,19 +83,21 @@ export function createDeployment(
 /** What the other services and people may see. Never the key. */
 export async function describeDeployment(deployment: Deployment): Promise<AiModel> {
   const { platform, address } = deployment;
-  const problem = await deployment.adapter.findProblem();
+  const { problem, loading } = await deployment.adapter.findState();
   return {
     id: deployment.id,
     platform: platform.id,
-    platform_name: nameOf(platform, address),
+    platform_name: deployment.title,
     ai: platform.ai,
     model: deployment.modelIdentifier,
     model_name: deployment.modelName,
+    note: deployment.note,
     address,
     has_key: deployment.hasKey,
     is_active: deployment.isActive,
     available: problem === null,
     unavailable_reason: problem,
+    needs_loading: problem === null && loading !== "not_needed",
   };
 }
 

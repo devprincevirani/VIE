@@ -150,7 +150,7 @@ Each service has one BullMQ queue where it receives messages. A message name sta
 
 **Status:** job status lives in PostgreSQL. The queue only delivers work, and nobody reads status from it.
 
-**Model calls:** the AI service passes each step to an internal queue for its deployment. That queue holds the provider's limits, so a slow or limited provider delays only its own steps.
+**Model calls:** the AI service passes each step to an internal queue for its deployment. That queue holds the provider's limits, so a slow or limited provider delays only its own steps. The two local AIs share one queue.
 
 **Cleaning up:** every hour, each service deletes sent messages after 7 days and IDs of handled messages after 30 days. From M5, also saved answers for repeated requests after 24 hours.
 
@@ -187,7 +187,7 @@ Core, Image and AI each run two processes from the same code: one answers reques
 | Database access | Prisma |
 | Messages and background work | BullMQ on Redis |
 | Image processing | Sharp, and libheif-js for HEIC |
-| Local AI | llama.cpp in Docker, with the model LFM3-VL-2B |
+| Local AI | llama.cpp in Docker, with the model LFM3-VL-2B in two sizes |
 | Validation | Zod. For the AI, VIE makes a JSON Schema from the fields that a customer designs. |
 | Tests | Vitest, Playwright |
 | Logs and tracing | Pino, OpenTelemetry |
@@ -346,12 +346,12 @@ Each deployment has a **customer photos allowed** setting:
 
 | Platform | A person enters | Who receives the photo |
 |---|---|---|
-| Local AI | Nothing. It comes with VIE, is active at the start and cannot be deleted. | Nobody |
+| Local AI – Fast and Local AI – Careful | Nothing. They come with VIE and cannot be deleted. Careful is active at the start. | Nobody |
 | Ollama on this computer | Model | Nobody, with a model that runs on this computer |
 | Groq, Google Gemini, OpenAI | Key and model | That company |
 | Other, with the OpenAI format | HTTPS address, key and model | The company behind the address |
 
-**The active AI.** Several can be saved, and exactly one is active. Each new analysis uses it, unless the request names another saved one. An analysis keeps its AI, so a change does not touch photos that already wait. VIE never changes the AI by itself: if it does not work, the analysis fails with a clear message, and a photo for the local AI never goes online.
+**The active AI.** Several can be saved, and exactly one is active. Each new analysis uses it, unless the request names another saved one. An analysis keeps its AI, so a change does not touch photos that already wait. VIE never changes the AI by itself: if it does not work, the analysis fails with a clear message, and a photo for a local AI never goes online.
 
 **Keys.** A key is saved in `model_deployments.encrypted_key`, encrypted with AES-256-GCM. Only the AI service has the secret that opens it, `AI_KEYS_SECRET`, and that secret is not in the database. A key is never shown again, and is never in an answer, log, error or message.
 
@@ -365,7 +365,8 @@ This replaces the earlier rule that keys stay only in a secret store. With that 
 
 | Stage | Model | Notes |
 |---|---|---|
-| M2 | LFM3-VL-2B, on the user's computer | The normal choice. Free, no limit, and photos stay on the computer. About 35 to 55 seconds a photo on the development Mac. |
+| M2 | LFM3-VL-2B Q8, on the user's computer: **Local AI – Careful** | The normal choice. Free, no limit, and photos stay on the computer. A little slower than Fast, with fewer mistakes about damage. |
+| M2 | LFM3-VL-2B Q4, on the user's computer: **Local AI – Fast** | The same model in a smaller file. About 35 to 55 seconds a photo on the development Mac. |
 | M2 | Gemini 3.5 Flash-Lite | Suggested for Google Gemini. Fast and cheap. |
 | M2 | Any other model that reads photos | Added on the page **AI models**. Not tested by VIE. A weak model gives wrong boxes. |
 | M3 | Gemini 3.8 Flash | To compare. Better and more expensive. |
@@ -404,9 +405,9 @@ Before adding a model:
 5. Test it on a dataset, not on a few examples.
 6. Get approval before downloading it. Model files never go into git.
 
-The development Mac has 16 GB of memory and no usable GPU, so the local AI looks at one photo at a time.
+The development Mac has 16 GB of memory and no usable GPU, so the local AIs look at one photo at a time, and only one of them is in memory. The first photo after a change takes about 10 to 15 seconds longer.
 
-In Docker, the local AI has no internet access. The model is downloaded once at the first start.
+In Docker, the local AIs have no internet access. The models are downloaded once at the first start.
 
 ---
 
@@ -1162,7 +1163,7 @@ Every module has the shape in [Code structure](docs/architecture/CODE-STRUCTURE.
 | `REDIS_URL` | Messages and queues |
 | `IMAGE_STORAGE_DIR` | Folder for photos |
 | `INTERNAL_AUTH_SECRET`, `IMAGE_LINK_SECRET` | Random values that sign internal calls and file links |
-| `LOCAL_AI_URL`, `LOCAL_AI_MODEL` | The AI on this computer |
+| `LOCAL_AI_URL` | The server of the two local AIs |
 | `OLLAMA_URL` | Ollama on this computer |
 | `AI_KEYS_SECRET` | Random value that encrypts the saved keys of AI platforms. Only for the AI service. Never change it, because the saved keys could not be opened. |
 
@@ -1195,7 +1196,7 @@ Each milestone ends with something a person can see and test. Do not start the n
 
 ## M2: First analysis
 
-**Result:** upload a photo and see what the AI found, drawn on the photo. A page chooses the AI: the one on this computer, or one from another platform.
+**Result:** upload a photo and see what the AI found, drawn on the photo. A page chooses the AI: one on this computer, or one from another platform.
 
 - Image service: upload, checks, HEIC, copies, local storage.
 - AI service: adapters for the OpenAI format and for Gemini, saved AIs with encrypted keys, model call records, customer photo setting.

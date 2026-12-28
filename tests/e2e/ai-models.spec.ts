@@ -8,15 +8,27 @@ const KEY = "gsk_not_a_real_key";
 const LOCAL: AiModel = {
   id: "0199a000-0000-7000-8000-0000000000c1",
   platform: "local",
-  platform_name: "Local AI",
+  platform_name: "Local AI – Fast",
   ai: "local",
-  model: "LFM3-VL-2B",
-  model_name: "LFM3-VL 2B",
+  model: "LFM3-VL-2B-Q4",
+  model_name: "LFM3-VL 2B Q4",
+  note: "Quicker.",
   address: null,
   has_key: false,
   is_active: true,
   available: true,
   unavailable_reason: null,
+  needs_loading: false,
+};
+const CAREFUL: AiModel = {
+  ...LOCAL,
+  id: "0199a000-0000-7000-8000-0000000000c4",
+  platform_name: "Local AI – Careful",
+  model: "LFM3-VL-2B-Q8",
+  model_name: "LFM3-VL 2B Q8",
+  note: "A little slower. Fewer mistakes about damage.",
+  is_active: false,
+  needs_loading: true,
 };
 const GROQ: AiModel = {
   ...LOCAL,
@@ -26,6 +38,7 @@ const GROQ: AiModel = {
   ai: "online",
   model: "qwen/qwen3.8-27b",
   model_name: "qwen/qwen3.8-27b",
+  note: null,
   has_key: true,
   is_active: false,
 };
@@ -132,7 +145,7 @@ test("adds an AI with a key, and uses it", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "AI models" }).click();
   await expect(page).toHaveTitle("AI models | VIE");
-  await expect(row(page, "Local AI")).toContainText("In use");
+  await expect(row(page, "Local AI – Fast")).toContainText("In use");
 
   await page.getByRole("button", { name: "Add AI" }).click();
   await page.getByLabel("Platform").selectOption("Groq");
@@ -151,7 +164,7 @@ test("adds an AI with a key, and uses it", async ({ page }) => {
   const groq = row(page, "Groq");
   await groq.getByRole("button", { name: /^Use this/ }).click();
   await expect(groq).toContainText("In use");
-  await expect(row(page, "Local AI")).not.toContainText("In use");
+  await expect(row(page, "Local AI – Fast")).not.toContainText("In use");
   // It moved to the first place, and the keyboard moved with it.
   await expect(page.getByRole("listitem").filter({ hasText: "In use" })).toHaveCount(1);
   await expect(cards(page).first()).toContainText("Groq");
@@ -166,6 +179,18 @@ test("adds an AI with a key, and uses it", async ({ page }) => {
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(
     KEY,
   );
+});
+
+test("changes to the other local AI, and says that it must load first", async ({ page }) => {
+  await fakeCore(page, LOCAL, CAREFUL);
+  await page.goto("/ai-models");
+  await expect(row(page, "Local AI – Fast")).toContainText("Quicker.");
+  const careful = row(page, "Local AI – Careful");
+  await expect(careful).toContainText("Fewer mistakes about damage.");
+  await expect(careful).not.toContainText("must load first");
+  await careful.getByRole("button", { name: /^Use this/ }).click();
+  await expect(careful).toContainText("In use");
+  await expect(careful).toContainText("must load first");
 });
 
 test("deletes an AI with only the keyboard", async ({ page }) => {
@@ -191,7 +216,9 @@ test("deletes an AI with only the keyboard", async ({ page }) => {
 test("draws where the photo goes, and says nothing twice to a screen reader", async ({ page }) => {
   await fakeCore(page, LOCAL, GROQ);
   await page.goto("/ai-models");
-  await expect(row(page, "Local AI").getByText("This computer", { exact: true })).toBeVisible();
+  await expect(
+    row(page, "Local AI – Fast").getByText("This computer", { exact: true }),
+  ).toBeVisible();
   await expect(row(page, "Groq").getByText("Your photo")).toBeVisible();
   const heard = await page.getByRole("main").ariaSnapshot();
   expect(heard).toContain("Sends the photo to Groq.");
@@ -217,11 +244,16 @@ for (const colorScheme of ["light", "dark"] as const) {
       available: false,
       unavailable_reason: "no_key",
     };
-    await fakeCore(page, LOCAL, groqWithoutKey, GEMINI);
+    const localAis = [
+      { ...LOCAL, is_active: false },
+      { ...CAREFUL, is_active: true },
+    ];
+    await fakeCore(page, ...localAis, groqWithoutKey, GEMINI);
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto("/ai-models");
     await expect(page.getByText("Groq has no key.")).toBeVisible();
+    await expect(page.getByText(/must load first/)).toBeVisible();
     await expectGoodPage(page);
 
     await page.getByRole("button", { name: "Add AI" }).click();
