@@ -42,3 +42,25 @@ it("never gives a spreadsheet something that runs as a formula", () => {
   const [, line] = csv(object('=HYPERLINK("http://example.com","Open")'));
   expect(line).toMatch(/^1,"'=HYPERLINK\(""http/);
 });
+
+it("adds what a person checked, only when something was checked", () => {
+  const objects = ["one", "two", "three"].map((id, index) => ({
+    number: index + 1,
+    object: { ...object("door"), id },
+  }));
+  const checked = new Map([
+    ["one", { verdict: "wrong", label: "=window" }],
+    ["two", { verdict: "right" }],
+  ] as const);
+  const [head, ...lines] = makeCsv(objects, checked).split("\r\n");
+  expect(head).toMatch(/,confidence,check,corrected_label$/);
+  expect(lines).toEqual([
+    "1,door,0.1,0.25,0.5,0.0625,,wrong,'=window",
+    "2,door,0.1,0.25,0.5,0.0625,,right,",
+    "3,door,0.1,0.25,0.5,0.0625,,,",
+    "",
+  ]);
+  // A check of an object that is not in this result changes nothing.
+  const other = new Map([["four", { verdict: "right" }]] as const);
+  expect(makeCsv(objects, other)).toBe(makeCsv(objects));
+});

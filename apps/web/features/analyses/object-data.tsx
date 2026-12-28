@@ -1,41 +1,79 @@
 import type { AnalysisObject } from "@vie/contracts";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "../../ui/button";
+import { Choice } from "../../ui/choice";
+import { CopyAnswer, CopyButton } from "./copy-button";
+import { DataTable } from "./data-table";
 import type { NumberedObject } from "./describe-analysis";
 import { makeCsv } from "./make-csv";
+import type { Checks } from "./use-checks";
+import { useCopy } from "./use-copy";
+import { UseInSoftware } from "./use-in-software";
 
-/** The objects as other software gets them. */
-export function ObjectData({
-  objects,
-  fileName,
-}: {
+const FORMS = [
+  ["table", "Table"],
+  ["json", "JSON"],
+  ["software", "Use in software"],
+] as const;
+
+interface ObjectDataProps {
   objects: NumberedObject[];
+  /** What a person said about the objects. */
+  checks: Checks;
   /** For the file, without its ending. */
   fileName: string;
-}) {
-  const text = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useState<"yes" | "refused" | null>(null);
+  analysisId: string;
+}
+
+/** The objects for a person, for a file, and for other software. */
+export function ObjectData({ objects, checks, fileName, analysisId }: ObjectDataProps) {
+  const [form, setForm] = useState<(typeof FORMS)[number][0]>("table");
+  const saveButton = (
+    <Button
+      icon="download"
+      className="flex-1"
+      onClick={() => {
+        save(makeCsv(objects, checks), `${fileName}.csv`);
+      }}
+    >
+      Save CSV
+    </Button>
+  );
+
+  return (
+    <>
+      <div className="border-b border-line px-3.5 py-3">
+        <Choice wide label="Data as" options={FORMS} value={form} onChange={setForm} />
+      </div>
+      {form === "table" && (
+        <>
+          <DataTable objects={objects} checks={checks} />
+          <div className="flex border-t border-line p-3">{saveButton}</div>
+        </>
+      )}
+      {form === "json" && <Json objects={objects}>{saveButton}</Json>}
+      {form === "software" && (
+        <UseInSoftware
+          analysisId={analysisId}
+          hasChecks={objects.some(({ object }) => checks.has(object.id))}
+        />
+      )}
+    </>
+  );
+}
+
+/** The answer of the AI itself, as other software gets it. */
+function Json({ objects, children }: { objects: NumberedObject[]; children: React.ReactNode }) {
   const json = JSON.stringify(
     objects.map(({ object }): AnalysisObject => object),
     null,
     2,
   );
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(json);
-      setCopied("yes");
-    } catch {
-      // Also when the address of VIE is not a safe one. The browser then has no clipboard for it.
-      if (text.current) window.getSelection()?.selectAllChildren(text.current);
-      setCopied("refused");
-    }
-  };
-
+  const { element, copied, copy } = useCopy<HTMLPreElement>(json);
   return (
     <>
       <pre
-        ref={text}
+        ref={element}
         role="region"
         aria-label="Objects as JSON"
         tabIndex={0}
@@ -44,23 +82,9 @@ export function ObjectData({
         {json}
       </pre>
       <div className="flex flex-wrap gap-2 border-t border-line p-3">
-        <Button icon="copy" className="flex-1" onClick={() => void copy()}>
-          {copied === "yes" ? "Copied" : "Copy"}
-        </Button>
-        <Button
-          icon="download"
-          className="flex-1"
-          onClick={() => {
-            save(makeCsv(objects), `${fileName}.csv`);
-          }}
-        >
-          Save CSV
-        </Button>
-        <p role="status" className={copied === "refused" ? "basis-full text-small" : "sr-only"}>
-          {copied === "yes" && "Copied"}
-          {copied === "refused" &&
-            "This browser does not let VIE copy. The text is selected, so you can copy it yourself."}
-        </p>
+        <CopyButton copied={copied} copy={copy} />
+        {children}
+        <CopyAnswer copied={copied} />
       </div>
     </>
   );

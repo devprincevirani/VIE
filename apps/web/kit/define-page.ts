@@ -1,7 +1,10 @@
 import type { IconName } from "../ui/icon";
 
+/** For pages that people seldom need. They stay out of the way of the others. */
+export const HELP_GROUP = "Help";
+
 /** The groups of the menu, in this order. */
-export const MENU_GROUPS = ["Photos", "Set up"] as const;
+export const MENU_GROUPS = ["Photos", "Set up", HELP_GROUP] as const;
 
 /** One page of VIE. A file in the folder "screens" with this as its default export is a new page. */
 export interface Screen {

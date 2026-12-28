@@ -1,69 +1,159 @@
+import { Icon } from "../../ui/icon";
 import { type NumberedObject, readable } from "./describe-analysis";
+import { groupByName } from "./filter-objects";
+import { ObjectPicture, type Photo } from "./object-picture";
+import { type Checks, nameOf } from "./use-checks";
 
-export function ObjectList({
-  objects,
+interface ObjectListProps {
+  objects: NumberedObject[];
+  /** null when it was deleted. */
+  photo: Photo | null;
+  checks: Checks;
+  /** One object, or a whole group. */
+  selected: readonly number[];
+  /** null when there is no photo to show a box on. The list is then only for reading. */
+  onSelect: ((numbers: readonly number[]) => void) | null;
+}
+
+/** Two or more objects with the same name are a group. Its title chooses all of them. */
+export function ObjectList({ objects, ...props }: ObjectListProps) {
+  return (
+    <div className="divide-y divide-line">
+      {groupByName(objects, props.checks).map((group) => (
+        <Group key={group[0]?.number} group={group} {...props} />
+      ))}
+    </div>
+  );
+}
+
+function Group({
+  group,
+  photo,
+  checks,
   selected,
   onSelect,
-}: {
-  objects: NumberedObject[];
-  selected: number | null;
-  /** null when there is no photo to show a box on. The list is then only for reading. */
-  onSelect: ((number: number | null) => void) | null;
-}) {
-  return [...Map.groupBy(objects, ({ object }) => object.label)].map(([label, same]) => (
-    <section key={label} className="border-t border-line first:border-t-0">
-      <h3 className="z-1 flex justify-between gap-3 bg-card px-4 pt-2.5 pb-1 font-semibold lg:sticky lg:top-0">
-        <span className="wrap-anywhere">{readable(label)}</span>
-        <span className="tabular-nums">{same.length}</span>
-      </h3>
-      <ul role="list" className="pb-1">
-        {same.map((item) => (
+}: Omit<ObjectListProps, "objects"> & { group: NumberedObject[] }) {
+  const [first] = group;
+  if (!first) return null;
+  const isGroup = group.length > 1;
+  const isChosen = isGroup && group.every(({ number }) => selected.includes(number));
+  const rows = (
+    <ul
+      role="list"
+      className={`divide-y divide-line ${isGroup ? `border-l-4 ${isChosen ? "border-signal" : "border-line"}` : ""}`}
+    >
+      {group.map((item) => {
+        const isOn = selected.includes(item.number);
+        const isOnly = isOn && selected.length === 1;
+        return (
           <li key={item.number}>
             {onSelect ? (
               <button
                 type="button"
                 data-row={item.number}
-                aria-pressed={selected === item.number}
+                aria-pressed={isOn}
                 onClick={() => {
-                  onSelect(selected === item.number ? null : item.number);
+                  onSelect(isOnly ? [] : [item.number]);
                 }}
-                // The margins keep a row that gets the focus out from under the photo and the menu.
-                className={`${ROW} group cursor-pointer text-left -outline-offset-3 hover:bg-idle-band aria-pressed:bg-signal-band aria-pressed:text-signal-ink max-lg:scroll-mb-20 max-lg:[@media(min-height:36rem)]:scroll-mt-[calc(min(50svh,20rem)+4rem)] lg:scroll-mt-12`}
+                className={`${ROW} ${PRESSABLE}`}
               >
-                <Row {...item} />
+                <Row item={item} photo={photo} checks={checks} />
               </button>
             ) : (
               <div className={ROW}>
-                <Row {...item} />
+                <Row item={item} photo={photo} checks={checks} />
               </div>
             )}
           </li>
-        ))}
-      </ul>
+        );
+      })}
+    </ul>
+  );
+  if (!isGroup) return rows;
+
+  const title = (
+    <>
+      <span className="min-w-0 wrap-anywhere">{readable(nameOf(first.object, checks))}</span>{" "}
+      <span className="font-normal tabular-nums">{group.length}</span>
+    </>
+  );
+  return (
+    <section>
+      <h3 className="z-1 border-b border-line bg-ground font-semibold lg:sticky lg:top-0">
+        {onSelect ? (
+          <button
+            type="button"
+            aria-pressed={isChosen}
+            onClick={() => {
+              onSelect(isChosen ? [] : group.map(({ number }) => number));
+            }}
+            className={`flex min-h-11 w-full items-center gap-2 px-3.5 py-1.5 ${PRESSABLE}`}
+          >
+            {title}{" "}
+            <span className="ml-auto shrink-0 text-small underline decoration-1 underline-offset-4">
+              Select all
+            </span>
+          </button>
+        ) : (
+          <span className="flex min-h-11 items-center gap-2 px-3.5 py-1.5">{title}</span>
+        )}
+      </h3>
+      {rows}
     </section>
-  ));
+  );
 }
 
-const ROW = "flex min-h-11 w-full items-center gap-3 px-4 py-1.5";
+/** The margins keep a button that gets the focus out from under the photo and the menu. */
+const PRESSABLE =
+  "cursor-pointer text-left -outline-offset-3 hover:bg-idle-band aria-pressed:bg-signal-band aria-pressed:text-signal-ink max-lg:scroll-mb-20 max-lg:[@media(min-height:44rem)]:scroll-mb-56 max-lg:[@media(min-height:36rem)]:scroll-mt-[calc(min(50svh,20rem)+4rem)] lg:scroll-mt-12";
+const ROW = "flex min-h-11 w-full items-center gap-3 px-3.5 py-2";
 
-function Row({ number, color, object }: NumberedObject) {
+function Row({
+  item: { number, color, object },
+  photo,
+  checks,
+}: Pick<ObjectListProps, "photo" | "checks"> & { item: NumberedObject }) {
+  const check = checks.get(object.id);
+  const name = nameOf(object, checks);
+  const isWrong = check?.verdict === "wrong";
   return (
     <>
-      <span
-        className="min-w-7 px-1 text-center text-small font-bold text-[#000] tabular-nums outline outline-[#000]"
-        style={{ backgroundColor: color }}
-      >
-        {number}
+      <span className="relative shrink-0">
+        <span
+          data-mark
+          className={`block min-w-6 px-1 text-center text-[0.8125rem] leading-5 font-bold text-[#000] tabular-nums outline outline-[#000]/55 ${photo ? "absolute top-0 left-0" : ""}`}
+          style={{ backgroundColor: color }}
+        >
+          {number}
+        </span>
+        {photo && <ObjectPicture photo={photo} box={object.box} color={color} />}
       </span>
-      <span className="sr-only">{readable(object.label)}</span>
-      <span className="ml-auto flex flex-wrap justify-end gap-x-3">
-        {Object.entries(object.attributes).map(([name, value]) => (
-          <span key={name} className="wrap-anywhere">
-            <span className="sr-only">{readable(name)}: </span>
-            {readable(value)}
-          </span>
-        ))}
+      <span className="min-w-0 flex-1 wrap-anywhere">
+        <span
+          className={`block leading-snug font-semibold ${isWrong && check.label === undefined ? "line-through" : ""}`}
+        >
+          {readable(name)}
+        </span>
+        {name !== object.label && (
+          <span className="block text-small">The AI said {readable(object.label)}</span>
+        )}
+        <span className="flex flex-wrap gap-x-3 text-small">
+          {Object.entries(object.attributes).map(([name, value]) => (
+            <span key={name}>
+              <span className="sr-only">{readable(name)}: </span>
+              {readable(value)}
+            </span>
+          ))}
+        </span>
       </span>
+      {check && (
+        <span
+          className={`flex shrink-0 items-center gap-1 text-small font-semibold ${isWrong ? "text-bad" : "text-ok"}`}
+        >
+          <Icon name={isWrong ? "cross" : "check"} className="size-4.5" />
+          {isWrong ? "Wrong" : "Right"}
+        </span>
+      )}
     </>
   );
 }

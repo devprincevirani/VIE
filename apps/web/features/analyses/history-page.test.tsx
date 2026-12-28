@@ -164,3 +164,40 @@ it("shows by itself when an analysis is finished", async () => {
   expect(rows()).toEqual([expect.stringMatching(/^2 objects found/)]);
   vi.useRealTimers();
 });
+
+it("puts the results of the same photo on one card, and offers to compare them", async () => {
+  const groq = summary({ ai_name: "Groq", object_count: 17 });
+  const local = summary({ object_count: 5 });
+  const failed = summary({ ai_name: "Google Gemini", status: "failed", object_count: 0 });
+  list = () => Response.json({ items: [groq, local, failed], next_cursor: null });
+  // Every upload has its own ID. The small copy of the photo is the same.
+  vi.stubGlobal("fetch", (path: string) => {
+    if (path.startsWith("/files/")) return Promise.resolve(new Response("the same picture"));
+    if (!path.includes("/images/")) return Promise.resolve(list(null));
+    return Promise.resolve(
+      Response.json({
+        id: path.split("/").at(-1),
+        status: "ready",
+        file_name: "image.jpg",
+        width: 1200,
+        height: 800,
+        rejected_reason: null,
+        display_url: "/files/display.jpg",
+        thumbnail_url: "/files/thumbnail.jpg",
+        created_at: "2026-12-26T10:00:00.000Z",
+      }),
+    );
+  });
+  render(<ScreenView screen={history} />);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+
+  expect(screen.getAllByRole("img")).toHaveLength(1);
+  expect(rows()).toEqual([
+    expect.stringMatching(/^17 objects found.*Groq$/),
+    expect.stringMatching(/^5 objects found.*Local AI$/),
+    expect.stringMatching(/^Failed.*Google Gemini$/),
+    "Compare",
+  ]);
+  expect(cards()[0]?.getAttribute("href")).toBe(`/analyses/${groq.id}`);
+  expect(cards()[3]?.getAttribute("href")).toBe(`/compare?ids=${groq.id},${local.id}`);
+});
