@@ -1,8 +1,9 @@
 import type { AiModel, Analysis, Image } from "@vie/contracts";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GROQ, LOCAL, savedAis } from "../ai-models/fake-ai-models";
+import { CAREFUL, GROQ, LOCAL, savedAis } from "../ai-models/fake-ai-models";
 import { AnalysisPage } from "./analysis-page";
+import { forgetChecks } from "./use-checks";
 import { ASK_AGAIN_AFTER_MS } from "./follow-analysis";
 
 const push = vi.fn();
@@ -11,6 +12,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 const ID = "0199a3c2-5b1e-7c44-9d0a-3f6e2b7a1c01";
 const IMAGE_ID = "0199a3c1-2222-7aaa-8bbb-000000000002";
 const EXECUTION_ID = "0199a3c3-3333-7aaa-8bbb-000000000003";
+const PROFILE_ID = "0199a3c4-4444-7aaa-8bbb-000000000004";
 const START = "2026-12-26T10:00:00.000Z";
 
 function image(changes: Partial<Image> = {}): Image {
@@ -46,15 +48,15 @@ function analysis(changes: Partial<Analysis> = {}, objects = [object("sink", 0.5
     id: ID,
     status: "completed",
     ai: "local",
-    ai_name: "Local AI",
-    profile: { id: IMAGE_ID, version: 1 },
+    ai_name: "Local AI – Fast",
+    profile: { id: PROFILE_ID, name: "Renovation", version: 1 },
     images: [{ id: IMAGE_ID, classifications: [], objects, texts: [] }],
     data: null,
     executions: [
       {
         id: EXECUTION_ID,
         task: "detect",
-        model: "LFM3-VL-2B",
+        model: "LFM3-VL-2B-Q4",
         revision: null,
         status: "completed",
         used_fallback: false,
@@ -71,9 +73,9 @@ function analysis(changes: Partial<Analysis> = {}, objects = [object("sink", 0.5
   };
 }
 
-const problem = (status: number, code: string, detail: string) =>
+const problem = (status: number, code: string, detail: string, more = {}) =>
   Response.json(
-    { type: "about:blank", title: "Problem", status, code, detail, request_id: "test" },
+    { type: "about:blank", title: "Problem", status, code, detail, request_id: "test", ...more },
     { status },
   );
 
@@ -86,7 +88,7 @@ const requests: { path: string; method: string; body: unknown }[] = [];
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(START) });
-  ais = [LOCAL, GROQ];
+  ais = [LOCAL, CAREFUL, GROQ];
   answers = {
     analysis: () => Response.json(analysis()),
     image: () => Response.json(image()),
@@ -101,7 +103,6 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  // A phone, so the photo is flat until a person chooses 3D.
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener() {},
@@ -130,6 +131,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  forgetChecks();
   requests.length = 0;
   push.mockClear();
   vi.unstubAllGlobals();
@@ -185,9 +187,11 @@ describe("a finished analysis", () => {
 
   it("says which AI looked at the photo and how long it took", async () => {
     await open();
-    expect(screen.getByText("Local AI")).toBeTruthy();
-    expect(screen.getByText("LFM3-VL-2B")).toBeTruthy();
+    expect(screen.getByText("Local AI – Fast")).toBeTruthy();
+    expect(screen.getByText("LFM3-VL-2B-Q4")).toBeTruthy();
     expect(screen.getByText("1 min 5 s")).toBeTruthy();
+    // It comes with VIE, so there is no version to know about.
+    expect(screen.getByText("Renovation")).toBeTruthy();
   });
 
   it("says so when nothing was found, and stops asking", async () => {
@@ -234,6 +238,7 @@ describe("the list and the data", () => {
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     await open();
     press("Data");
+    press("JSON");
     const text = screen.getByRole("region", { name: "Objects as JSON" }).textContent;
     expect(parse(text)).toEqual(objects);
     press("Copy");
@@ -246,6 +251,7 @@ describe("the list and the data", () => {
     vi.stubGlobal("navigator", {});
     await open();
     press("Data");
+    press("JSON");
     press("Copy");
     await wait(0);
     expect(screen.getByText(/The text is selected/)).toBeTruthy();
@@ -253,10 +259,291 @@ describe("the list and the data", () => {
   });
 });
 
+describe("an answer to a person's own template", () => {
+  const door = { x: 0.1, y: 0.1, width: 0.2, height: 0.3 };
+  const hood = { x: 0.5, y: 0.1, width: 0.2, height: 0.3 };
+  const data = {
+    vehicleType: "SUV",
+    license_plate: null,
+    "Can it drive": true,
+    damages: [
+      { part: "hood", severity: "high", place: hood },
+      { part: "door", severity: "low", place: door },
+    ],
+    warnings: [],
+    paint: { mainColor: "red", layers: 2, is_new: false },
+  };
+  const answer = (
+    changes: Partial<Analysis> = {},
+    objects = [object("hood", 0.5), object("door", 0.1)],
+  ) =>
+    analysis(
+      {
+        profile: { id: PROFILE_ID, name: "Vehicle damage", version: 2 },
+        data,
+        ...changes,
+      },
+      objects,
+    );
+  const words = () => screen.getByRole("region", { name: "Answer in words" });
+  const values = () =>
+    [...words().querySelectorAll("dl > div")].map(
+      (row) => `${row.querySelector("dt")?.textContent}: ${row.querySelector("dd")?.textContent}`,
+    );
+  const chosen = () =>
+    [...words().querySelectorAll("[data-chosen]")].map(({ textContent }) => textContent);
+
+  beforeEach(() => {
+    answers.analysis = () => Response.json(answer());
+  });
+
+  it("is readable, in the order that the person designed", async () => {
+    await open();
+    expect(title()).toBe("The answer is ready");
+    expect(values()).toEqual([
+      "Vehicle type: SUV",
+      "License plate: Not visible",
+      "Can it drive: Yes",
+      "Part: hood",
+      "Severity: high",
+      "Place: 1 Show on photo",
+      "Part: door",
+      "Severity: low",
+      "Place: 2 Show on photo",
+      "Warnings: None",
+      "Main color: red",
+      "Layers: 2",
+      "Is new: No",
+    ]);
+    expect(listed()).toHaveLength(2);
+    const titles = screen.getAllByRole("heading", { level: 3 });
+    expect(titles.map(({ textContent }) => textContent)).toEqual(["Damages", "Paint"]);
+  });
+
+  it("connects a place in the answer with its box on the photo, both ways", async () => {
+    await open();
+    expect(chosen()).toEqual([]);
+    press("1 Show on photo");
+    expect(chosen()).toEqual(["ParthoodSeverityhighPlace1 Show on photo"]);
+    const faded = boxes().filter((box) => box.classList.contains("opacity-25"));
+    expect(faded.map((box) => box.dataset["box"])).toEqual(["2"]);
+
+    const onPhoto = boxes().find((box) => box.dataset["box"] === "2");
+    if (onPhoto) fireEvent.click(onPhoto);
+    expect(chosen()).toEqual(["PartdoorSeveritylowPlace2 Show on photo"]);
+    press("2 Show on photo");
+    expect(chosen()).toEqual([]);
+  });
+
+  it("shows and saves exactly the JSON that the person designed", async () => {
+    const saved: { name: string; content: Blob }[] = [];
+    let content = new Blob();
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, {
+        createObjectURL: (blob: Blob) => {
+          content = blob;
+          return "blob:test";
+        },
+        revokeObjectURL() {},
+      }),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push({ name: this.download, content });
+    });
+    await open();
+    press("JSON");
+    const text = screen.getByRole("region", { name: "Answer as JSON" }).textContent;
+    // As text, because the order counts too.
+    expect(text).toBe(JSON.stringify(data, null, 2));
+    press("Save JSON");
+    press("Save CSV");
+    click.mockRestore();
+    expect(saved.map(({ name }) => name)).toEqual([`vie-${ID}.json`, `vie-${ID}.csv`]);
+    expect(saved[0]?.content.size).toBe(new Blob([text]).size);
+  });
+
+  it("works without any place, with the plain photo and no CSV", async () => {
+    const list = ["milk", "bread", null];
+    answers.analysis = () => Response.json(answer({ data: list }, []));
+    await open();
+    expect(title()).toBe("The answer is ready");
+    expect(screen.getByRole("img")).toBeTruthy();
+    expect(boxes()).toEqual([]);
+    expect(listed()).toEqual(["milk", "bread", "Not visible"]);
+    // Nothing to lift, and no objects to check.
+    expect(screen.queryByRole("group", { name: "View" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Check the result" })).toBeNull();
+    press("JSON");
+    expect(screen.queryByRole("button", { name: "Save CSV" })).toBeNull();
+  });
+
+  it("says so when the whole answer is an empty list", async () => {
+    answers.analysis = () => Response.json(answer({ data: [] }, []));
+    await open();
+    expect(words().textContent).toBe("None");
+  });
+
+  it("stays readable after the photo was deleted, without buttons to a photo", async () => {
+    answers.image = () => problem(404, "not_found", "There is no photo with this ID.");
+    await open();
+    expect(screen.getByText(/^The photo was deleted/).textContent).toContain("still here");
+    expect(values()).toContain("Place: Number 1");
+    expect(screen.queryByRole("button", { name: /Show on photo/ })).toBeNull();
+  });
+
+  it("is still there after the photo was deleted, also without any place", async () => {
+    answers.analysis = () => Response.json(answer({ data: { store: "Corner shop" } }, []));
+    answers.image = () => problem(404, "not_found", "There is no photo with this ID.");
+    await open();
+    expect(screen.getByText(/^The photo was deleted/).textContent).toContain("still here");
+    expect(values()).toEqual(["Store: Corner shop"]);
+  });
+
+  it("says which version of the template it used, also when it failed", async () => {
+    await open();
+    expect(screen.getByText("Vehicle damage, version 2")).toBeTruthy();
+    cleanup();
+    const [execution] = analysis().executions;
+    answers.analysis = () =>
+      Response.json(
+        answer(
+          {
+            status: "failed",
+            data: null,
+            error: { code: "timeout", detail: "The AI took too long." },
+            executions: execution ? [{ ...execution, task: "extract", status: "failed" }] : [],
+          },
+          [],
+        ),
+      );
+    await open();
+    expect(screen.getByText("Vehicle damage, version 2")).toBeTruthy();
+  });
+});
+
+describe("checking the result", () => {
+  const objects = [
+    object("door", 0.1, { condition: "worn" }),
+    object("door", 0.3, { condition: "good" }),
+    object("sink", 0.5, { condition: "worn" }),
+  ];
+  const bar = () => screen.getByRole("group", { name: "Check the result" });
+  const progress = () => within(bar()).getByRole("status").textContent;
+  beforeEach(() => {
+    answers.analysis = () => Response.json(analysis({}, objects));
+  });
+
+  it("goes from one object to the next, and remembers the answers", async () => {
+    await open();
+    expect(progress()).toBe("Is the AI right?0 of 3 checked");
+    press("Check the objects");
+    expect(progress()).toBe("1 Door0 of 3 checked");
+    press("Right");
+    expect(progress()).toBe("2 Door1 of 3 checked");
+    press("Wrong");
+    expect(progress()).toBe("3 Sink2 of 3 checked");
+    expect(listed()[0]).toBe("1DoorCondition: WornRight");
+    expect(listed()[1]).toBe("2DoorCondition: GoodWrong");
+
+    cleanup();
+    forgetChecks();
+    await open();
+    expect(progress()).toBe("Is the AI right?2 of 3 checked");
+    press("Continue");
+    press("Right");
+    expect(progress()).toBe("3 Sink3 of 3 checked");
+    // A second press takes it back.
+    press("Right");
+    expect(progress()).toBe("3 Sink2 of 3 checked");
+  });
+
+  it("gives an object a better name, and keeps the answer of the AI", async () => {
+    await open();
+    press(/Sink/);
+    press("Rename");
+    const name = screen.getByLabelText("What is it really?");
+    expect(name).toHaveProperty("value", "Sink");
+    fireEvent.change(name, { target: { value: "Kitchen  cabinet" } });
+    press("Save name");
+    expect(listed()[2]).toBe("3Kitchen cabinetThe AI said SinkCondition: WornWrong");
+
+    press("Data");
+    press("JSON");
+    expect(parse(screen.getByRole("region", { name: "Objects as JSON" }).textContent)).toEqual(
+      objects,
+    );
+  });
+
+  it("chooses a whole group with its title, on the photo and in the list", async () => {
+    await open();
+    const faded = () =>
+      boxes()
+        .filter((box) => box.classList.contains("opacity-25"))
+        .map((box) => box.dataset["box"]);
+    press("Door 2 Select all");
+    expect(faded()).toEqual(["3"]);
+    expect(progress()).toBe("Door, all 20 of 3 checked");
+    const chosen = screen.getAllByRole("button", { pressed: true }).map((one) => one.textContent);
+    expect(chosen).toContain("1DoorCondition: Worn");
+    expect(chosen).toContain("2DoorCondition: Good");
+
+    press("Door 2 Select all");
+    expect(faded()).toEqual([]);
+    // One object alone is not a group.
+    expect(screen.queryByRole("button", { name: /Sink.*Select all/ })).toBeNull();
+  });
+
+  it("answers for a whole group, but keeps an earlier answer about one object", async () => {
+    await open();
+    press(/^1\s*Door/);
+    press("Wrong");
+    press("Door 2 Select all");
+    expect(progress()).toBe("Door, the 1 not checked yet1 of 3 checked");
+    press("Right");
+    expect(listed().slice(0, 2)).toEqual([
+      "1DoorCondition: WornWrong",
+      "2DoorCondition: GoodRight",
+    ]);
+    expect(progress()).toBe("3 Sink2 of 3 checked");
+  });
+
+  it("gives a whole group a better name, and takes it back", async () => {
+    await open();
+    const rename = (value: string) => {
+      press("Rename");
+      fireEvent.change(screen.getByLabelText("What are they really?"), { target: { value } });
+      press("Save name");
+    };
+    press("Door 2 Select all");
+    rename("Window");
+    // By the alphabet, the windows now come after the sink.
+    expect(listed()).toEqual([
+      "3SinkCondition: Worn",
+      "1WindowThe AI said DoorCondition: WornWrong",
+      "2WindowThe AI said DoorCondition: GoodWrong",
+    ]);
+    expect(progress()).toBe("3 Sink2 of 3 checked");
+
+    press("Window 2 Select all");
+    rename("Door");
+    expect(listed()[0]).toBe("1DoorCondition: Worn");
+    expect(progress()).toBe("Door, all 20 of 3 checked");
+  });
+
+  it("ignores saved text that is not from VIE", async () => {
+    localStorage.setItem(`vie-checks-${ID}`, '{"a":{"verdict":"maybe"},"b":3}');
+    await open();
+    expect(progress()).toBe("Is the AI right?0 of 3 checked");
+  });
+});
+
 describe("the view", () => {
   const view = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
 
-  it("is flat on a phone, and stays the way a person chose", async () => {
+  it("is flat at the start, and stays the way a person chose", async () => {
     await open();
     expect(view("Flat")).toBe("true");
     expect(screen.queryByText(/not a real distance/)).toBeNull();
@@ -288,7 +575,7 @@ describe("a running analysis", () => {
     expect(screen.getByRole("img")).toBeTruthy();
     await wait(3_000);
     expect(screen.getByText("Time since you started: 3 s")).toBeTruthy();
-    expect(listed()).toEqual(["Photo ready, done", "Answer from Local AI", "Result"]);
+    expect(listed()).toEqual(["Photo ready, done", "Answer from Local AI – Fast", "Result"]);
     expect(light()).toBe(true);
 
     answers.analysis = () => Response.json(analysis());
@@ -339,7 +626,7 @@ describe("a failed analysis", () => {
       screen.getByText("The local AI is not running. Open AI models to see what to do."),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Try again with Local AI" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again with Local AI – Fast" }));
     fireEvent.click(screen.getByRole("button", { name: "Starting…" }));
     await wait(0);
     const sent = requests.filter(({ method }) => method === "POST");
@@ -347,10 +634,23 @@ describe("a failed analysis", () => {
       {
         path: "/api/v1/analyses",
         method: "POST",
-        body: { image_ids: [IMAGE_ID], ai_model_id: LOCAL.id },
+        body: { image_ids: [IMAGE_ID], ai_model_id: LOCAL.id, profile_id: PROFILE_ID },
       },
     ]);
     expect(push).toHaveBeenCalledWith(`/analyses/${IMAGE_ID}`);
+  });
+
+  it("says so when the template was deleted", async () => {
+    answers.analysis = failed("provider_unavailable", "The local AI is not running.");
+    answers.create = () =>
+      problem(422, "invalid_request", "The request is not valid.", {
+        errors: [{ path: "profile_id", message: "There is no such profile." }],
+      });
+    await open();
+    press("Try again with Local AI – Fast");
+    await wait(0);
+    expect(screen.getByRole("alert").textContent).toContain("This template was deleted.");
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("does not offer to try again with a photo that cannot be used", async () => {
@@ -368,21 +668,29 @@ describe("trying again after another AI failed", () => {
   const error = { code: "rate_limited", detail: "Groq has reached its limit." } as const;
   const failed = (changes: Partial<Analysis>) => () =>
     Response.json(analysis({ status: "failed", error, executions: [], ...changes }, []));
+  const BUILT_IN = ["Try again with Local AI – Fast", "Try again with Local AI – Careful"];
   const offers = () =>
     screen.queryAllByRole("button", { name: /^Try again/ }).map(({ textContent }) => textContent);
 
-  it("offers the same AI and the local one, without an upload", async () => {
+  it("offers the same AI and the ones that come with VIE, without an upload", async () => {
     answers.analysis = failed({ ai: "online", ai_name: "Groq" });
     await open();
-    expect(offers()).toEqual(["Try again with Groq", "Try again with Local AI"]);
-    fireEvent.click(screen.getByRole("button", { name: "Try again with Local AI" }));
+    expect(offers()).toEqual(["Try again with Groq", ...BUILT_IN]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again with Local AI – Fast" }));
     await wait(0);
-    expect(requests.at(-1)?.body).toEqual({ image_ids: [IMAGE_ID], ai_model_id: LOCAL.id });
+    expect(requests.at(-1)?.body).toMatchObject({ ai_model_id: LOCAL.id });
+  });
+
+  it("offers only the same AI when this VIE has no local AI", async () => {
+    ais = [{ ...GROQ, is_active: true }];
+    answers.analysis = failed({ ai: "online", ai_name: "Groq" });
+    await open();
+    expect(offers()).toEqual(["Try again with Groq"]);
   });
 
   it("takes the model that failed when the platform has two", async () => {
     const other = { ...GROQ, id: IMAGE_ID, model: "another-model", model_name: "Another model" };
-    ais = [LOCAL, GROQ, other];
+    ais = [LOCAL, CAREFUL, GROQ, other];
     const execution = { ...analysis().executions[0], model: "another-model" };
     answers.analysis = failed({
       ai: "online",
@@ -392,18 +700,25 @@ describe("trying again after another AI failed", () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Try again with Groq" }));
     await wait(0);
-    expect(requests.at(-1)?.body).toEqual({ image_ids: [IMAGE_ID], ai_model_id: other.id });
+    expect(requests.at(-1)?.body).toMatchObject({ ai_model_id: other.id });
   });
 
-  it("never offers to send a photo online that stayed on this computer", async () => {
-    ais = [
-      { ...LOCAL, is_active: false },
-      { ...GROQ, is_active: true },
-    ];
-    answers.analysis = failed({ ai: "local", ai_name: "Ollama" });
+  it("offers each local AI once, first the one that failed", async () => {
+    answers.analysis = failed({ ai: "local", ai_name: CAREFUL.platform_name });
     await open();
-    expect(offers()).toEqual(["Try again with Local AI"]);
+    expect(offers()).toEqual(BUILT_IN.toReversed());
   });
+
+  // Results from before there were two say "Local AI".
+  it.each(["Ollama", "Local AI"])(
+    "never offers to send a photo of %s online, because it stayed on this computer",
+    async (ai_name) => {
+      ais = [{ ...LOCAL, is_active: false }, CAREFUL, { ...GROQ, is_active: true }];
+      answers.analysis = failed({ ai: "local", ai_name });
+      await open();
+      expect(offers()).toEqual(BUILT_IN);
+    },
+  );
 });
 
 describe("the photo", () => {

@@ -1,5 +1,5 @@
 import { type DependencyName } from "@vie/contracts";
-import { type Step, VIE } from "../../lib/where-vie-runs";
+import { IS_HOSTED, type Step, VIE } from "../../lib/where-vie-runs";
 import type { Tone } from "../../ui/notice";
 import { type StatusResult, TIME_LIMIT_MS } from "./check-status";
 
@@ -29,12 +29,12 @@ const PARTS: Pick<Part, "id" | "name" | "purpose">[] = [
   { id: "core", name: "Core", purpose: "Receives every request and saves the results." },
   { id: "image", name: "Image", purpose: "Checks, resizes and stores photos." },
   { id: "ai", name: "AI", purpose: "Asks the AI models what is in a photo." },
-  { id: "local_ai", name: "Local AI", purpose: "The AI model that runs on this computer." },
+  { id: "local_ai", name: "Local AI", purpose: "The AI models that run on this computer." },
   { id: "database", name: "PostgreSQL", purpose: "Stores VIE's data." },
   { id: "redis", name: "Redis", purpose: "Keeps the list of work waiting to be done." },
 ];
 
-const OPEN_DOCKER: Step = { text: "Open Docker Desktop and let it start." };
+const OPEN_DOCKER: Step[] = IS_HOSTED ? [] : [{ text: "Open Docker Desktop and let it start." }];
 
 /** Turns a result into words and states for the page. null means no check has finished yet. */
 export function describeStatus(result: StatusResult | null): StatusView {
@@ -84,7 +84,7 @@ export function describeStatus(result: StatusResult | null): StatusView {
         tone: "bad",
         headline: "The web app is not running",
         detail: "This page is still open, but the program behind it has stopped.",
-        steps: [OPEN_DOCKER, VIE.start, VIE.messagesOf("web")],
+        steps: [...OPEN_DOCKER, VIE.start, VIE.messagesOf("web")],
         parts: listParts({ ...everyPart("unknown"), web: "failed" }),
         requestId: null,
       };
@@ -108,7 +108,11 @@ function describeAnswer({ status }: Extract<StatusResult, { outcome: "answered" 
     latencies[check.name] = check.latency_ms;
   }
 
-  const shared = { parts: listParts(states, latencies), requestId: status.request_id };
+  const parts = listParts(states, latencies).filter(
+    // Core leaves it out when this VIE has no local AI.
+    ({ id }) => id !== "local_ai" || status.checks.some(({ name }) => name === id),
+  );
+  const shared = { parts, requestId: status.request_id };
   if (status.status === "working") {
     return {
       ...shared,
@@ -121,7 +125,7 @@ function describeAnswer({ status }: Extract<StatusResult, { outcome: "answered" 
   return { ...shared, ...describeLoss(states), tone: "warn" };
 }
 
-const START_DATABASES = [OPEN_DOCKER, VIE.startDatabases];
+const START_DATABASES = [...OPEN_DOCKER, VIE.startDatabases];
 
 /** Names the cause first: Image and AI also stop working when PostgreSQL does. */
 function describeLoss(
@@ -171,10 +175,15 @@ function describeLoss(
   }
   return {
     headline: "The local AI is not ready",
-    detail: "Until it is ready, VIE needs another AI. You can choose one on the page AI models.",
+    // Also when only one of its models could not load. The answer does not say which.
+    detail:
+      "It is not running, or a model could not load. You can choose another AI on the page AI models.",
     steps: [
       { text: "If VIE has just started, wait a minute. This page keeps checking." },
       ...START_DATABASES,
+      {
+        text: "If this stays, analyze a photo with each local AI. VIE then tries to load it again.",
+      },
     ],
   };
 }

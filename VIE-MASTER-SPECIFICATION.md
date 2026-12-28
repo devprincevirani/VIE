@@ -11,7 +11,7 @@ VIE turns photos into structured data that other software can use.
 | Architecture | Four services: Core, Image, AI and Vision |
 | First AI | A model on the user's own computer. Others, such as Groq, Google Gemini and OpenAI, are added on a page. |
 | Development | On a Mac first, and in Docker for other test users. Hosted online before the first company gets access. |
-| Status | M1, M2 and the new interface are built. Everything after them is still design. |
+| Status | M1, M2, the new interface and templates are built. Templates are the first part of M5. Everything else is still design. |
 
 Version 1 is kept in [docs/archive](docs/archive/VIE-MASTER-SPECIFICATION-v1.md). [Section 24](#24-changes-from-version-1) lists what changed and why.
 
@@ -42,7 +42,7 @@ The first recognition profile answers four questions about a photo:
 3. What condition are they in?
 4. How many of each are there?
 
-These questions are data in a profile. Renovation words and rules must never appear in the code of Core, Image, AI or Vision. A second industry should need a new profile, not new code.
+These questions are data in a profile. Renovation words and rules must never appear in the code of Core, Image, AI or Vision. A second industry should need a new profile, not new code. [Section 6.4](#64-subjects-that-suit-vie) lists the ones that VIE has.
 
 ## 1.4 First release
 
@@ -150,7 +150,7 @@ Each service has one BullMQ queue where it receives messages. A message name sta
 
 **Status:** job status lives in PostgreSQL. The queue only delivers work, and nobody reads status from it.
 
-**Model calls:** the AI service passes each step to an internal queue for its deployment. That queue holds the provider's limits, so a slow or limited provider delays only its own steps.
+**Model calls:** the AI service passes each step to an internal queue for its deployment. That queue holds the provider's limits, so a slow or limited provider delays only its own steps. The two local AIs share one queue.
 
 **Cleaning up:** every hour, each service deletes sent messages after 7 days and IDs of handled messages after 30 days. From M5, also saved answers for repeated requests after 24 hours.
 
@@ -187,8 +187,8 @@ Core, Image and AI each run two processes from the same code: one answers reques
 | Database access | Prisma |
 | Messages and background work | BullMQ on Redis |
 | Image processing | Sharp, and libheif-js for HEIC |
-| Local AI | llama.cpp in Docker, with the model LFM3-VL-2B |
-| Validation | Zod, and JSON Schema for customer formats |
+| Local AI | llama.cpp in Docker, with the model LFM3-VL-2B in two sizes |
+| Validation | Zod. For the AI, VIE makes a JSON Schema from the fields that a customer designs. |
 | Tests | Vitest, Playwright |
 | Logs and tracing | Pino, OpenTelemetry |
 | Error reporting | Sentry or similar, from M7 |
@@ -212,11 +212,11 @@ Models do different jobs and need different inputs, so each job has its own type
 | `detect` | One photo, labels to find, optional attributes | Objects with boxes |
 | `segment` | One photo, and boxes or labels | Outlines |
 | `read_text` | One photo, optional areas | Text with positions |
-| `extract` | One or more photos, instructions, a JSON Schema, earlier results | Data in that schema |
+| `extract` | One or more photos, a person's instructions, the fields of the answer, earlier results | Data with exactly these fields |
+
+`detect` and `extract` are built. For now `extract` gets one photo and no earlier results.
 
 ```ts
-type JsonSchema = { [key: string]: unknown };
-
 /** All values are 0 to 1, measured from the top left of the upright photo. */
 type Box = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
@@ -231,6 +231,13 @@ type ImageInput = {
 
 type AttributeDefinition = { name: string; allowedValues: string[] };
 
+/** The answer that a person designs. A hint tells the AI what belongs there. "box" is a place on the photo. */
+type AnswerShape =
+  | { kind: "text" | "number" | "yes_no" | "box"; hint: string }
+  | { kind: "choice"; hint: string; choices: string[] }
+  | { kind: "list"; hint: string; item: AnswerShape }
+  | { kind: "group"; hint: string; fields: { name: string; shape: AnswerShape }[] };
+
 type VisionTask =
   | { type: "classify"; image: ImageInput; labels: string[]; allowMultiple: boolean }
   | { type: "detect"; image: ImageInput; labels: string[]; attributes?: AttributeDefinition[] }
@@ -240,7 +247,7 @@ type VisionTask =
       type: "extract";
       images: ImageInput[];
       instructions: string;
-      schema: JsonSchema;
+      answer: AnswerShape;
       earlierResults?: TaskOutput[];
     };
 
@@ -287,6 +294,14 @@ A profile cannot be published if it asks a model for a task the model does not s
 
 One `extract` task can answer several questions in one call, which usually costs less than separate tasks. M3 measures whether it is also as accurate.
 
+**How `extract` works.** A person writes instructions and designs the answer as a tree of fields. The instructions have at most 4,000 characters, and the answer has at most 60 fields and 6 levels. VIE does the rest:
+
+1. It writes the full instructions for the AI. The person's own words come first, then the fields and the format. People cannot change that last part.
+2. It makes the JSON Schema for each AI from the fields. If a platform refuses the schema, the instructions alone ask for the format.
+3. It builds the result from the fields, not from the text of the AI. So every field is there, with its own name and kind, and nothing else is. Small mistakes are corrected, such as `"3"` instead of `3`. An answer that cannot be used is an `invalid_output`.
+
+**One place for the kinds of tasks.** In the AI service, only `prepareTask` in `services/ai/src/adapters/prepare-task.ts` knows them. It gives an adapter the instructions, the JSON Schema and the function that reads the answer. So a new platform works with every template, and a new template needs no code.
+
 ## 5.2 Adapters
 
 | Adapter | Covers | Added in |
@@ -331,12 +346,12 @@ Each deployment has a **customer photos allowed** setting:
 
 | Platform | A person enters | Who receives the photo |
 |---|---|---|
-| Local AI | Nothing. It comes with VIE, is active at the start and cannot be deleted. | Nobody |
+| Local AI – Fast and Local AI – Careful | Nothing. They come with VIE and cannot be deleted. Careful is active at the start. | Nobody |
 | Ollama on this computer | Model | Nobody, with a model that runs on this computer |
 | Groq, Google Gemini, OpenAI | Key and model | That company |
 | Other, with the OpenAI format | HTTPS address, key and model | The company behind the address |
 
-**The active AI.** Several can be saved, and exactly one is active. Each new analysis uses it, unless the request names another saved one. An analysis keeps its AI, so a change does not touch photos that already wait. VIE never changes the AI by itself: if it does not work, the analysis fails with a clear message, and a photo for the local AI never goes online.
+**The active AI.** Several can be saved, and exactly one is active. Each new analysis uses it, unless the request names another saved one. An analysis keeps its AI, so a change does not touch photos that already wait. VIE never changes the AI by itself: if it does not work, the analysis fails with a clear message, and a photo for a local AI never goes online.
 
 **Keys.** A key is saved in `model_deployments.encrypted_key`, encrypted with AES-256-GCM. Only the AI service has the secret that opens it, `AI_KEYS_SECRET`, and that secret is not in the database. A key is never shown again, and is never in an answer, log, error or message.
 
@@ -350,7 +365,8 @@ This replaces the earlier rule that keys stay only in a secret store. With that 
 
 | Stage | Model | Notes |
 |---|---|---|
-| M2 | LFM3-VL-2B, on the user's computer | The normal choice. Free, no limit, and photos stay on the computer. About 35 to 55 seconds a photo on the development Mac. |
+| M2 | LFM3-VL-2B Q8, on the user's computer: **Local AI – Careful** | The normal choice. Free, no limit, and photos stay on the computer. A little slower than Fast, with fewer mistakes about damage. |
+| M2 | LFM3-VL-2B Q4, on the user's computer: **Local AI – Fast** | The same model in a smaller file. About 35 to 55 seconds a photo on the development Mac. |
 | M2 | Gemini 3.5 Flash-Lite | Suggested for Google Gemini. Fast and cheap. |
 | M2 | Any other model that reads photos | Added on the page **AI models**. Not tested by VIE. A weak model gives wrong boxes. |
 | M3 | Gemini 3.8 Flash | To compare. Better and more expensive. |
@@ -389,27 +405,31 @@ Before adding a model:
 5. Test it on a dataset, not on a few examples.
 6. Get approval before downloading it. Model files never go into git.
 
-The development Mac has 16 GB of memory and no usable GPU, so the local AI looks at one photo at a time.
+The development Mac has 16 GB of memory and no usable GPU, so the local AIs look at one photo at a time, and only one of them is in memory. The first photo after a change takes about 10 to 15 seconds longer.
 
-In Docker, the local AI has no internet access. The model is downloaded once at the first start.
+In Docker, the local AIs have no internet access. The models are downloaded once at the first start.
 
 ---
 
 # 6. Recognition profiles
 
-A profile tells VIE what to look for. A company can have several.
+A profile tells VIE what to look for, and what the answer looks like. A company can have several.
+
+People know a profile as a **template**. That is its name in the web app. The code, the database and the API say recognition profile.
 
 ## 6.1 What a version contains
 
 - The tasks, with their labels, attributes and instructions.
 - The deployment for each task, and an optional fallback. Without a deployment, the task uses the active AI (5.3). Until M5, every task does.
 - The order of tasks and any conditions.
-- The JSON Schema for the company's own data fields.
+- The fields of the company's own answer (5.1).
 - Rules that check the result, such as "a kitchen has at most two sinks".
 - When a person should review the result.
 - Limits on time and cost.
 
 Prompts and schemas are part of the version. They have no separate versions of their own, so one number identifies everything.
+
+For now, a version has one task and its time limits. The rest of this list comes later, most of it in M5.
 
 ## 6.2 Version states
 
@@ -420,9 +440,45 @@ Prompts and schemas are part of the version. They have no separate versions of t
 | Published | Can never change |
 | Archived | Cannot be used for new analyses |
 
-- A profile has one active published version. New analyses use it unless the request names another published version.
+- For now, saving publishes a version at once. The other states come in M5.
+- A profile has one active published version. New analyses use it. From M5, a request can also name another published version.
 - Rolling back makes an older published version active again. It does not copy or change anything.
 - From M6, publishing shows the evaluation results next to those of the active version.
+
+## 6.3 What works now
+
+- **Making a template.** A person writes what the AI should do, and designs the answer. They can write an example in JSON, fill in a form with the fields, or paste a JSON Schema.
+- **Versions.** Changed instructions or fields make a new version. A new name or description does not. Old results keep the version they used, and a person can go back to any version.
+- **Deleting.** It only hides a template, because old results point to it. Its name can be used again.
+- **Ready-made templates.** VIE has five. A person adds one with a click, and can then change it.
+- **Renovation.** It is built in, and VIE uses it when a request names no other profile. Nobody can change or delete it, because its words are tuned for the local AI. A person can make a copy and change that.
+
+An organization can have 200 templates, not counting Renovation.
+
+Still to come in M5: drafts, testing before publishing, several steps, conditions, rules, and choosing an AI for each task.
+
+**Who can do this.** Until sign-in exists (M4), everyone who can open this VIE. From M4, the roles in section 11.1 decide.
+
+## 6.4 Subjects that suit VIE
+
+| Template | Who needs it | What it gives |
+|---|---|---|
+| Renovation, built in | Builders, home owners | Objects, their condition and their place |
+| Vehicle damage | Insurance, car rental, garages | Each damaged part, the kind of damage, how bad it is and its place |
+| Shop shelf | Shops, brands | Products, how many there are, their place, and empty spaces |
+| Property listing | Real estate | Room, style, condition, features and a short text |
+| Site safety | Construction, factories | The helmet and vest of each person, and dangers such as an open edge, with the risk and the place |
+| Receipt | Accounting | Shop, date, total and each item |
+
+Good ones to add later: condition of packages, cleaning check for hotel rooms, food and menus, health of plants, reading meters, and counting stock.
+
+VIE should not do these things, because the legal risk is high:
+
+- Recognize who a person is.
+- Give medical advice.
+- Read identity cards.
+
+Nothing in the code stops a person who writes such a template.
 
 ---
 
@@ -482,7 +538,7 @@ Every analysis returns this format, whichever model ran.
   "contract_version": "1.0",
   "id": "0199a3c2-5b1e-7c44-9d0a-3f6e2b7a1c01",
   "status": "completed",
-  "profile": { "id": "0199a3c0-1111-7aaa-8bbb-000000000001", "version": 3 },
+  "profile": { "id": "0199a3c0-1111-7aaa-8bbb-000000000001", "name": "Kitchen check", "version": 3 },
   "images": [
     {
       "id": "0199a3c1-2222-7aaa-8bbb-000000000002",
@@ -520,8 +576,10 @@ Every analysis returns this format, whichever model ran.
 }
 ```
 
+- The example shows every part. For now a profile has one task, so `classifications` and `texts` are empty.
 - `images`, `classifications`, `objects` and `texts` are the same for every customer.
-- `data` follows the JSON Schema in the company's profile.
+- `profile.name` is the name of today. `profile.version` is the version that this analysis used.
+- `data` is the answer that a person designed in a template. It is `null` for a profile that only finds objects, such as Renovation, and until the analysis is completed.
 - Counts come from the list of objects. A model's own count is not trusted when the two differ.
 - `confidence` is `null` when the model gives no real score. Never compare scores between models.
 - Every answer points to the model call that produced it.
@@ -529,6 +587,28 @@ Every analysis returns this format, whichever model ran.
 - What VIE pays the provider is never in the response.
 
 A new optional field does not change `contract_version`. Removing a field or changing its meaning does.
+
+**The answer of a template.** `data` has exactly the names, the order and the kinds of values that the person designed. This is one from the template Vehicle damage:
+
+```json
+{
+  "vehicle_type": "car",
+  "color": null,
+  "damages": [
+    {
+      "part": "front bumper",
+      "kind": "dent",
+      "severity": "moderate",
+      "place": { "x": 0.12, "y": 0.55, "width": 0.2, "height": 0.1 }
+    }
+  ],
+  "looks_drivable": true
+}
+```
+
+- Every field is always there. It is `null` when the photo does not show it, so the AI does not have to guess. A list with nothing in it is empty.
+- Every box also appears in `objects`, so the photo, the list and the 3D view work for each template. The first text or choice next to the box becomes the `label`, here `front bumper`. The other values become `attributes`, here `kind` and `severity`.
+- VIE makes sure of the form, not that the answer is right.
 
 ---
 
@@ -722,7 +802,7 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 
 | Table | Org | Main columns | Unique or indexed | Added in |
 |---|---|---|---|---|
-| `recognition_profiles` | Yes | name, description, active_version_id, archived_at | Unique organization and name | M2 |
+| `recognition_profiles` | Yes | name, description, active_version_id, archived_at | Unique organization and name, without the deleted ones | M2 |
 | `profile_versions` | Yes | profile_id, version_number, status, definition, definition_hash, published_by, published_at | Unique profile and number | M2 |
 | `analyses` | Yes | profile_version_id, status, ai (local, online), ai_model_id, ai_name, source, customer_reference, review_status, error_code, provider_cost_micros, started_at, finished_at | Organization and time, organization and status | M2 |
 | `analysis_images` | Yes | analysis_id, image_id, position | Unique analysis and image | M2 |
@@ -762,6 +842,7 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 |---|---|---|---|---|
 | `images` | Yes | status, storage_key, original_name, content_type, size_bytes, width, height, sha256, rejected_reason, delete_after | Organization and time, organization and sha256, delete_after | M2 |
 | `image_derivatives` | Yes | image_id, kind (model, display, thumbnail), storage_key, width, height, size_bytes | Unique image and kind | M2 |
+| `stored_files`, `stored_file_pieces` | | storage_key, size_bytes, and the content in pieces of 1 MB. Only used with `IMAGE_STORAGE=database` | Unique key | M2 |
 
 ## 12.6 AI
 
@@ -818,6 +899,11 @@ A row in `model_deployments` is one saved AI (5.3). `encrypted_key` is empty whe
 | `PATCH /ai-models/:id`, `DELETE /ai-models/:id` | M2 |
 | `PUT /ai-models/active`, chooses the AI for new photos | M2 |
 | `POST /ai-models/available`, `GET /ai-models/:id/available`, the models on a platform | M2 |
+| `GET /recognition-profiles`, the saved profiles and the ready-made ones | After M2 |
+| `POST /recognition-profiles` | After M2 |
+| `GET /recognition-profiles/:id`, with all its versions | After M2 |
+| `PATCH /recognition-profiles/:id`, `DELETE /recognition-profiles/:id` | After M2 |
+| `POST /recognition-profiles/:id/rollback`, goes back to another version | After M2 |
 | `GET /images` | M5 |
 | `POST /datasets`, `GET /datasets`, `GET /datasets/:id` | M3 |
 | `POST /datasets/:id/versions`, `POST /datasets/:id/versions/:number/lock` | M3 |
@@ -833,12 +919,9 @@ A row in `model_deployments` is one saved AI (5.3). `encrypted_key` is empty whe
 | `GET /api-keys`, `POST /api-keys`, `DELETE /api-keys/:id` | M4 |
 | `GET /audit-logs` | M4 |
 | `GET /models`, `GET /models/:id` | M5 |
-| `POST /recognition-profiles`, `GET /recognition-profiles` | M5 |
-| `GET /recognition-profiles/:id`, `PATCH /recognition-profiles/:id` | M5 |
-| `POST /recognition-profiles/:id/versions`, `GET /recognition-profiles/:id/versions` | M5 |
+| `POST /recognition-profiles/:id/versions`, adds a draft | M5 |
 | `PATCH /recognition-profiles/:id/versions/:number`, edits a draft or changes a version's state | M5 |
 | `POST /recognition-profiles/:id/versions/:number/publish` | M5 |
-| `POST /recognition-profiles/:id/rollback` | M5 |
 | `POST /analyses/:id/cancel` | M5 |
 | `GET /usage` | M5 |
 | `POST /webhooks`, `GET /webhooks`, `PATCH /webhooks/:id`, `DELETE /webhooks/:id` | M5 |
@@ -854,6 +937,10 @@ A row in `model_deployments` is one saved AI (5.3). `encrypted_key` is empty whe
 | `GET /admin/usage` | M7 |
 
 `/ai-models` replaces `/ai-options`. It also does most of what was planned as admin routes: adding, changing and deleting a deployment, and testing its key. An answer says whether an AI has a key, never the key.
+
+`POST /analyses` takes a photo and, if wanted, `ai_model_id` and `profile_id`. Without them it uses the active AI and Renovation.
+
+`PATCH /recognition-profiles/:id` with changed instructions or fields makes a new version, and new analyses use it at once. From M5, a change can be a draft first.
 
 ## 13.3 Webhooks
 
@@ -873,14 +960,15 @@ Events: `analysis.completed`, `analysis.failed` and, from M6, `review.completed`
 | Screen | For | Added in |
 |---|---|---|
 | System status | Development only | M1 |
-| Analyze: choose a photo and the AI | Customer | M2 |
-| Result: the photo with its objects, flat or in 3D, and the same as a list | Customer | M2, 3D after M2 |
+| Analyze: choose a photo, a template and the AI | Customer | M2, template after M2 |
+| Result: the photo with its objects, flat or in 3D, and the same as a list. For a template, the answer in words and as JSON. | Customer | M2, 3D and templates after M2 |
 | History: every analyzed photo | Customer | M2 |
 | AI models: add an AI and choose the one VIE uses | VIE admin. Until M4, the person at this computer. | M2 |
+| Templates: add a ready-made one, make or change your own, go back to an older version | Customer. Until M4, the person at this computer. | After M2 |
 | Correct answers and accuracy report | VIE team | M3 |
 | Team: members, roles, organization settings | Customer | M4 |
 | API keys | Customer | M4 |
-| Profiles: edit, versions, publish, roll back | Customer | M5 |
+| Templates, more: drafts, testing, publishing, several steps and rules | Customer | M5 |
 | Webhooks | Customer | M5 |
 | Usage | Customer | M5 |
 | Review | Customer | M6 |
@@ -923,6 +1011,7 @@ The colors, parts and blocks, and how to add a screen, are in [Design](docs/DESI
 | Provider keys | Encrypted in the database with AES-256-GCM. Only the AI service has the secret that opens them. Never shown again. |
 | Copies of the database | Do not reveal provider keys. Keep the copy of `AI_KEYS_SECRET` in another place. Without it, every key must be added again. |
 | Webhooks and custom addresses | HTTPS only, with private networks blocked on every request |
+| Instructions in a template | Treated as data. They go only to the AI, their size is limited, and the result has only the fields of the template. |
 | Text in photos | Treated as untrusted. Models get no tools or secrets, and their output is checked as data. |
 | Audit log | Records sign-ins, permission changes, publishing, keys, deletion and support access |
 | Logs | Never contain passwords, keys, file links, photos or full prompts |
@@ -1073,9 +1162,13 @@ Every module has the shape in [Code structure](docs/architecture/CODE-STRUCTURE.
 | `CORE_DATABASE_URL` and the same for Image and AI | The running service. It cannot change the structure of its database. |
 | `CORE_MIGRATION_DATABASE_URL` and the same for Image and AI | Only for migrations |
 | `REDIS_URL` | Messages and queues |
-| `IMAGE_STORAGE_DIR` | Folder for photos |
+| `IMAGE_STORAGE` | Where photos are kept: `disk`, or `database` for a server that does not keep its files |
+| `IMAGE_STORAGE_DIR` | Folder for photos, only for `disk` |
 | `INTERNAL_AUTH_SECRET`, `IMAGE_LINK_SECRET` | Random values that sign internal calls and file links |
-| `LOCAL_AI_URL`, `LOCAL_AI_MODEL` | The AI on this computer |
+| `LOCAL_AI_URL` | The server of the two local AIs. Without it, VIE has no local AI |
+| `CORE_PUBLIC_HOST` | The name of a VIE that people open through the internet, only behind a password |
+| `TIME_LIMIT_FACTOR` | From 1 to 10. How much longer the services wait for each other on a slow processor. Normally 1 |
+| `VIE_PASSWORD` | The password that the web app then asks for |
 | `OLLAMA_URL` | Ollama on this computer |
 | `AI_KEYS_SECRET` | Random value that encrypts the saved keys of AI platforms. Only for the AI service. Never change it, because the saved keys could not be opened. |
 
@@ -1108,7 +1201,7 @@ Each milestone ends with something a person can see and test. Do not start the n
 
 ## M2: First analysis
 
-**Result:** upload a photo and see what the AI found, drawn on the photo. A page chooses the AI: the one on this computer, or one from another platform.
+**Result:** upload a photo and see what the AI found, drawn on the photo. A page chooses the AI: one on this computer, or one from another platform.
 
 - Image service: upload, checks, HEIC, copies, local storage.
 - AI service: adapters for the OpenAI format and for Gemini, saved AIs with encrypted keys, model call records, customer photo setting.
@@ -1130,7 +1223,7 @@ Each milestone ends with something a person can see and test. Do not start the n
 - An AI can be added and chosen without a code change or a restart, and its key cannot be read in the database, an answer or a log.
 - VIE starts from the shared file on an empty computer, and the file holds no keys, settings or photos.
 
-M2 and M3 accept connections only from the computer they run on, and use one test organization. There is no sign-in yet.
+M2 and M3 accept connections only from the computer they run on, and use one test organization. There is no sign-in yet. The one exception is a free [test version on Render](docs/deployment/RENDER.md), for showing VIE with test photos. It asks for one password before anything else, has no local AI, and keeps its photos in PostgreSQL. It does not replace M7.
 
 ## New interface, between M2 and M3
 
@@ -1151,6 +1244,25 @@ The owner decided on December 26, 2026 to add this before M3, because the first 
 - Every screen works on a phone and a computer, in light and dark, with only a keyboard and without motion.
 
 Core, Image, AI and the databases did not change for this.
+
+## Templates, between M2 and M3
+
+The owner approved this on December 28, 2026, so that people can use VIE for any subject before M5. It is the first part of M5. M3 and M4 keep their content and order.
+
+**Result:** a person writes their own instructions, designs the JSON they get back, and uses it on a photo.
+
+- The task `extract` for every AI, and `data` in the result.
+- Templates in Core: adding, versions, going back and deleting, and five ready-made ones.
+- The page Templates, the choice on the page Analyze, and the answer on the page of a result.
+
+**Done when:**
+
+- The answer has the same names, order and kinds of values as the person designed, and nothing else.
+- A new template works without a code change or a restart.
+- A bad answer from the AI gives a new try or a clear error, never a broken form.
+- An old result still shows its own version after a change.
+- Boxes from a template appear on the photo, flat and in 3D.
+- Renovation works as before.
 
 ## M3: Accuracy test
 
@@ -1185,15 +1297,15 @@ Core, Image, AI and the databases did not change for this.
 
 **Result:** a company sets up its own recognition and calls it from its own software.
 
-- Profile editor, versions, publishing and rollback.
-- Custom data fields.
-- Sequential and conditional steps, fallbacks and cancelling.
+- Already built, as templates: the editor, versions, going back, and custom data fields.
+- Drafts, testing and publishing of versions, and rules that check a result.
+- Sequential and conditional steps, choosing an AI for each task, fallbacks and cancelling.
 - Webhooks, documentation, plans, limits and usage.
 
 **Done when:**
 
 - A developer who has not seen VIE before gets a result using only the documentation.
-- A second, non-renovation profile works without code changes.
+- A second, non-renovation profile with several steps works without code changes. With one step, this already works.
 - Limits and repeated requests behave as documented.
 
 ## M6: Review and quality
@@ -1210,7 +1322,7 @@ Core, Image, AI and the databases did not change for this.
 
 **Result:** three to five invited companies use VIE online.
 
-- Hosting for all services, hosted file storage and a secret store.
+- Hosting for all services, hosted file storage and a secret store. The [test version on Render](docs/deployment/RENDER.md) is too small for this.
 - Backups, monitoring, alerts and error reporting.
 - Two-step sign-in, photo deletion rules and organization deletion.
 - Admin screens. For AI models: health, prices, limits and customer photos allowed. The rest exists since M2.

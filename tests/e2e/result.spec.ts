@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import type { Analysis, AnalysisList, Image, Problem } from "@vie/contracts";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 const ID = "0199a3c2-5b1e-7c44-9d0a-3f6e2b7a1c01";
 const IMAGE_ID = "0199a3c1-2222-7aaa-8bbb-000000000002";
@@ -38,7 +38,7 @@ const completed: Analysis = {
   status: "completed",
   ai: "local",
   ai_name: "Local AI",
-  profile: { id: IMAGE_ID, version: 1 },
+  profile: { id: IMAGE_ID, name: "Renovation", version: 1 },
   images: [
     {
       id: IMAGE_ID,
@@ -59,6 +59,20 @@ const completed: Analysis = {
   created_at: TIME,
   started_at: TIME,
   finished_at: "2026-12-26T10:00:42.000Z",
+};
+
+const DOOR = found("Door", 0.1, 0.125, 0.25, 0.375);
+const BUMPER = found("Bumper", 0.6, 0.6, 0.3, 0.2);
+/** In the shape that a person designed, so also with their names for the fields. */
+const answer = {
+  vehicleType: "Car",
+  isDrivable: false,
+  plate: null,
+  damages: [
+    { part: "Door", severity: "high", place: DOOR.box },
+    { part: "Bumper", severity: "low", place: BUMPER.box },
+  ],
+  notes: [],
 };
 
 function withObjects(objects: ReturnType<typeof found>[]): Analysis {
@@ -85,7 +99,7 @@ async function expectGoodPage(page: Page) {
   expect(extraWidth).toBe(0);
 }
 
-/** A computer starts in 3D. The places are exact when nothing moves any more. */
+/** The places are exact when nothing moves any more. */
 async function chooseView(page: Page, name: "Flat" | "3D") {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const button = page.getByRole("button", { name, exact: true });
@@ -121,6 +135,13 @@ const coveredTags = (page: Page, inset: number) =>
     inset,
   );
 
+/** Nothing covers its middle. */
+const isOnTop = (button: Locator) =>
+  button.evaluate((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return document.elementFromPoint(x + width / 2, y + height / 2) === element;
+  });
+
 test("draws each box in the right place on the photo", async ({ page }) => {
   await answerWith(page, completed);
   await page.goto(`/analyses/${ID}`);
@@ -151,7 +172,7 @@ test("gives every object one color, on its box, its number and in the list", asy
     [1, 2, 3].map(async (number) => {
       const box = await colorOf(`[data-box="${number}"]`, "borderTopColor");
       expect(await colorOf(`[data-tag="${number}"]`, "backgroundColor")).toBe(box);
-      expect(await colorOf(`[data-row="${number}"] > span >> nth=0`, "backgroundColor")).toBe(box);
+      expect(await colorOf(`[data-row="${number}"] [data-mark]`, "backgroundColor")).toBe(box);
       return box;
     }),
   );
@@ -199,13 +220,10 @@ test("keeps the photo in view while an object is chosen in a long list", async (
   expect(row.y).toBeGreaterThanOrEqual(photo.y + photo.height - 1);
 });
 
-test("opens in 3D on a computer and flat on a phone, and remembers the choice", async ({
-  page,
-  isMobile,
-}) => {
+test("opens flat, and remembers the choice", async ({ page }) => {
   await answerWith(page, completed);
   await page.goto(`/analyses/${ID}`);
-  const [first, second] = isMobile ? (["Flat", "3D"] as const) : (["3D", "Flat"] as const);
+  const [first, second] = ["Flat", "3D"] as const;
   await expect(page.getByRole("button", { name: first, exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -325,6 +343,55 @@ test("turns the photo with the keyboard, with buttons and by dragging", async ({
   await expect(floor).toHaveAttribute("aria-pressed", "true");
 });
 
+test("checks one object after the other, and keeps the answers", async ({ page }) => {
+  await answerWith(page, completed);
+  await page.goto(`/analyses/${ID}`);
+  const bar = page.getByRole("group", { name: "Check the result" });
+  await bar.getByRole("button", { name: "Check the objects" }).click();
+  await expect(bar.getByRole("button", { name: "Right" })).toBeFocused();
+  // The same button stays under the finger, or under the keyboard.
+  await page.keyboard.press("Enter");
+  await expect(bar).toContainText("1 of 3 checked");
+  await expect(bar.getByRole("button", { name: "Right" })).toBeFocused();
+  await bar.getByRole("button", { name: "Rename" }).click();
+  await page.keyboard.type("Ceiling lamp");
+  await page.keyboard.press("Enter");
+  await expect(page.locator('[data-row="2"]')).toContainText("Ceiling lamp");
+  await expect(bar.getByRole("button", { name: "Right" })).toBeFocused();
+  await expectGoodPage(page);
+  await page.reload();
+  await expect(bar).toContainText("2 of 3 checked");
+  await expect(page.locator('[data-row="2"]')).toContainText("Ceiling lamp");
+});
+
+test("chooses a whole group with its title, and goes on to the next group", async ({ page }) => {
+  await answerWith(
+    page,
+    withObjects([
+      found("cabinet", 0.1, 0.1, 0.1, 0.2),
+      found("cabinet", 0.3, 0.1, 0.1, 0.2),
+      found("door", 0.5, 0.2, 0.1, 0.5),
+      found("window", 0.7, 0.1, 0.1, 0.2),
+      found("window", 0.85, 0.1, 0.1, 0.2),
+    ]),
+  );
+  await page.goto(`/analyses/${ID}`);
+  const bar = page.getByRole("group", { name: "Check the result" });
+  const right = bar.getByRole("button", { name: "Right" });
+  await page.getByRole("button", { name: "Cabinet 2 Select all" }).click();
+  for (const [number, opacity] of ["1", "1", "0.25", "0.25", "0.25"].entries()) {
+    await expect(page.locator(`[data-box="${number + 1}"]`)).toHaveCSS("opacity", opacity);
+  }
+  await expectGoodPage(page);
+  await right.click();
+  await expect(bar).toContainText("3 Door");
+  await right.click();
+  await expect(bar).toContainText("Window, all 2");
+  await right.click();
+  await expect(bar).toContainText("5 of 5 checked");
+  await expectGoodPage(page);
+});
+
 test("shows only the objects with one attribute value", async ({ page }) => {
   const damaged = { ...found("window", 0.1, 0.1, 0.2, 0.2), attributes: { condition: "damaged" } };
   await answerWith(page, withObjects([damaged, found("floor", 0, 0.8, 1, 0.2)]));
@@ -344,6 +411,7 @@ test("gives the objects as JSON and as a CSV file", async ({ page }) => {
   await answerWith(page, completed);
   await page.goto(`/analyses/${ID}`);
   await page.getByRole("button", { name: "Data" }).click();
+  await page.getByRole("button", { name: "JSON", exact: true }).click();
   await expect(page.getByRole("region", { name: "Objects as JSON" })).toContainText(
     '"label": "electrical_outlet"',
   );
@@ -357,6 +425,57 @@ test("gives the objects as JSON and as a CSV file", async ({ page }) => {
   expect(lines[0]).toContain("number,label,attributes.condition,box.x");
   expect(lines[3]).toBe("3,window,good,0.1,0.125,0.25,0.375,");
 });
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`shows an answer that a person designed, ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await answerWith(page, {
+      ...withObjects([DOOR, BUMPER]),
+      profile: { id: IMAGE_ID, name: "Vehicle damage", version: 2 },
+      data: answer,
+    });
+    await page.goto(`/analyses/${ID}`);
+    await expect(page.getByRole("heading", { name: "The answer is ready" })).toBeVisible();
+    await expect(page.getByText("Vehicle damage, version 2")).toBeVisible();
+
+    const inWords = page.getByRole("region", { name: "Answer in words" });
+    for (const words of ["Vehicle typeCar", "Is drivableNo", "PlateNot visible", "NotesNone"]) {
+      await expect(inWords).toContainText(words);
+    }
+    // The numbers follow the answer. For Renovation they follow the names.
+    const door = page.getByRole("button", { name: "1 Show on photo" });
+    await door.click();
+    await expect(door).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-tag="1"]')).toHaveText("1 Door");
+    await expect(page.locator('[data-box="1"]')).toHaveCSS("opacity", "1");
+    await expect(page.locator('[data-box="2"]')).toHaveCSS("opacity", "0.25");
+    await expectGoodPage(page);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expectGoodPage(page);
+
+    // The photo stays at the top and the menu at the bottom. Neither covers a button with the focus.
+    const jsonButton = page.getByRole("button", { name: "JSON", exact: true });
+    for (const from of [0, 10_000]) {
+      await jsonButton.blur();
+      await page.evaluate((top) => {
+        window.scrollTo(0, top);
+      }, from);
+      await jsonButton.focus();
+      await expect.poll(() => isOnTop(jsonButton)).toBe(true);
+    }
+
+    // Exactly the JSON of the person: their names, their order, and nothing added.
+    await jsonButton.click();
+    const json = JSON.stringify(answer, null, 2);
+    expect(await page.getByRole("region", { name: "Answer as JSON" }).textContent()).toBe(json);
+    await expectGoodPage(page);
+    const saving = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Save JSON" }).click();
+    const file = await saving;
+    expect(file.suggestedFilename()).toBe(`vie-${ID}.json`);
+    expect(readFileSync(await file.path(), "utf8")).toBe(json);
+  });
+}
 
 test("deletes the photo with only the keyboard, and keeps the result", async ({ page }) => {
   await answerWith(page, completed);
@@ -424,13 +543,71 @@ test("lists earlier analyses", async ({ page }) => {
   const { id, status, ai, ai_name, created_at, finished_at, error } = completed;
   const item = { id, status, ai, ai_name, created_at, finished_at, error };
   const list: AnalysisList = {
-    items: [{ ...item, image_id: IMAGE_ID, object_count: 3 }],
+    items: [
+      {
+        ...item,
+        image_id: IMAGE_ID,
+        object_count: 3,
+        profile_name: "Renovation",
+        task: "detect",
+      },
+      {
+        ...item,
+        id: crypto.randomUUID(),
+        image_id: IMAGE_ID,
+        object_count: 0,
+        profile_name: "Vehicle damage",
+        task: "extract",
+      },
+    ],
     next_cursor: null,
   };
   await answerWith(page, completed);
   await page.route("**/api/v1/analyses", (route) => route.fulfill({ json: list }));
   await page.goto("/analyses");
   await expectGoodPage(page);
+  await expect(page.getByRole("link", { name: /Answer ready.*Vehicle damage/ })).toBeVisible();
   await page.getByRole("link", { name: "3 objects found" }).click();
   await expect(page.getByRole("heading", { name: "3 objects found" })).toBeVisible();
+});
+
+test("shows one card for one photo, and compares what two AIs found", async ({ page }) => {
+  const OTHER = "0199a3c2-5b1e-7c44-9d0a-3f6e2b7a1c02";
+  const { status, ai, created_at, finished_at, error } = completed;
+  const item = {
+    status,
+    ai,
+    created_at,
+    finished_at,
+    error,
+    image_id: IMAGE_ID,
+    profile_name: "Renovation",
+    task: "detect",
+  } as const;
+  const list: AnalysisList = {
+    items: [
+      { ...item, id: ID, ai_name: "Local AI", object_count: 3 },
+      { ...item, id: OTHER, ai_name: "Groq", object_count: 1 },
+    ],
+    next_cursor: null,
+  };
+  await answerWith(page, completed);
+  const other = withObjects([found("window", 0.1, 0.125, 0.25, 0.375)]);
+  await page.route(`**/api/v1/analyses/${OTHER}`, (route) =>
+    route.fulfill({ json: { ...other, id: OTHER, ai_name: "Groq" } }),
+  );
+  await page.route("**/api/v1/analyses", (route) => route.fulfill({ json: list }));
+  await page.goto("/analyses");
+  await expect(page.getByRole("link", { name: /found/ })).toHaveCount(2);
+  await expectGoodPage(page);
+
+  await page.getByRole("link", { name: "Compare" }).click();
+  await expect(page.getByText("the same number for 1 of 3 kinds of objects")).toBeVisible();
+  await expect(page.getByRole("row", { name: /Floor/ })).toContainText("Different");
+  await expect(page.getByRole("row", { name: /Window/ })).not.toContainText("Different");
+  await expect(page.getByRole("link", { name: "History", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expectGoodPage(page);
 });

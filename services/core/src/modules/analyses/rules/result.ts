@@ -1,4 +1,4 @@
-import type { AiChoice, Analysis, AnalysisStatus, FoundObject } from "@vie/contracts";
+import type { AiChoice, Analysis, AnalysisStatus, AnswerData, FoundObject } from "@vie/contracts";
 
 export interface AnalysisFacts {
   id: string;
@@ -16,7 +16,20 @@ export interface StepOutcome {
   imageId: string;
   execution: Analysis["executions"][number];
   objects: (FoundObject & { id: string })[];
+  /** The answer in the shape of a template, or null when there is none. */
+  data: AnswerData | null;
 }
+
+/** The profile in the public answer. */
+export const describeProfile = (version: {
+  profileId: string;
+  name: string;
+  versionNumber: number;
+}): Analysis["profile"] => ({
+  id: version.profileId,
+  name: version.name,
+  version: version.versionNumber,
+});
 
 /** Builds the public answer. Before the analysis is finished there are no outcomes. */
 export function buildAnalysis(
@@ -50,7 +63,8 @@ export function buildAnalysis(
         ),
       texts: [],
     })),
-    data: null,
+    // One step looks at one photo, so there is at most one answer.
+    data: outcomes[0]?.data ?? null,
     executions: outcomes.map(({ execution }) => execution),
     validation: { schema_valid: true, rule_violations: [] },
     review: { status: "not_required", reasons: [] },

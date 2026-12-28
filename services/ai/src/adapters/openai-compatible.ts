@@ -3,19 +3,14 @@ import http from "node:http";
 import https from "node:https";
 import { text as readText } from "node:stream/consumers";
 import { z } from "zod";
-import {
-  createLocalPrompt,
-  createLocalSchema,
-  createPrompt,
-  createSchema,
-} from "./openai-compatible.prompt.js";
-import { readObjects } from "./read-objects.js";
+import { prepareTask } from "./prepare-task.js";
 import {
   errorTypeOfStatus,
   type ModelAnswer,
   ModelError,
   type ModelRequest,
   type ModelResult,
+  type ModelState,
   type UnavailableReason,
   type VisionModelAdapter,
 } from "./vision-model-adapter.js";
@@ -37,6 +32,15 @@ const answerSchema = z.object({
 });
 
 const modelsSchema = z.object({ data: z.array(z.object({ id: z.string() })) });
+/** Only a server with several models says which one is in memory. */
+const localModelsSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      status: z.object({ value: z.string(), failed: z.boolean().optional() }).optional(),
+    }),
+  ),
+});
 
 export interface OpenAiCompatibleOptions {
   /** What comes before "/chat/completions". */
@@ -54,7 +58,7 @@ export interface OpenAiCompatibleOptions {
 
 /** For servers with the OpenAI format, such as llama.cpp, Ollama, Groq and OpenAI itself. */
 export class OpenAiCompatibleAdapter implements VisionModelAdapter {
-  #health?: { problem: Promise<UnavailableReason | null>; checkedAt: number };
+  #health?: { state: Promise<ModelState>; checkedAt: number };
 
   constructor(private readonly options: OpenAiCompatibleOptions) {}
 
@@ -62,6 +66,7 @@ export class OpenAiCompatibleAdapter implements VisionModelAdapter {
     const { model, key, needsKey, server, maxTokens = 8_000, extraFields } = this.options;
     if (needsKey && !key) throw new ModelError("invalid_credentials");
     const isSmall = server === "llama.cpp";
+    const { name, prompt, schema, read } = prepareTask(task, isSmall ? "small" : "large");
     const photo = `data:${image.contentType};base64,${Buffer.from(image.bytes).toString("base64")}`;
     const request = {
       model,
@@ -70,21 +75,20 @@ export class OpenAiCompatibleAdapter implements VisionModelAdapter {
           role: "user",
           content: [
             { type: "image_url", image_url: { url: photo } },
-            { type: "text", text: isSmall ? createLocalPrompt(task) : createPrompt(task) },
+            { type: "text", text: prompt },
           ],
         },
       ],
       // The name that every platform understands today. llama.cpp knows only the old one.
       ...(isSmall ? { max_tokens: maxTokens } : { max_completion_tokens: maxTokens }),
     };
-    const schema = isSmall ? createLocalSchema(task) : createSchema(task);
     const rawOutput = await this.#send(
       {
         ...request,
         ...extraFields,
         response_format: {
           type: "json_schema",
-          json_schema: { name: "objects", strict: true, schema },
+          json_schema: { name, strict: true, schema },
         },
       },
       // Not every model or platform knows these fields. The instructions also ask for this format.
@@ -103,9 +107,9 @@ export class OpenAiCompatibleAdapter implements VisionModelAdapter {
     if (choice?.finish_reason === "content_filter") {
       throw new ModelError("content_blocked", { answer });
     }
-    const objects = readObjects(choice?.message.content ?? "", task, "x-first");
-    if (!objects) throw new ModelError("invalid_output", { answer });
-    return { ...answer, output: { type: "detect", objects } };
+    const output = read(choice?.message.content ?? "");
+    if (!output) throw new ModelError("invalid_output", { answer });
+    return { ...answer, output };
   }
 
   /** Sends the simple request, if there is one, when the platform refuses the full one. */
@@ -144,29 +148,38 @@ export class OpenAiCompatibleAdapter implements VisionModelAdapter {
   }
 
   /** Remembered for a moment, because every open page asks. */
-  findProblem(): Promise<UnavailableReason | null> {
+  findState(): Promise<ModelState> {
     const { key, needsKey } = this.options;
     // Without asking the platform, because each question can count toward a limit.
-    if (needsKey) return Promise.resolve(key ? null : "no_key");
+    if (needsKey) return Promise.resolve(stateOf(key ? null : "no_key"));
     const now = performance.now();
     if (!this.#health || now - this.#health.checkedAt > HEALTH_REMEMBERED_MS) {
-      this.#health = { problem: this.#checkHealth(), checkedAt: now };
+      this.#health = { state: this.#checkHealth(), checkedAt: now };
     }
-    return this.#health.problem;
+    return this.#health.state;
   }
 
-  async #checkHealth(): Promise<UnavailableReason | null> {
+  async #checkHealth(): Promise<ModelState> {
     try {
-      const response = await this.#get(
-        this.options.server === "llama.cpp" ? "/../health" : "/models",
-        { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) },
-      );
-      await response.body?.cancel();
-      // llama.cpp answers 503 while it loads the model.
-      return response.status === 503 ? "starting" : null;
+      const response = await this.#get("/models", {
+        signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+      });
+      const text = await response.text();
+      if (response.status === 503) return stateOf("starting");
+      return this.options.server === "llama.cpp" ? this.#readLocalState(text) : stateOf(null);
     } catch {
-      return "not_running";
+      return stateOf("not_running");
     }
+  }
+
+  /** The server also answers when it has no model in memory, so only its list says more. */
+  #readLocalState(text: string): ModelState {
+    const { data } = localModelsSchema.safeParse(parseJson(text));
+    const model = data?.data.find(({ id }) => id === this.options.model);
+    if (!model) return stateOf("not_running");
+    const { value, failed } = model.status ?? { value: "loaded" };
+    if (failed) return stateOf(null, "failed");
+    return stateOf(null, value === "loaded" ? "not_needed" : "needed");
   }
 
   #get(path: string, init: RequestInit): Promise<Response> {
@@ -174,6 +187,11 @@ export class OpenAiCompatibleAdapter implements VisionModelAdapter {
     return fetch(new URL(url + path), { ...init, headers: withKey(key) });
   }
 }
+
+const stateOf = (
+  problem: UnavailableReason | null,
+  loading: ModelState["loading"] = "not_needed",
+): ModelState => ({ problem, loading });
 
 const withKey = (key: string | null | undefined): Record<string, string> =>
   key ? { authorization: `Bearer ${key}` } : {};

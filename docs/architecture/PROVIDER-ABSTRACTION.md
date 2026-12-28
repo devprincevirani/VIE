@@ -26,7 +26,7 @@ The task types and the `VisionModelAdapter` interface are in [section 5.1 of the
 | Confidence | `null` unless the model gives a score. The ability list says what kind of score it is. |
 | JSON support | Strict where the provider offers it. The output is checked either way. |
 | Sending photos | Some accept links and some need the file itself. The adapter reads the model copy and sends what is needed. |
-| Limits | Stored for each deployment and applied to its own queue, so all AI workers share them. See [Service boundaries](SERVICE-BOUNDARIES.md#queues-inside-the-ai-service). |
+| Limits | Stored for each deployment and applied to its own queue (the two local AIs share one), so all AI workers share them. See [Service boundaries](SERVICE-BOUNDARIES.md#queues-inside-the-ai-service). |
 | Outlines | The adapter converts masks to a list of points |
 
 ### Before each call

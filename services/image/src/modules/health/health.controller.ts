@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { Controller, Get } from "@nestjs/common";
+import { timeLimit } from "@vie/infrastructure";
 import { ProblemException } from "@vie/service-kit";
 import { Database } from "../../infrastructure/index.js";
 
@@ -22,7 +23,7 @@ export class HealthController {
         () => true,
         () => false,
       ),
-      delay(1_500, false, { ref: false }),
+      delay(timeLimit(1_500), false, { ref: false }),
     ]);
     if (!isWorking) throw new ProblemException("service_unavailable", "Unavailable: database.");
     return { status: "ok" };

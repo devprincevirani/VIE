@@ -40,7 +40,13 @@ export default defineConfig(
   {
     files: ["**/*.{js,mjs,cjs}"],
     languageOptions: {
-      globals: { console: "readonly", module: "writable", process: "readonly", URL: "readonly" },
+      globals: {
+        console: "readonly",
+        fetch: "readonly",
+        module: "writable",
+        process: "readonly",
+        URL: "readonly",
+      },
     },
   },
 );

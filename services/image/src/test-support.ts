@@ -7,13 +7,18 @@ import sharp, { type Sharp } from "sharp";
 import type { AppOptions } from "./app.module.js";
 import { testSettings } from "./test-settings.js";
 
+export interface TestOptions extends AppOptions {
+  IMAGE_STORAGE_DIR: string;
+}
+
 /** Its own folder and queues, so a test never touches the running service. */
-export async function createTestOptions(): Promise<AppOptions> {
+export async function createTestOptions(): Promise<TestOptions> {
   return {
     LOG_LEVEL: "silent",
     IMAGE_DATABASE_URL: testSettings.IMAGE_TEST_DATABASE_URL,
     IMAGE_DATABASE_POOL_SIZE: 5,
     REDIS_URL: testSettings.REDIS_URL,
+    IMAGE_STORAGE: "disk",
     IMAGE_STORAGE_DIR: await mkdtemp(join(tmpdir(), "vie-image-test-")),
     IMAGE_LINK_SECRET: randomBytes(32).toString("base64url"),
     INTERNAL_AUTH_SECRET: randomBytes(32).toString("base64url"),
@@ -26,7 +31,7 @@ export async function cleanUp({
   IMAGE_STORAGE_DIR,
   REDIS_URL,
   queuePrefix,
-}: AppOptions): Promise<void> {
+}: TestOptions): Promise<void> {
   await rm(IMAGE_STORAGE_DIR, { recursive: true });
   const redis = new Redis(REDIS_URL);
   const keys = await redis.keys(`${queuePrefix}:*`);

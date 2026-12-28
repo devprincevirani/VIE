@@ -60,3 +60,6 @@ export const renovationProfile: BuiltInProfile = {
     time_limit_seconds: { local: 900, online: 180 },
   },
 };
+
+/** No other profile can have this name, because the built-in one is always there first. */
+export const isBuiltIn = ({ name }: { name: string }): boolean => name === renovationProfile.name;

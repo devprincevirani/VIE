@@ -14,6 +14,7 @@ const pages = [
   "playground.spec.ts",
   "result.spec.ts",
   "screens.spec.ts",
+  "templates.spec.ts",
 ];
 
 export default defineConfig({

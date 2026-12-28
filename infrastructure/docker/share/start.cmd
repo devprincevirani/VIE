@@ -30,10 +30,10 @@ if not defined loaded (
     goto stop
   )
 )
-echo Checking the AI model. The first time, this downloads 1.3 GB.
+echo Checking the AI models. The first time, this downloads 3.1 GB.
 docker compose --env-file settings.txt run --rm local-ai-model
 if errorlevel 1 (
-  set "problem=The AI model is not complete. Start again and it continues."
+  set "problem=The AI models are not complete. Start again and it continues."
   goto stop
 )
 echo Starting VIE. This takes about a minute.

@@ -48,9 +48,29 @@ const shared: Advice = {
   messagesOf: (service) => ({ text: LOOK_FOR_ERROR, command: `docker compose logs ${service}` }),
 };
 
-/** Next.js saves both values in the pages when it builds them. Only `pnpm dev` does not build. */
-export const VIE: Advice =
-  process.env.NEXT_PUBLIC_VIE_SHARED === "1"
+/** On render.com, for people who open VIE through the internet. */
+const hosted: Advice = {
+  start: {
+    text: "Wait 2 minutes, then reload this page. VIE sleeps when nobody uses it, and has to start again.",
+  },
+  startDatabases: {
+    text: "On render.com, look if the database and Key Value are running. A free database expires after 30 days.",
+  },
+  restart: { text: "On render.com, open the service of VIE and restart it." },
+  messagesOf: () => ({
+    text: "If this stays, look for an error in the logs of VIE on render.com.",
+  }),
+};
+
+/**
+ * Whether people open VIE through the internet, with a password. Next.js saves this value and the
+ * two below in the pages when it builds them. Only `pnpm dev` does not build.
+ */
+export const IS_HOSTED = process.env.NEXT_PUBLIC_VIE_HOSTED === "1";
+
+export const VIE: Advice = IS_HOSTED
+  ? hosted
+  : process.env.NEXT_PUBLIC_VIE_SHARED === "1"
     ? shared
     : process.env.NODE_ENV === "production"
       ? docker

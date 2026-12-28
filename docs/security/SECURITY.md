@@ -2,7 +2,7 @@
 
 The main risks and when each protection is built. The rules are in [section 15 of the specification](../../VIE-MASTER-SPECIFICATION.md#15-security-and-privacy).
 
-**Status:** the M1 and M2 parts are built. The rest is design.
+**Status:** the parts of M1, M2 and templates are built. The rest is design.
 
 ## Who can reach what
 
@@ -27,6 +27,7 @@ In Docker, each service has its own file with only its own passwords and secrets
 | Private details in photos | Location removed from copies, private files, deletion after a set time |
 | Photos sent to an unsuitable provider | "Customer photos allowed" is off by default and checked before each call |
 | Instructions hidden in a photo | Models have no tools or secrets, and output is treated as data |
+| Harmful instructions in a template | The same, and the result has only the fields of the template. See [Templates](#templates). |
 | A webhook address that reaches private systems | HTTPS only, address checked after DNS lookup and at connection time, no redirects |
 | A harmful model file | Fixed version, safe file format, no remote code, administrators only |
 | A leaked provider key | Encrypted in the database, opened only by the AI service, never shown again, and spending limits are set with the provider |
@@ -41,6 +42,27 @@ In Docker, each service has its own file with only its own passwords and secrets
 - A copy of the database alone does not reveal a key. A copy together with the settings does, so keep both in different places or protect them like the keys. Without the secret, nobody can open the keys, and each one must be added again.
 - Someone who controls the AI service while it runs can use the keys. That was also true when they were in a file.
 
+## Templates
+
+A person writes the instructions of a template and the names of its fields. To VIE they are data, like a photo.
+
+- VIE saves them and sends them to the AI. It never runs them, and they are not in logs.
+- VIE adds the format after the person's words, and nobody can change that part. The result is built from the fields of the template. So instructions such as "ignore the format" can make an answer wrong or unusable, but cannot give it another form.
+- With an online AI, that company receives the instructions too. Do not write passwords or private details in them.
+- Deleting a template only hides it. Its instructions stay in the database, because old results point to them.
+
+Core checks these limits itself, whatever the web app sends:
+
+| What | At most |
+|---|---|
+| Instructions | 4,000 characters |
+| Fields in one answer | 60 |
+| Levels inside each other | 6 |
+| Choices for one field | 50 |
+| Templates of one organization | 200 |
+
+An answer also has limits: 200 items in a list, and 2,000 characters in a text.
+
 ## Before M4
 
 There is no sign-in until M4. Until then:
@@ -49,6 +71,17 @@ There is no sign-in until M4. Until then:
 - Core refuses a request that another website sends through the browser, and a request under another name than `localhost`. Otherwise any website that a person opens could read their photos.
 - There is one test organization, and it must not hold customer photos.
 - Everyone who can open this VIE can add, change and choose the AI. That is only a person at this computer. From M4, only VIE administrators can.
+- Everyone who can open this VIE can also add, change and delete templates, except the built-in Renovation. From M4, the roles of an organization decide.
+
+### The test version on Render
+
+[This version](../deployment/RENDER.md) can be opened through the internet, so more applies to it:
+
+- The web app asks for one password before every page and every request. VIE does not start without a password of at least 16 characters.
+- Only the signed links of photos work without the password. They end after a while and cannot be guessed.
+- Core also answers under the name of that site (`CORE_PUBLIC_HOST`), and under no other one. Other websites are still refused.
+- Only the web app can be reached from outside. The services, PostgreSQL and Redis cannot.
+- Everyone with the password can do everything. So it is only for test photos.
 
 ## When each protection is built
 
@@ -56,6 +89,7 @@ There is no sign-in until M4. Until then:
 |---|---|
 | M1 | Checked settings, separate database users, no secrets in logs or git |
 | M2 | File checks, location removal, short-lived links, internal tokens, Row-Level Security, customer photo setting, encrypted provider keys, address check for AI platforms |
+| After M2 | Limits for templates, and results built only from their fields |
 | M4 | Passwords, sessions, roles, API keys, audit log, company separation tests |
 | M5 | Request limits, cost limits, webhook signing and address checks |
 | M7 | Two-step sign-in, a key pair for each service, secret store (also for `AI_KEYS_SECRET`), backups, photo and organization deletion, alerts, security review |

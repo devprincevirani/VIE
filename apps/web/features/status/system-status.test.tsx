@@ -115,6 +115,23 @@ describe("what the page shows", () => {
     expect(screen.getByText("pnpm dev")).toBeTruthy();
   });
 
+  it("does not show a local AI that this VIE does not have", async () => {
+    const withoutLocalAi = (...stopped: DependencyName[]) => {
+      const { checks, ...status } = answer(stopped);
+      return json({ ...status, checks: checks.filter(({ name }) => name !== "local_ai") });
+    };
+    reply = withoutLocalAi();
+    await open();
+    expectVerdict("Everything is working", "ok");
+    expect(screen.queryByRole("heading", { name: "Local AI" })).toBeNull();
+    expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(6);
+
+    reply = withoutLocalAi("ai");
+    await checkNow();
+    expectVerdict("AI is not working", "warn");
+    expect(screen.queryByText(/local AI/i)).toBeNull();
+  });
+
   it("shows the request ID when Core answers with an error", async () => {
     reply = json(
       {

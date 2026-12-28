@@ -20,7 +20,12 @@ interface ListSource<T extends Item> {
 }
 
 export interface CardsOptions<T extends Item> extends ListSource<T> {
-  card: (item: T) => React.ReactNode;
+  card?: (item: T) => React.ReactNode;
+  /**
+   * Instead of "card", for a part that puts several items in one card. It makes the whole list, and
+   * marks each item with data-item, so the keyboard can go on there.
+   */
+  cardsOf?: (items: T[]) => React.ReactNode;
   /** Items with the same words stand together, for example all of one day. */
   groupBy?: (item: T) => string;
 }
@@ -30,7 +35,7 @@ export interface RowsOptions<T extends Item> extends ListSource<T> {
   columns: { [Key in keyof T]?: string };
 }
 
-export function CardsBlock<T extends Item>({ card, groupBy, ...source }: CardsOptions<T>) {
+export function CardsBlock<T extends Item>({ card, cardsOf, groupBy, ...source }: CardsOptions<T>) {
   return (
     <ListBlock {...source}>
       {(items) => {
@@ -38,13 +43,15 @@ export function CardsBlock<T extends Item>({ card, groupBy, ...source }: CardsOp
         return groups.map(([name, group]) => (
           <Fragment key={name}>
             {name !== "" && <h2 className="pt-6 pb-3 text-title font-bold first:pt-0">{name}</h2>}
-            <ul role="list" className={PHOTO_GRID}>
-              {group.map((item) => (
-                <li key={item.id} data-item={item.id} tabIndex={-1}>
-                  {card(item)}
-                </li>
-              ))}
-            </ul>
+            {cardsOf?.(group) ?? (
+              <ul role="list" className={PHOTO_GRID}>
+                {group.map((item) => (
+                  <li key={item.id} data-item={item.id} tabIndex={-1}>
+                    {card?.(item)}
+                  </li>
+                ))}
+              </ul>
+            )}
           </Fragment>
         ));
       }}

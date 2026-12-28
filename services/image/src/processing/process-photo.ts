@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { MAX_IMAGE_PIXELS } from "@vie/contracts";
 import sharp, { type ResizeOptions } from "sharp";
 import { detectFormat, type PhotoFormat } from "./detect-format.js";
@@ -6,8 +7,9 @@ import { checkSize, PhotoRejected } from "./photo-rejected.js";
 
 export { PhotoRejected };
 
-// One photo is processed at a time, with at most four threads.
-sharp.concurrency(4);
+// One photo is processed at a time, with at most four threads. A small server gets fewer, so that it
+// can also answer questions meanwhile.
+sharp.concurrency(Math.min(4, availableParallelism()));
 // Every photo is different, so a cache only takes memory.
 sharp.cache(false);
 

@@ -1,78 +1,61 @@
 import type { AnalysisObject } from "@vie/contracts";
-import { useRef, useState } from "react";
-import { Button } from "../../ui/button";
+import { useState } from "react";
+import { Choice } from "../../ui/choice";
+import { CopyAndSave, SaveCsv } from "./copy-and-save";
+import { DataTable } from "./data-table";
 import type { NumberedObject } from "./describe-analysis";
-import { makeCsv } from "./make-csv";
+import type { Checks } from "./use-checks";
+import { UseInSoftware } from "./use-in-software";
 
-/** The objects as other software gets them. */
-export function ObjectData({
-  objects,
-  fileName,
-}: {
+const FORMS = [
+  ["table", "Table"],
+  ["json", "JSON"],
+  ["software", "Use in software"],
+] as const;
+
+interface ObjectDataProps {
   objects: NumberedObject[];
+  /** What a person said about the objects. */
+  checks: Checks;
   /** For the file, without its ending. */
   fileName: string;
-}) {
-  const text = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useState<"yes" | "refused" | null>(null);
-  const json = JSON.stringify(
-    objects.map(({ object }): AnalysisObject => object),
-    null,
-    2,
-  );
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(json);
-      setCopied("yes");
-    } catch {
-      // Also when the address of VIE is not a safe one. The browser then has no clipboard for it.
-      if (text.current) window.getSelection()?.selectAllChildren(text.current);
-      setCopied("refused");
-    }
-  };
-
-  return (
-    <>
-      <pre
-        ref={text}
-        role="region"
-        aria-label="Objects as JSON"
-        tabIndex={0}
-        className="min-h-0 flex-1 overflow-auto p-4 text-small -outline-offset-3 max-lg:max-h-[60svh]"
-      >
-        {json}
-      </pre>
-      <div className="flex flex-wrap gap-2 border-t border-line p-3">
-        <Button icon="copy" className="flex-1" onClick={() => void copy()}>
-          {copied === "yes" ? "Copied" : "Copy"}
-        </Button>
-        <Button
-          icon="download"
-          className="flex-1"
-          onClick={() => {
-            save(makeCsv(objects), `${fileName}.csv`);
-          }}
-        >
-          Save CSV
-        </Button>
-        <p role="status" className={copied === "refused" ? "basis-full text-small" : "sr-only"}>
-          {copied === "yes" && "Copied"}
-          {copied === "refused" &&
-            "This browser does not let VIE copy. The text is selected, so you can copy it yourself."}
-        </p>
-      </div>
-    </>
-  );
+  analysisId: string;
 }
 
-function save(csv: string, name: string) {
-  const link = document.createElement("a");
-  // The mark at the start tells Excel that the text is UTF-8.
-  link.href = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv" }));
-  link.download = name;
-  link.click();
-  setTimeout(() => {
-    URL.revokeObjectURL(link.href);
-  }, 1_000);
+/** The objects for a person, for a file, and for other software. */
+export function ObjectData({ objects, checks, fileName, analysisId }: ObjectDataProps) {
+  const [form, setForm] = useState<(typeof FORMS)[number][0]>("table");
+  const saveCsv = <SaveCsv objects={objects} checks={checks} fileName={fileName} />;
+  return (
+    <>
+      <div className="border-b border-line px-3.5 py-3">
+        <Choice wide label="Data as" options={FORMS} value={form} onChange={setForm} />
+      </div>
+      {form === "table" && (
+        <>
+          <DataTable objects={objects} checks={checks} />
+          <div className="flex border-t border-line p-3">{saveCsv}</div>
+        </>
+      )}
+      {form === "json" && (
+        // The answer of the AI itself. What a person checked is not in it.
+        <CopyAndSave
+          label="Objects as JSON"
+          json={JSON.stringify(
+            objects.map(({ object }): AnalysisObject => object),
+            null,
+            2,
+          )}
+        >
+          {saveCsv}
+        </CopyAndSave>
+      )}
+      {form === "software" && (
+        <UseInSoftware
+          analysisId={analysisId}
+          hasChecks={objects.some(({ object }) => checks.has(object.id))}
+        />
+      )}
+    </>
+  );
 }

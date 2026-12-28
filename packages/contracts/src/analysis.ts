@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { aiChoiceSchema } from "./ai-models.js";
+import { answerDataSchema } from "./answer.js";
 import { boxSchema, confidenceSchema, modelErrorTypeSchema } from "./vision.js";
 
 /** Body of POST /api/v1/analyses. */
@@ -7,6 +8,8 @@ export const createAnalysisRequestSchema = z.object({
   image_ids: z.array(z.uuid()).length(1),
   /** Without it, the active AI. */
   ai_model_id: z.uuid().optional(),
+  /** What to look for. Without it, the recognition profile that comes with VIE. */
+  profile_id: z.uuid().optional(),
 });
 export type CreateAnalysisRequest = z.infer<typeof createAnalysisRequestSchema>;
 
@@ -45,7 +48,8 @@ export const analysisSchema = z.object({
   ai: aiChoiceSchema,
   /** The platform for people, such as "Local AI" or "Groq", as it was when the analysis began. */
   ai_name: z.string(),
-  profile: z.object({ id: z.uuid(), version: z.number().int().positive() }),
+  /** The name is the one of today. The version is the one that this analysis used. */
+  profile: z.object({ id: z.uuid(), name: z.string(), version: z.number().int().positive() }),
   images: z.array(
     z.object({
       id: z.uuid(),
@@ -58,7 +62,11 @@ export const analysisSchema = z.object({
       ),
     }),
   ),
-  data: z.record(z.string(), z.unknown()).nullable(),
+  /**
+   * The answer in the shape that a person designed. null for a profile that only finds objects, and
+   * until the analysis is completed.
+   */
+  data: answerDataSchema.nullable(),
   executions: z.array(
     z.object({
       id: z.uuid(),
@@ -89,7 +97,13 @@ export const analysisSummarySchema = analysisSchema
     finished_at: true,
     error: true,
   })
-  .extend({ image_id: z.uuid(), object_count: z.number().int().nonnegative() });
+  .extend({
+    image_id: z.uuid(),
+    object_count: z.number().int().nonnegative(),
+    profile_name: z.string(),
+    /** With "extract", the answer has "data", and perhaps no objects. */
+    task: z.enum(["detect", "extract"]),
+  });
 export type AnalysisSummary = z.infer<typeof analysisSummarySchema>;
 
 /** Answer of GET /api/v1/analyses, newest first. Send next_cursor as "cursor" for the next page. */

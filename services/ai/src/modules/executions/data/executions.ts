@@ -29,7 +29,8 @@ export async function createExecution(
       ...execution,
       idempotencyKey: endsStep ? execution.stepId : null,
       status: execution.errorType === null ? "completed" : "failed",
-      output: output ?? Prisma.DbNull,
+      // It came from JSON, but its type allows more.
+      output: (output as Prisma.InputJsonObject | null) ?? Prisma.DbNull,
       rawOutput: (rawOutput as Prisma.InputJsonValue | null) ?? Prisma.DbNull,
     },
     select: { id: true },

@@ -1,10 +1,15 @@
 import { readFileSync } from "node:fs";
-import type { ModelErrorType } from "@vie/contracts";
+import type { ExtractDefinition, FoundObject, ModelErrorType } from "@vie/contracts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { type FakeReply, type FakeServer, kitchenTask, startFakeServer } from "../test-support.js";
 import { GeminiAdapter, ModelError, OpenAiCompatibleAdapter } from "./index.js";
-import type { ModelRequest, ModelResult, VisionModelAdapter } from "./vision-model-adapter.js";
+import type {
+  ModelRequest,
+  ModelResult,
+  ModelState,
+  VisionModelAdapter,
+} from "./vision-model-adapter.js";
 
 const readExample = (name: string): object =>
   JSON.parse(readFileSync(new URL(`examples/${name}`, import.meta.url), "utf8")) as object;
@@ -64,11 +69,26 @@ async function fail(...args: Parameters<typeof run>): Promise<ModelError> {
   return error;
 }
 
+function objectsOf({ output }: ModelResult): FoundObject[] {
+  if (output.type !== "detect") throw new Error("Expected objects");
+  return output.objects;
+}
+
 const lastBody = (): unknown => JSON.parse(server.requests.at(-1)?.body ?? "");
 
 const localAnswer = (content: string | null, finish_reason = "stop"): FakeReply => ({
   body: { model: "LFM3-VL-2B", choices: [{ finish_reason, message: { content } }] },
 });
+/** The list of llama.cpp, which has two models. */
+const listed = (value: string, failed?: boolean): FakeReply => ({
+  body: {
+    data: [
+      { id: "another", status: { value: "loaded" } },
+      { id: "LFM3-VL-2B", status: { value, failed } },
+    ],
+  },
+});
+const notRunning: ModelState = { problem: "not_running", loading: "not_needed" };
 const geminiAnswer = (text: string, finishReason = "STOP"): FakeReply => ({
   body: { candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason }] },
 });
@@ -113,7 +133,7 @@ describe("the local model", () => {
     const result = await run(local, { body: localKitchen });
     expect(result).toMatchObject({ inputTokens: 909, outputTokens: 154, revision: "LFM3-VL-2B" });
     expect(result.rawOutput).toEqual(localKitchen);
-    expect(result.output.objects).toEqual([
+    expect(objectsOf(result)).toEqual([
       expect.objectContaining({
         label: "window",
         box: { x: 0, y: 0, width: 0.817, height: 0.279 },
@@ -127,8 +147,8 @@ describe("the local model", () => {
 
   it("keeps the complete objects of an answer that was cut off", async () => {
     const text = '[{"label": "sink", "bbox_2d": [0, 0, 500, 500]}, {"label": "wind';
-    const { output } = await run(local, localAnswer(text, "length"));
-    expect(output.objects).toHaveLength(1);
+    const result = await run(local, localAnswer(text, "length"));
+    expect(objectsOf(result)).toHaveLength(1);
   });
 
   it("reports an answer without JSON, and keeps it", async () => {
@@ -142,23 +162,30 @@ describe("the local model", () => {
     expect((await fail(local, localAnswer(null, "content_filter"))).type).toBe("content_blocked");
   });
 
-  it("says when it can be used", async () => {
-    const problemWith = (reply: FakeReply, url = server.url) => {
-      server.reply = () => reply;
-      return createLocal(url).findProblem();
-    };
-    expect(await problemWith({ body: { status: "ok" } })).toBeNull();
-    expect(server.requests[0]?.path).toBe("/health");
-    expect(await problemWith({ status: 503 })).toBe("starting");
-    expect(await problemWith("hang")).toBe("not_running");
-    expect(await problemWith({}, "http://127.0.0.1:1")).toBe("not_running");
+  it.each<[string, FakeReply, ModelState]>([
+    ["is in memory", listed("loaded"), { problem: null, loading: "not_needed" }],
+    ["is not in memory", listed("unloaded"), { problem: null, loading: "needed" }],
+    ["loads now", listed("loading"), { problem: null, loading: "needed" }],
+    ["could not load", listed("unloaded", true), { problem: null, loading: "failed" }],
+    ["is unknown to the server", { body: { data: [] } }, notRunning],
+    ["has another server", { body: "ok" }, notRunning],
+    ["has a server that starts", { status: 503 }, { problem: "starting", loading: "not_needed" }],
+    ["has a server that hangs", "hang", notRunning],
+  ])("says that it %s", async (_name, reply, state) => {
+    server.reply = () => reply;
+    expect(await createLocal().findState()).toEqual(state);
+    expect(server.requests[0]?.path).toBe("/v1/models");
   });
 
-  it("asks for its health once, however many pages are open", async () => {
+  it("says that its server does not run", async () => {
+    expect(await createLocal("http://127.0.0.1:1").findState()).toEqual(notRunning);
+  });
+
+  it("asks for its state once, however many pages are open", async () => {
     server.reply = () => ({});
     const adapter = createLocal();
-    await Promise.all([adapter.findProblem(), adapter.findProblem()]);
-    await adapter.findProblem();
+    await Promise.all([adapter.findState(), adapter.findState()]);
+    await adapter.findState();
     expect(server.requests).toHaveLength(1);
   });
 });
@@ -169,8 +196,8 @@ describe("a platform with the OpenAI format", () => {
   );
 
   it("gets the key, the descriptions and a strict schema with an object around it", async () => {
-    const { output } = await run(online, answer);
-    expect(output.objects).toEqual([
+    const result = await run(online, answer);
+    expect(objectsOf(result)).toEqual([
       {
         label: "sink",
         box: { x: 0.1, y: 0.2, width: 0.2, height: 0.2 },
@@ -197,12 +224,12 @@ describe("a platform with the OpenAI format", () => {
 
   it("gets a simple request when it refuses the full one", async () => {
     server.reply = ({ body }) => (body.includes("response_format") ? { status: 400 } : answer);
-    const { output } = await online.run({
+    const result = await online.run({
       task: kitchenTask,
       image,
       signal: AbortSignal.timeout(5_000),
     });
-    expect(output.objects).toHaveLength(1);
+    expect(objectsOf(result)).toHaveLength(1);
     expect(server.requests).toHaveLength(2);
     expect(Object.keys(lastBody() as object)).toEqual([
       "model",
@@ -222,9 +249,9 @@ describe("a platform with the OpenAI format", () => {
       model: "any",
       needsKey: true,
     });
-    expect(await withoutKey.findProblem()).toBe("no_key");
+    expect(await withoutKey.findState()).toMatchObject({ problem: "no_key" });
     expect((await fail(withoutKey, answer)).type).toBe("invalid_credentials");
-    expect(await online.findProblem()).toBeNull();
+    expect(await online.findState()).toMatchObject({ problem: null });
     expect(server.requests).toHaveLength(0);
   });
 });
@@ -263,7 +290,7 @@ describe("Gemini", () => {
       revision: "gemini-3.5-flash-lite",
     });
     expect(result.rawOutput).toEqual(geminiKitchen);
-    expect(result.output.objects).toEqual([
+    expect(objectsOf(result)).toEqual([
       {
         label: "window",
         box: { x: 0.12, y: 0.01, width: 0.27, height: 0.47 },
@@ -281,8 +308,8 @@ describe("Gemini", () => {
 
   it("keeps the complete objects of an answer that was cut off", async () => {
     const text = '[{"label": "sink", "box_2d": [0, 0, 500, 500]}, {"label": "wind';
-    const { output } = await run(gemini, geminiAnswer(text, "MAX_TOKENS"));
-    expect(output.objects).toHaveLength(1);
+    const result = await run(gemini, geminiAnswer(text, "MAX_TOKENS"));
+    expect(objectsOf(result)).toHaveLength(1);
   });
 
   it.each([
@@ -322,8 +349,8 @@ describe("Gemini", () => {
     server.requests.length = 0;
     const withoutKey = new GeminiAdapter({ apiKey: null, model: "any", url: server.url });
     expect((await fail(withoutKey, {})).type).toBe("invalid_credentials");
-    expect(await withoutKey.findProblem()).toBe("no_key");
-    expect(await gemini.findProblem()).toBeNull();
+    expect(await withoutKey.findState()).toMatchObject({ problem: "no_key" });
+    expect(await gemini.findState()).toMatchObject({ problem: null });
     // Knowing whether Gemini can be used never costs a call.
     expect(server.requests).toHaveLength(0);
   });
@@ -384,6 +411,134 @@ describe("the list of models", () => {
   ])("reports %s", async (_name, reply, type) => {
     await expect(list(online, reply)).rejects.toMatchObject({ type });
     expect(server.requests).toHaveLength(1);
+  });
+});
+
+describe("a person's own template", () => {
+  const text = { kind: "text", hint: "" } as const;
+  const template: ExtractDefinition = {
+    type: "extract",
+    instructions: "Tell me what is broken on this car.",
+    answer: {
+      kind: "group",
+      hint: "",
+      fields: [
+        { name: "Vehicle type", shape: { kind: "choice", hint: "", choices: ["car", "van"] } },
+        { name: "color", shape: text },
+        {
+          name: "damages",
+          shape: {
+            kind: "list",
+            hint: "",
+            item: {
+              kind: "group",
+              hint: "",
+              fields: [
+                { name: "part", shape: { kind: "text", hint: "Such as a door" } },
+                { name: "box", shape: { kind: "box", hint: "" } },
+              ],
+            },
+          },
+        },
+      ],
+    },
+  };
+  const answerWith = (box: number[]) =>
+    JSON.stringify({ "Vehicle type": "van", color: null, damages: [{ part: "door", box }] });
+  const output = {
+    type: "extract",
+    data: {
+      "Vehicle type": "van",
+      color: null,
+      damages: [{ part: "door", box: { x: 0.1, y: 0.2, width: 0.2, height: 0.4 } }],
+    },
+  };
+  const runTemplate = (
+    adapter: VisionModelAdapter,
+    reply: FakeReply,
+    task: ExtractDefinition = template,
+  ): Promise<ModelResult> => {
+    server.reply = () => reply;
+    return adapter.run({ task, image, signal: AbortSignal.timeout(5_000) });
+  };
+  const messageWith = (...words: string[]): object => ({
+    content: [
+      { type: "image_url" },
+      { type: "text", text: expect.stringMatching(words.join("[^]*")) as string },
+    ],
+  });
+  const names = ["Vehicle type", "color", "damages"];
+
+  it("goes to the local model in few words, with a schema that stops it in time", async () => {
+    const reply = localAnswer(answerWith([100, 200, 300, 600]));
+    expect((await runTemplate(local, reply)).output).toEqual(output);
+    expect(lastBody()).toMatchObject({
+      messages: [messageWith("^Tell me what is broken", "part: Such as a door", "xmin, ymin")],
+      response_format: {
+        json_schema: {
+          name: "answer",
+          schema: { required: names, properties: { damages: { type: "array", maxItems: 30 } } },
+        },
+      },
+    });
+  });
+
+  it("goes to an online platform with a strict schema", async () => {
+    const reply = localAnswer(answerWith([100, 200, 300, 600]));
+    expect((await runTemplate(online, reply)).output).toEqual(output);
+    expect(lastBody()).toMatchObject({
+      messages: [messageWith("^Tell me what is broken", '"part": text. Such as', "xmin, ymin")],
+      response_format: {
+        json_schema: {
+          name: "answer",
+          strict: true,
+          schema: {
+            type: "object",
+            required: names,
+            additionalProperties: false,
+            properties: { color: { type: ["string", "null"] } },
+          },
+        },
+      },
+    });
+  });
+
+  it("goes to Gemini, which gives y first", async () => {
+    const reply = geminiAnswer(answerWith([200, 100, 600, 300]));
+    expect((await runTemplate(gemini, reply)).output).toEqual(output);
+    expect(lastBody()).toMatchObject({
+      contents: [
+        {
+          parts: [
+            { inlineData: { data: photo } },
+            { text: expect.stringMatching(/^Tell me what is broken[^]*ymin, xmin/) as string },
+          ],
+        },
+      ],
+      generationConfig: { responseJsonSchema: { type: "object", required: names } },
+    });
+  });
+
+  it("can ask for a list, which comes back without the object around it", async () => {
+    const task: ExtractDefinition = { ...template, answer: { kind: "list", hint: "", item: text } };
+    for (const [adapter, reply] of [
+      [local, localAnswer('{"items": ["door", "wheel"]}')],
+      [online, localAnswer('{"items": ["door", "wheel"]}')],
+      [gemini, geminiAnswer('{"items": ["door", "wheel"]}')],
+    ] as const) {
+      const result = await runTemplate(adapter, reply, task);
+      expect(result.output).toEqual({ type: "extract", data: ["door", "wheel"] });
+    }
+  });
+
+  it("reports an answer that has nothing of it", async () => {
+    for (const [adapter, reply] of [
+      [local, localAnswer("I see a car.")],
+      [online, localAnswer('{"weather": "sunny"}')],
+      [gemini, geminiAnswer("I see a car.")],
+    ] as const) {
+      await expect(runTemplate(adapter, reply)).rejects.toMatchObject({ type: "invalid_output" });
+    }
   });
 });
 

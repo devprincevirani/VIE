@@ -3,8 +3,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { type Job, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import type { ProblemLog } from "./problem-log.js";
+import { timeLimit } from "./time-limits.js";
 
-const SEND_LIMIT_MS = 2_000;
+const SEND_LIMIT_MS = timeLimit(2_000);
 const STOP_LIMIT_MS = 3_000;
 const retryStrategy = (attempt: number): number => Math.min(attempt * 200, 2_000);
 
@@ -21,7 +22,7 @@ export class SendingConnection {
       connectTimeout: SEND_LIMIT_MS,
       commandTimeout: SEND_LIMIT_MS,
       // Replaces a connection that has gone silent, because it may never work again.
-      socketTimeout: 5_000,
+      socketTimeout: timeLimit(5_000),
       retryStrategy,
     });
     // ioredis repeats this event on every attempt. ready() reports it to whoever needs Redis.
@@ -77,7 +78,7 @@ export function startWorker<Data>(
       url: redisUrl,
       maxRetriesPerRequest: null,
       // Longer than the 10 seconds that BullMQ waits for a new job in one command.
-      socketTimeout: 15_000,
+      socketTimeout: timeLimit(15_000),
       retryStrategy,
     },
     lockDuration: stalledAfterMs,

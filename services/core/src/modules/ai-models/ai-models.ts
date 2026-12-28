@@ -102,8 +102,13 @@ export class AiModels {
     const { items } = await this.list(context);
     if (id) return items.find((each) => each.id === id) ?? null;
     const active = items.find((each) => each.is_active);
-    if (!active) throw new Error("The AI service has no active AI");
-    return active;
+    if (active) return active;
+    throw new ProblemException(
+      "conflict",
+      items.length === 0
+        ? "VIE has no AI yet. Add one on the page AI models."
+        : "No AI is in use. Choose one on the page AI models.",
+    );
   }
 
   async #answer<T>(call: Promise<T>): Promise<T> {

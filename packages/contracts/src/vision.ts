@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { answerDataSchema, answerSchema } from "./answer.js";
 
 const share = z.number().min(0).max(1);
 
@@ -31,12 +32,30 @@ export const detectDefinitionSchema = z.object({
   labels: z.array(labelDefinitionSchema).min(1).max(100),
   attributes: z.array(attributeDefinitionSchema).max(10),
 });
+export type DetectDefinition = z.infer<typeof detectDefinitionSchema>;
+
+/** A person's own instructions, and the answer they want back. */
+export const extractDefinitionSchema = z.object({
+  type: z.literal("extract"),
+  instructions: z
+    .string()
+    .trim()
+    .min(1, "Write what the AI should do.")
+    .max(4_000, "Use at most 4,000 characters."),
+  answer: answerSchema,
+});
+export type ExtractDefinition = z.infer<typeof extractDefinitionSchema>;
+
 /** Other kinds of tasks join this list when a milestone needs them. */
-export const taskDefinitionSchema = z.discriminatedUnion("type", [detectDefinitionSchema]);
+export const taskDefinitionSchema = z.discriminatedUnion("type", [
+  detectDefinitionSchema,
+  extractDefinitionSchema,
+]);
 export type TaskDefinition = z.infer<typeof taskDefinitionSchema>;
 
 export const visionTaskSchema = z.discriminatedUnion("type", [
   detectDefinitionSchema.extend({ image_id: z.uuid() }),
+  extractDefinitionSchema.extend({ image_id: z.uuid() }),
 ]);
 export type VisionTask = z.infer<typeof visionTaskSchema>;
 
@@ -50,6 +69,7 @@ export type FoundObject = z.infer<typeof foundObjectSchema>;
 
 export const taskOutputSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("detect"), objects: z.array(foundObjectSchema) }),
+  z.object({ type: z.literal("extract"), data: answerDataSchema }),
 ]);
 export type TaskOutput = z.infer<typeof taskOutputSchema>;
 

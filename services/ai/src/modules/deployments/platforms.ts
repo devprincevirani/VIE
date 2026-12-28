@@ -1,12 +1,26 @@
 import type { AiChoice, AiPlatform } from "@vie/contracts";
 import type { AiOptions } from "../../infrastructure/index.js";
 
-/** The AI that comes with VIE. */
+/** The AIs that come with VIE. */
 export const LOCAL = "local";
+
+/**
+ * The names in infrastructure/docker/local-ai/models.ini. Two sizes of one model, in the order in
+ * which people see them.
+ */
+const FAST = "LFM3-VL-2B-Q4";
+const CAREFUL = "LFM3-VL-2B-Q8";
+export const LOCAL_MODELS = [FAST, CAREFUL];
+/** In use until a person chooses another AI. */
+export const FIRST_MODEL = CAREFUL;
 
 /** Per million tokens, in millionths of a dollar. null means not known. */
 interface KnownModel {
   name: string;
+  /** For the card, when the name of the platform is not enough. */
+  title?: string;
+  /** What a person should know before choosing it. */
+  note?: string;
   license?: string;
   inputPriceMicros: number;
   outputPriceMicros: number;
@@ -40,6 +54,12 @@ export interface Platform {
 /** An answer with thinking is slower, costs more, and gives no better boxes. */
 const NO_THINKING = { reasoning_effort: "none" };
 
+const localModel = {
+  license: "LFM Open License v1.0",
+  inputPriceMicros: 0,
+  outputPriceMicros: 0,
+};
+
 const online = {
   ai: "online",
   format: "openai",
@@ -61,7 +81,7 @@ export function createPlatforms(options: AiOptions): Platform[] {
       name: "Local AI",
       ai: "local",
       format: "openai",
-      url: new URL("/v1", LOCAL_AI_URL).href,
+      url: LOCAL_AI_URL === undefined ? null : new URL("/v1", LOCAL_AI_URL).href,
       needsKey: false,
       keyPage: null,
       suggestedModel: null,
@@ -76,11 +96,17 @@ export function createPlatforms(options: AiOptions): Platform[] {
       requestsPerMinute: null,
       maxRunningCalls: 1,
       knownModels: {
-        "LFM3-VL-2B": {
-          name: "LFM3-VL 2B",
-          license: "LFM Open License v1.0",
-          inputPriceMicros: 0,
-          outputPriceMicros: 0,
+        [FAST]: {
+          ...localModel,
+          name: "LFM3-VL 2B Q4",
+          title: "Local AI – Fast",
+          note: "Quicker.",
+        },
+        [CAREFUL]: {
+          ...localModel,
+          name: "LFM3-VL 2B Q8",
+          title: "Local AI – Careful",
+          note: "A little slower. Fewer mistakes about damage.",
         },
       },
     },
@@ -154,10 +180,12 @@ export function createPlatforms(options: AiOptions): Platform[] {
       suggestedModel: null,
     },
   ];
-  return platforms.map((platform) => ({
-    ...platform,
-    url: platformUrls[platform.id] ?? platform.url,
-  }));
+  return (
+    platforms
+      // A server without the local AI is not the computer of a person, so it has no Ollama either.
+      .filter(({ ai }) => ai === "online" || LOCAL_AI_URL !== undefined)
+      .map((platform) => ({ ...platform, url: platformUrls[platform.id] ?? platform.url }))
+  );
 }
 
 /** What a person can add. */

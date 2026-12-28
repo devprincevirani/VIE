@@ -7,7 +7,7 @@ WHAT YOU NEED
 - 8 GB of memory for Docker. 6 GB is the minimum.
   Mac: Docker Desktop, Settings, Resources, Memory.
   Windows: Docker uses half of the memory of the computer, so 16 GB in the computer is enough.
-- 12 GB of free disk space.
+- 14 GB of free disk space.
 - Internet for the first start only.
 
 
@@ -19,13 +19,20 @@ START
    Windows: double-click start.cmd. If Windows shows a warning, choose "More info" and "Run anyway".
 3. VIE opens in your browser: http://localhost:3001
 
-The first start downloads the AI model (1.3 GB). If it stops, start again and it continues.
+The first start downloads the AI models (3.1 GB). If it stops, start again and it continues.
 After that, VIE starts together with Docker Desktop.
+
+
+FAST OR CAREFUL
+
+VIE comes with two local AIs. Careful is a little slower and makes fewer mistakes about damage.
+Choose one on the page Analyze. The first photo after a change takes about 10 to 15 seconds longer.
+A new installation starts with Careful.
 
 
 ANOTHER AI (OPTIONAL)
 
-The local AI needs no key, and your photos stay on this computer. To use another one, such as Groq,
+The local AIs need no key, and your photos stay on this computer. To use another one, such as Groq,
 Google Gemini or OpenAI, open the page "AI models" in VIE:
 
 1. Press "Add AI", choose the platform, paste your own key and choose a model that can read photos.
@@ -42,8 +49,10 @@ Open a terminal in this folder for these commands.
 - Stop, keep everything:     docker compose down
 - Update:                    unpack the new file, copy your settings.txt into the new folder,
                              and start from there. Your photos and results stay.
+                             If you had only one local AI, it is now called Fast, and the
+                             first start downloads 1.8 GB for Careful.
 - Delete everything:         docker compose down --volumes --rmi all
-                             This also deletes all photos, results and the AI model.
+                             This also deletes all photos, results and the AI models.
 
 
 IF IT DOES NOT WORK
@@ -55,5 +64,5 @@ IF IT DOES NOT WORK
 
 LICENSES
 
-VIE uses programs of others. See THIRD-PARTY.txt. The local AI model is free only for companies
+VIE uses programs of others. See THIRD-PARTY.txt. The local AI models are free only for companies
 with a yearly revenue below 10 million US dollars.

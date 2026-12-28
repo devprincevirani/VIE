@@ -1,5 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
-import type { AnalysisList, Problem, StatusResponse } from "@vie/contracts";
+import type {
+  AnalysisList,
+  Problem,
+  RecognitionProfilesResponse,
+  StatusResponse,
+} from "@vie/contracts";
 import { expect, type Page, test } from "@playwright/test";
 
 const ID = "0199a3c2-5b1e-7c44-9d0a-3f6e2b7a1c01";
@@ -16,8 +21,24 @@ const analyses: AnalysisList = {
     error: null,
     image_id: ID,
     object_count: 12,
+    profile_name: "Renovation",
+    task: "detect",
   })),
   next_cursor: null,
+};
+const templates: RecognitionProfilesResponse = {
+  items: [
+    {
+      id: ID,
+      name: "Renovation",
+      description: "Finds the parts of a room.",
+      is_built_in: true,
+      version: 1,
+      task: { type: "detect", labels: [{ name: "wall", description: "" }], attributes: [] },
+      updated_at: TIME,
+    },
+  ],
+  ready_made: [],
 };
 const status: StatusResponse = {
   status: "working",
@@ -43,10 +64,18 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/v1/ai-models", (route) =>
     route.fulfill({ json: { items: [], platforms: [] } }),
   );
+  await page.route("**/api/v1/recognition-profiles", (route) => route.fulfill({ json: templates }));
 });
 
 const menu = (page: Page) => page.getByRole("navigation", { name: "Pages" });
-const current = (page: Page) => menu(page).locator('[aria-current="page"]');
+/** Status and other pages that people seldom need. Each screen size has its own, and hides the other. */
+const help = (page: Page) => page.getByRole("navigation", { name: "Help" });
+const current = (page: Page) =>
+  page.getByRole("navigation").getByRole("link").and(page.locator('[aria-current="page"]'));
+const everyLink = async (page: Page) => [
+  ...(await menu(page).getByRole("link").all()),
+  ...(await help(page).getByRole("link").all()),
+];
 
 async function expectNoSidewaysScroll(page: Page) {
   const extraWidth = await page.evaluate(
@@ -55,11 +84,11 @@ async function expectNoSidewaysScroll(page: Page) {
   expect(extraWidth).toBe(0);
 }
 
-/** Opens every page from the menu. The last one is open first, so each press changes the page. */
+/** Opens every page from the menu. The first one is not open yet, so each press changes the page. */
 async function openEveryPage(page: Page) {
-  await page.goto("/status");
-  const links = await menu(page).getByRole("link").all();
-  expect(links.length).toBeGreaterThanOrEqual(4);
+  await page.goto("/ai-models");
+  const links = await everyLink(page);
+  expect(links.length).toBeGreaterThanOrEqual(5);
   for (const link of links) {
     await link.click();
     await expect(page).toHaveURL((await link.getAttribute("href")) ?? "");
@@ -74,13 +103,23 @@ test("every entry of the menu opens its page and gives it the keyboard", async (
   await openEveryPage(page);
 });
 
+test("the status is out of the way of the pages for photos", async ({ page }) => {
+  await page.goto("/");
+  await expect(menu(page).getByRole("link", { name: "Analyze" })).toBeVisible();
+  await expect(menu(page).getByRole("link", { name: "Status" })).toHaveCount(0);
+  await expect(help(page)).toHaveCount(1);
+  const status = help(page).getByRole("link", { name: "Status" });
+  const size = await status.boundingBox();
+  expect(Math.min(size?.width ?? 0, size?.height ?? 0)).toBeGreaterThanOrEqual(44);
+});
+
 test("the menu works on a very small screen with large text", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/analyses");
   await page.addStyleTag({ content: "html { font-size: 200% }" });
   await expectNoSidewaysScroll(page);
 
-  const links = await menu(page).getByRole("link").all();
+  const links = await everyLink(page);
   for (const link of links) {
     // The whole name fits in its own part of the menu.
     const fits = await link.evaluate((element) => {
@@ -123,9 +162,11 @@ test("one button switches between light and dark, and the choice stays", async (
   await expectGround(dark);
 });
 
-test("a result belongs to the history", async ({ page }) => {
+test("a page that is not in the menu belongs to the one that opens it", async ({ page }) => {
   await page.goto(`/analyses/${ID}`);
   await expect(current(page)).toHaveText("History");
+  await page.goto("/templates/new");
+  await expect(current(page)).toHaveText("Templates");
 });
 
 test("an unknown address says so, and leads to the start", async ({ page }) => {

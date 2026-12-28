@@ -39,11 +39,15 @@ export async function checkStatus(signal: AbortSignal): Promise<StatusResult> {
   }
 }
 
-/** Every dependency is reported once, and the summary matches the reports. */
+/**
+ * Every dependency is reported once, and the summary matches the reports. Only the local AI can be
+ * missing, because not every VIE has one.
+ */
 function isConsistent({ status, checks }: StatusResponse): boolean {
   const names = new Set(checks.map((check) => check.name));
   const complete =
-    checks.length === names.size && dependencyNameSchema.options.every((name) => names.has(name));
+    checks.length === names.size &&
+    dependencyNameSchema.options.every((name) => name === "local_ai" || names.has(name));
   const allWorking = checks.every((check) => check.status === "working");
   return complete && allWorking === (status === "working");
 }

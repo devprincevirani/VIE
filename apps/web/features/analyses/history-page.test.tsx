@@ -15,6 +15,8 @@ const summary = (changes: Partial<AnalysisSummary> = {}): AnalysisSummary => ({
   error: null,
   image_id: crypto.randomUUID(),
   object_count: 3,
+  profile_name: "Renovation",
+  task: "detect",
   ...changes,
 });
 
@@ -53,6 +55,26 @@ it("shows each analysis with its result, also when the pictures do not load", as
   ]);
   expect(cards()[0]?.getAttribute("href")).toBe(`/analyses/${running.id}`);
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("names the template of an answer that a person designed", async () => {
+  const own = { task: "extract", profile_name: "Vehicle damage" } as const;
+  list = () =>
+    Response.json({
+      items: [
+        summary({ ...own, object_count: 0 }),
+        summary({ ...own, object_count: 2 }),
+        summary({ ...own, object_count: 0, status: "failed" }),
+      ],
+      next_cursor: null,
+    });
+  render(<ScreenView screen={history} />);
+  await settle();
+  expect(rows()).toEqual([
+    expect.stringMatching(/^Answer ready.*Local AI, Vehicle damage$/),
+    expect.stringMatching(/^Answer ready.*Local AI, Vehicle damage$/),
+    expect.stringMatching(/^Failed.*Local AI, Vehicle damage$/),
+  ]);
 });
 
 it("adds older ones, and keeps what it shows when that fails", async () => {
@@ -163,4 +185,44 @@ it("shows by itself when an analysis is finished", async () => {
   await act(() => vi.advanceTimersByTimeAsync(REFRESH_AFTER_MS));
   expect(rows()).toEqual([expect.stringMatching(/^2 objects found/)]);
   vi.useRealTimers();
+});
+
+it("puts the results of the same photo on one card, and offers to compare them", async () => {
+  const groq = summary({ ai_name: "Groq", object_count: 17 });
+  const local = summary({ object_count: 5 });
+  const failed = summary({ ai_name: "Google Gemini", status: "failed", object_count: 0 });
+  const own = summary({ task: "extract", profile_name: "Vehicle damage", object_count: 0 });
+  list = () => Response.json({ items: [groq, own, local, failed], next_cursor: null });
+  // Every upload has its own ID. The small copy of the photo is the same.
+  vi.stubGlobal("fetch", (path: string) => {
+    if (path.startsWith("/files/")) return Promise.resolve(new Response("the same picture"));
+    if (!path.includes("/images/")) return Promise.resolve(list(null));
+    return Promise.resolve(
+      Response.json({
+        id: path.split("/").at(-1),
+        status: "ready",
+        file_name: "image.jpg",
+        width: 1200,
+        height: 800,
+        rejected_reason: null,
+        display_url: "/files/display.jpg",
+        thumbnail_url: "/files/thumbnail.jpg",
+        created_at: "2026-12-26T10:00:00.000Z",
+      }),
+    );
+  });
+  render(<ScreenView screen={history} />);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+
+  expect(screen.getAllByRole("img")).toHaveLength(1);
+  expect(rows()).toEqual([
+    expect.stringMatching(/^17 objects found.*Groq$/),
+    expect.stringMatching(/^Answer ready.*Local AI, Vehicle damage$/),
+    expect.stringMatching(/^5 objects found.*Local AI$/),
+    expect.stringMatching(/^Failed.*Google Gemini$/),
+    "Compare",
+  ]);
+  expect(cards()[0]?.getAttribute("href")).toBe(`/analyses/${groq.id}`);
+  // Not with the answer to a template, because that did something else.
+  expect(cards()[4]?.getAttribute("href")).toBe(`/compare?ids=${groq.id},${local.id}`);
 });

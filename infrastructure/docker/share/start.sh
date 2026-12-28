@@ -22,8 +22,8 @@ if [ -z "$(docker image ls --quiet --filter label=vie.version=@VERSION@)" ]; the
   docker load --quiet --input images.tar ||
     stop "The images could not be loaded. Check that the disk is not full, and unpack the file again."
 fi
-echo "Checking the AI model. The first time, this downloads 1.3 GB."
-compose run --rm local-ai-model || stop "The AI model is not complete. Start again and it continues."
+echo "Checking the AI models. The first time, this downloads 3.1 GB."
+compose run --rm local-ai-model || stop "The AI models are not complete. Start again and it continues."
 echo "Starting VIE. This takes about a minute."
 compose up --detach --wait --remove-orphans ||
   stop "VIE did not start. README.txt explains what to do (IF IT DOES NOT WORK)."

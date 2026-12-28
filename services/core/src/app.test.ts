@@ -149,6 +149,19 @@ describe("other websites", () => {
       expect([headers, await statusWith(url, headers)]).toEqual([headers, 200]);
     }
   });
+
+  it("cannot use a VIE that has a public address either", async () => {
+    const { url } = await start({ CORE_PUBLIC_HOST: "vie.example" });
+    const own = { host: "127.0.0.1:4000", "x-forwarded-host": "vie.example" };
+    for (const [headers, expected] of [
+      [{ ...own, origin: "https://vie.example", "sec-fetch-site": "same-origin" }, 200],
+      [{ ...own, "sec-fetch-site": "cross-site" }, 401],
+      [{ ...own, origin: "https://evil.example" }, 401],
+      [{ ...own, "x-forwarded-host": "evil.example" }, 401],
+    ] as const) {
+      expect([headers, await statusWith(url, headers)]).toEqual([headers, expected]);
+    }
+  });
 });
 
 describe("with a dependency down", () => {
@@ -199,6 +212,27 @@ describe("with a dependency down", () => {
       });
     } finally {
       Object.assign(local, { available: true, unavailable_reason: null });
+    }
+  });
+
+  it("does not name a local AI that this VIE does not have", async () => {
+    const saved = services.aiModels.splice(0);
+    try {
+      const { url } = await start();
+      const working = { database: "working", redis: "working", image: "working", ai: "working" };
+      expect(summarize(await getStatus(url))).toEqual({ status: "working", ...working });
+
+      // The AI service cannot say it again now, but its last answer still counts.
+      services.problem = { status: 503, code: "service_unavailable", detail: "No database." };
+      expect(summarize(await getStatus(url))).toEqual({
+        status: "degraded",
+        ...working,
+        image: "unavailable",
+        ai: "unavailable",
+      });
+      expect(logLines.filter(({ msg }) => msg?.startsWith("local_ai"))).toEqual([]);
+    } finally {
+      services.aiModels.push(...saved);
     }
   });
 
@@ -408,18 +442,24 @@ describe("documentation", () => {
     expect(routes.sort()).toEqual([
       "delete /ai-models/{id}",
       "delete /images/{id}",
+      "delete /recognition-profiles/{id}",
       "get /ai-models",
       "get /ai-models/{id}/available",
       "get /analyses",
       "get /analyses/{id}",
       "get /images/{id}",
+      "get /recognition-profiles",
+      "get /recognition-profiles/{id}",
       "get /status",
       "patch /ai-models/{id}",
+      "patch /recognition-profiles/{id}",
       "post /ai-models",
       "post /ai-models/available",
       "post /analyses",
       "post /images",
       "post /images/{id}/complete",
+      "post /recognition-profiles",
+      "post /recognition-profiles/{id}/rollback",
       "put /ai-models/active",
     ]);
   });

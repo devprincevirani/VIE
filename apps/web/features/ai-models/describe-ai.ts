@@ -1,6 +1,6 @@
 import { type AiModel } from "@vie/contracts";
 
-/** The AI that comes with VIE. It always stays, so other AIs can fall back to it. */
+/** One of the AIs that come with VIE. They always stay, so other AIs can fall back to them. */
 export const isBuiltIn = ({ platform }: Pick<AiModel, "platform">): boolean => platform === "local";
 
 /** For a sentence, such as "Groq, qwen/qwen3.8-27b". */
@@ -14,6 +14,12 @@ export function whereThePhotoGoes(ai: AiModel["ai"], name: string): string {
     : `Sends the photo to ${name}.`;
 }
 
+/** Why the next photo takes longer, or null when it does not. */
+export const describeLoading = ({ available, needs_loading }: AiModel): string | null =>
+  available && needs_loading
+    ? "The first photo takes about 10 to 15 seconds longer, because this AI must load first."
+    : null;
+
 export interface AiProblem {
   title: string;
   advice: string;
@@ -22,6 +28,7 @@ export interface AiProblem {
 /** Why an AI cannot work now and what to do, or null when it can. Every page can show these words. */
 export function describeAiProblem(ai: AiModel): AiProblem | null {
   if (ai.available) return null;
+  // They run in one program, so they stop together.
   const name = isBuiltIn(ai) ? "The local AI" : ai.platform_name;
   switch (ai.unavailable_reason) {
     case "starting":

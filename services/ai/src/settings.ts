@@ -12,8 +12,8 @@ export const aiSettingsSchema = z.object({
   AI_DATABASE_POOL_SIZE: z.coerce.number().int().min(1).default(10),
   REDIS_URL: connectionUrl(/^rediss?$/),
   IMAGE_URL: httpUrl,
-  LOCAL_AI_URL: httpUrl,
-  LOCAL_AI_MODEL: z.string().default("LFM3-VL-2B"),
+  /** Leave it out on a server that cannot run an AI itself. VIE then has only online AIs. */
+  LOCAL_AI_URL: httpUrl.optional(),
   /** For people who run Ollama on this computer. */
   OLLAMA_URL: httpUrl.default("http://127.0.0.1:11434"),
   /** Opens the saved keys of the platforms. With another secret, every key must be added again. */

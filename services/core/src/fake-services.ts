@@ -135,11 +135,13 @@ export async function startFakeServices(secret: string): Promise<FakeServices> {
         ai: "online",
         model: "small-vision",
         model_name: "small-vision",
+        note: null,
         address: null,
         has_key: true,
         is_active: false,
         available: true,
         unavailable_reason: null,
+        needs_loading: false,
         ...changes,
       };
       fake.aiModels.push(aiModel);
@@ -159,10 +161,11 @@ export async function startFakeServices(secret: string): Promise<FakeServices> {
   };
   fake.addAiModel({
     platform: "local",
-    platform_name: "Local AI",
+    platform_name: "Local AI – Fast",
     ai: "local",
-    model: "lfm3-vl-2b",
-    model_name: "LFM3-VL 2B",
+    model: "LFM3-VL-2B-Q4",
+    model_name: "LFM3-VL 2B Q4",
+    note: "Quicker.",
     has_key: false,
     is_active: true,
   });
@@ -228,7 +231,11 @@ async function runAiRoute(
   switch (`${method} ${path.replace("/internal/v1", "").replace(id || " ", ":id")}`) {
     case "GET /local-ai": {
       const local = fake.aiModels.find(({ platform }) => platform === "local");
-      return { available: local?.available, unavailable_reason: local?.unavailable_reason };
+      return {
+        used: local !== undefined,
+        available: local?.available ?? false,
+        unavailable_reason: local?.unavailable_reason ?? null,
+      };
     }
     case "GET /ai-models":
       return { items: fake.aiModels, platforms: PLATFORMS };
@@ -240,6 +247,7 @@ async function runAiRoute(
         model,
         model_name: model,
         has_key: key !== undefined,
+        is_active: !fake.aiModels.some((each) => each.is_active),
       });
       if (key) fake.keys.set(created.id, key);
       return created;

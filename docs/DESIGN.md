@@ -12,6 +12,37 @@ How the interface of VIE looks, which parts it is made of, and how to add a page
 - **Plain words.** Say what happened and what to do next.
 - **No renovation words in the code.** Names of objects come from the data.
 
+## The menu
+
+It is made from the page files. Each page is in one of three groups:
+
+| Group | For | On a computer | On a phone |
+|---|---|---|---|
+| `Photos` | The work with photos | Left side, first | Bar at the bottom |
+| `Set up` | What people choose before the work, such as an AI or a template | Left side, second | Bar at the bottom |
+| `Help` | Pages that people seldom need, such as Status | Left side, small and at the bottom | Icon next to the light and dark button |
+
+The bar on a phone has space for five pages, and four are there now. Think about `Help` before you add one more.
+
+## A result
+
+People come to this page to check what the AI found, so everything on it helps them to check.
+
+- **It opens flat,** on every screen size. In 3D the photo is smaller and the objects leave their place, so 3D is a button for photos where boxes cover each other.
+- **Every object in the list has a small picture,** cut out of the photo, with its number and its name. A person sees a wrong name without looking for the box.
+- **Objects with the same name are a group.** Its title, such as "Countertop 2", chooses all of them, on the photo and for Right, Wrong and Rename. An answer for a group keeps an earlier answer about one object in it.
+- **Filters** show one value of an attribute, such as "Damaged".
+- **On a phone the photo comes first,** before the buttons for the whole page.
+- **Right, Wrong and Rename** are what a person says about one object. They never change the answer of the AI, and the page shows the two apart. Until Core stores corrections (M6), they are saved only in this browser: other people and other software do not get them, and the page says so.
+- **Data has three views:** `Table` to read it, `JSON` as other software gets it, and `Use in software` with the address and an example.
+
+**A result of a [template](../VIE-MASTER-SPECIFICATION.md)** has the same page, with one difference: the list shows the answer in the fields of the template, in place of the objects. `Answer` is for people, and `JSON` is exactly what other software gets. A field that marks a place has a button that shows it on the photo. There can be an answer without any object, and then the photo has no boxes.
+
+## History
+
+- One card stands for one photo on one day, also when several AIs or templates looked at it. The card shows each result, and names the template unless it is Renovation.
+- The page `/compare` puts the results of one photo next to each other, and marks the kinds of objects where the AIs differ. It compares only the numbers of objects, not their places. Only a card opens it, so it is not in the menu. It compares only results of the same template.
+
 ## Colors, type and corners
 
 They are all in `apps/web/app/globals.css`, once for light and once for dark. The colors, text sizes and corners of Tailwind are switched off, so only these work:
@@ -82,7 +113,7 @@ The page now has its address, its place in the menu, the name of its browser tab
 
 | Setting | Does |
 |---|---|
-| `menu` | The group, icon and place in the menu. Leave it out for a page that only other pages open. |
+| `menu` | The [group](#the-menu), icon and place in the menu. Leave it out for a page that only other pages open. |
 | `actions` | Buttons next to the title |
 | `ownTitle: true` | A block shows the title itself, for example because it changes |
 | `onlyInDevelopment: true` | The page does not exist in the version that people use |
@@ -121,7 +152,7 @@ Do this when no block fits, for example for the photo of a result. Put it in `ap
 
 1. **The browser does it,** with CSS. VIE has no 3D library.
 2. **Height is not distance.** It only keeps things apart, and small objects lift highest. The page of a result says so. VIE does not know how far away something is.
-3. **There is always a flat view** of a result, with the same boxes and numbers. A result opens in 3D on a wide screen and flat on a narrow one, and the browser remembers the choice.
+3. **There is always a flat view** of a result, with the same boxes and numbers. A result opens flat on every screen, 3D is one press away, and the browser remembers the choice.
 4. **Dragging is never the only way.** The arrow keys and buttons turn it too.
    - An object to play with, such as the layers on Home, gets `canSpin`. It turns all the way around, and turns on a little when a person lets go. Give it `pivot`, half of the highest `--height`, so it turns around its own middle.
    - A layer with words gets `backface-hidden` and a `stage-back` next to it, so nobody sees the words mirrored.

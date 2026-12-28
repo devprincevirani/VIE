@@ -1,7 +1,7 @@
 import { createImageResponseSchema, imageSchema } from "@vie/contracts";
 import { ApiError, sendJson } from "../../lib/api";
 import { uploadFile } from "../../lib/upload-file";
-import { createAnalysis, isAiGone } from "../analyses/create-analysis";
+import { createAnalysis, isChoiceGone } from "../analyses/create-analysis";
 
 export type Step =
   { name: "preparing" } | { name: "uploading"; share: number } | { name: "starting" };
@@ -13,13 +13,20 @@ export interface SentPhoto {
   completed: boolean;
 }
 
+/** What the person chose on the page. */
+export interface Choice {
+  aiModelId: string;
+  /** The template. */
+  profileId: string;
+}
+
 /**
  * Sends the photo, starts the analysis and returns its ID.
  * Throws ApiError when a step fails. Call it again with the same `photo` to continue.
  */
 export async function startAnalysis(
   photo: SentPhoto,
-  aiModelId: string,
+  { aiModelId, profileId }: Choice,
   options: { onStep: (step: Step) => void; signal: AbortSignal },
 ): Promise<string> {
   const { onStep, signal } = options;
@@ -45,13 +52,13 @@ export async function startAnalysis(
       await sendJson(`/api/v1/images/${photo.imageId}/complete`, imageSchema, { signal });
       photo.completed = true;
     }
-    const analysis = await createAnalysis(photo.imageId, aiModelId, signal);
+    const analysis = await createAnalysis(photo.imageId, aiModelId, profileId, signal);
     return analysis.id;
   } catch (error) {
     // VIE does not accept this upload, so the next try must send the photo again.
     if (
       error instanceof ApiError &&
-      !isAiGone(error) &&
+      !isChoiceGone(error) &&
       ["not_found", "conflict", "invalid_request"].includes(error.code)
     ) {
       photo.imageId = null;

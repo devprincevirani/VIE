@@ -13,33 +13,49 @@ const dayAndTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", tim
 export function AnalysisCard({
   analysis,
   withDay = false,
+  photo,
 }: {
   analysis: AnalysisSummary;
   /** For a list that does not show the day in another place. */
   withDay?: boolean;
+  /** Leave it out, and the card loads the photo itself. */
+  photo?: React.ReactNode;
 }) {
-  const clock = withDay ? dayAndTime : time;
   return (
     <PhotoCard
       href={`/analyses/${analysis.id}`}
-      photo={<Thumbnail key={String(isFinished(analysis))} imageId={analysis.image_id} />}
+      photo={photo ?? <Thumbnail key={String(isFinished(analysis))} imageId={analysis.image_id} />}
       title={describeSummary(analysis)}
-      detail={
-        <>
-          <time dateTime={analysis.created_at}>{clock.format(new Date(analysis.created_at))}</time>,{" "}
-          {analysis.ai_name}
-        </>
-      }
+      detail={<WhenAndWho analysis={analysis} withDay={withDay} />}
     />
   );
 }
 
-function describeSummary({ status, object_count }: AnalysisSummary): string {
+/** Such as "10:26 AM, Groq", and the template when it is not the one that comes with VIE. */
+export function WhenAndWho({
+  analysis: { created_at, ai_name, task, profile_name },
+  withDay = false,
+}: {
+  analysis: Pick<AnalysisSummary, "created_at" | "ai_name" | "task" | "profile_name">;
+  withDay?: boolean;
+}) {
+  const clock = withDay ? dayAndTime : time;
+  return (
+    <>
+      <time dateTime={created_at}>{clock.format(new Date(created_at))}</time>, {ai_name}
+      {/* The title already says what the template that comes with VIE did. */}
+      {task !== "detect" && `, ${profile_name}`}
+    </>
+  );
+}
+
+export function describeSummary({ status, object_count, task }: AnalysisSummary): string {
   switch (status) {
     case "queued":
     case "running":
       return "Still working";
     case "completed":
+      if (task === "extract") return "Answer ready";
       if (object_count === 0) return "Nothing found";
       return object_count === 1 ? "1 object found" : `${object_count} objects found`;
     case "failed":
@@ -64,6 +80,11 @@ function Thumbnail({ imageId }: { imageId: string }) {
     };
   }, [imageId]);
 
+  return <Picture image={image} />;
+}
+
+/** undefined until the photo is known, null when it was deleted. */
+export function Picture({ image }: { image: Image | null | undefined }) {
   if (image === null) return "Photo deleted";
   if (!image?.thumbnail_url) return null;
   // eslint-disable-next-line @next/next/no-img-element -- The Image service already made this small copy.

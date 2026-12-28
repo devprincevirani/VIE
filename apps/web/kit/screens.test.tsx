@@ -18,6 +18,7 @@ describe("the menu", () => {
     const menu = makeMenu([
       page("/late", { menu: { group: "Set up", icon: "chip", order: 2 } }),
       page("/early", { menu: { group: "Set up", icon: "pulse", order: 1, name: "Early" } }),
+      page("/help", { menu: { group: "Help", icon: "pulse", order: 0 } }),
       page("/photos", { menu: { group: "Photos", icon: "photo", order: 9 } }),
       page("/hidden"),
     ]);
@@ -30,6 +31,7 @@ describe("the menu", () => {
           { path: "/late", name: "Title of /late", icon: "chip" },
         ],
       },
+      { name: "Help", items: [{ path: "/help", name: "Title of /help", icon: "pulse" }] },
     ]);
   });
 

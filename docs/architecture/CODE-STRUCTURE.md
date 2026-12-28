@@ -100,7 +100,7 @@ Use a pattern to solve a problem you can name. If you cannot name the problem, w
 | Event-Driven Architecture | Slow work must not block a request | Messages between services | M2 |
 | Outbox and Inbox | A crash must not lose a message, and a repeat must do nothing | `packages/infrastructure` | M2 |
 | Unit of Work | Everything in a transaction must belong to one organization | `Database.asOrganization()` | M2 |
-| Bulkhead | A slow provider must not block the others | One queue for each deployment | M2 |
+| Bulkhead | A slow provider must not block the others | One queue for each deployment. The two local AIs share one | M2 |
 | Proxy | A provider that keeps failing must get a pause | Around an adapter in the AI service | M3 |
 | Mediator | Steps must run in the right order without knowing each other | Core `analyses` | M3, M5 |
 | Observer | Customers' systems must hear when an analysis finishes | Webhooks | M5 |
@@ -116,7 +116,7 @@ Abstract Factory, Bridge, Composite, CQRS, Event Sourcing, Flyweight, Memento, P
 1. Create `modules/<name>/` with `index.ts` and `<name>.module.ts`, and add the module to `app.module.ts`.
 2. Write the rule and its test first, then the use case, the query and the controller.
 3. Export from `index.ts` only what another module needs.
-4. Write `/// Module: <name>` above each of its tables in `schema.prisma`, and give every table with customer data an `organization_id` and Row-Level Security in its first migration.
+4. Write `/// Module: <name>` above each of its tables in `schema.prisma`, and give every table with customer data an `organization_id` and Row-Level Security in its first migration. The two stored-file tables of Image are the only exception: they take the place of a folder, and a signed link protects each file.
 5. Run `pnpm check`.
 
 ## Adding a message
@@ -130,3 +130,24 @@ Abstract Factory, Bridge, Composite, CQRS, Event Sourcing, Flyweight, Memento, P
 ## Adding an AI provider
 
 Follow [Provider abstraction](PROVIDER-ABSTRACTION.md#adding-a-provider). Nothing outside the AI service changes.
+
+## Adding a ready-made template
+
+A ready-made template is only data. The words of a subject, such as "vehicle", belong in its file and nowhere else in the code.
+
+1. Copy a file in `services/core/src/modules/profiles/ready-made/`, such as `receipt.ts`, and change it. `shapes.ts` there has a short name for each kind of field.
+2. Add it to the list in `index.ts` there. The page **Templates** shows them in this order.
+3. Add its name to `ready-made.test.ts`. The tests also check that it is short enough for the local AI: at most 600 characters and 10 fields.
+4. Try it on a real photo with the local AI.
+
+A person who added the template before keeps their own copy, so a later change of the file does not reach them.
+
+## Adding a kind of task
+
+VIE has two: `detect` finds objects from a list, and `extract` gives an answer that a person designed. Most new subjects need a template, not a new kind of task.
+
+1. Add what the task needs and what it gives back to `packages/contracts/src/vision.ts`.
+2. Add a case to `prepareTask` in `services/ai/src/adapters/prepare-task.ts`: the instructions, the JSON Schema and the function that reads the answer. The type check fails until the case is there. The adapters do not change.
+3. In Core, decide in `analyses/use-cases/complete-step.ts` which part of the result it fills. Add its name to `task` in `packages/contracts/src/analysis.ts`, for the list of analyses.
+4. Show it in the web app, in `features/analyses/`.
+5. Test the reader with good, bad and cut off answers.

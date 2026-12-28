@@ -4,7 +4,7 @@ VIE turns photos into structured data that other software can use.
 
 A company sends a photo and says what it wants to know. VIE asks one or more AI models, checks the answer, and returns it in one standard format. People can correct the results, and those corrections show how accurate VIE really is.
 
-> **Status:** M2, the first analysis, is done. You can upload a photo and see what the AI found, on your own computer. There is no sign-in yet, so VIE answers only on the computer where it runs.
+> **Status:** M2, the first analysis, is done. You can upload a photo and see what the AI found, on your own computer. You can also make templates, which say what to look for and which JSON you get back. There is no sign-in yet, so VIE answers only on the computer where it runs. Only the test version on Render can be opened online, with one password for everyone.
 
 ## Example
 
@@ -28,7 +28,7 @@ A renovation company sends a photo of a kitchen. VIE returns data like this, sho
 }
 ```
 
-Renovation is the first industry. What VIE looks for is set in a **recognition profile**, not in the code, so other industries can be added later.
+Renovation is the first industry. What VIE looks for is set in a **recognition profile**, not in the code. In the web app it is called a **template**, and you can make your own for any other subject.
 
 ## What it will do
 
@@ -70,9 +70,10 @@ Main technology: Next.js, NestJS, TypeScript, PostgreSQL, Redis, and Python for 
 | M1 | Foundation: the project runs with one command | Done |
 | M2 | Upload a photo and see what the AI of your choice found | Done |
 | | New interface: results in 3D, and new pages from one file. Added before M3. | Built |
+| | Templates: your own instructions and your own JSON. The first part of M5, added before M3. | Built |
 | M3 | Accuracy test on real photos, then decide whether to continue | Planned |
 | M4 | Accounts, roles and API keys | Planned |
-| M5 | Recognition profiles and public API | Planned |
+| M5 | The rest of recognition profiles, and the public API | Planned |
 | M6 | Human review and quality checks | Planned |
 | M7 | Online hosting and private beta | Planned |
 | M8 | Specialized models, where they are needed | Planned |
@@ -86,20 +87,24 @@ You need only [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 docker compose -f docker-compose.app.yml up --build --detach --wait
 ```
 
-Then open http://localhost:3001. The first start takes several minutes, because it also downloads the AI model (1.3 GB). How to stop, update and make a backup is in [Run VIE in Docker](docs/deployment/DOCKER.md).
+Then open http://localhost:3001. The first start takes several minutes, because it also downloads the AI models (3.1 GB). How to stop, update and make a backup is in [Run VIE in Docker](docs/deployment/DOCKER.md).
 
 To give VIE to another person, run `pnpm docker:share`. It makes one file, and the other person needs only Docker Desktop. See [Give VIE to another person](docs/deployment/DOCKER.md#give-vie-to-another-person).
 
 ### Choose the AI
 
-At the start, VIE uses the local AI. To use another one, open the page **AI models**:
+VIE comes with two local AIs, **Fast** and **Careful**. Careful is a little slower and makes fewer mistakes about damage. Choose one on the page **Analyze**. Only one is in memory, so the first photo after a change takes about 10 to 15 seconds longer.
+
+A new installation starts with Careful. An existing one keeps the AI that is active, and its local AI is now called Fast. Updating it downloads one more file (1.8 GB).
+
+To use an AI of another platform, open the page **AI models**:
 
 1. Press **Add AI**, choose the platform, paste your key and choose a model. VIE checks the key at once.
 2. Press **Use this**. Every new photo now goes to that AI, without a restart.
 
 | Platform | You enter | Who receives the photo |
 |---|---|---|
-| **Local AI**, LFM3-VL 2B | Nothing | Nobody. It is free and has no limit. On a computer without a graphics card, a photo takes about a minute. |
+| **Local AI – Fast** and **Local AI – Careful**, LFM3-VL 2B | Nothing | Nobody. They are free and have no limit. On a computer without a graphics card, a photo takes about a minute. |
 | **Ollama** on your computer | Model | Nobody, with a model on your computer |
 | **Groq**, **Google Gemini** or **OpenAI** | Key and model | That company |
 | **Other**, with the OpenAI format, such as OpenRouter | Address, key and model | The company behind that address |
@@ -107,6 +112,38 @@ At the start, VIE uses the local AI. To use another one, open the page **AI mode
 You can save several, and exactly one is active. Choose a model that can read photos and say where things are, because a weak model gives wrong boxes. VIE saves keys encrypted and never shows them again.
 
 If the active AI does not work, VIE says so. It never changes to another one by itself.
+
+### Make a template
+
+A template says what VIE looks for and which JSON you get back. Open the page **Templates**. You can add a ready-made one: vehicle damage, shop shelf, property listing, site safety or receipt. Or press **New template**:
+
+1. Write what the AI should do, as you would say it to a person.
+2. Show what the answer should look like, with an example in JSON. You can also fill in a form with the fields, or paste a JSON Schema.
+3. Press **Save and try on a photo**.
+
+```json
+{
+  "vehicle_type": "car | van | motorcycle",
+  "safe_to_drive": true,
+  "damages": [
+    { "part": "which part is damaged", "severity": "low | medium | high", "place": "box" }
+  ]
+}
+```
+
+| In the example | The AI gives |
+|---|---|
+| `"which part is damaged"` | Text. Your sentence tells the AI what to write. |
+| `"low \| medium \| high"` | One of these |
+| `true`, `3` | Yes or no, a number |
+| `"box"` | The place, which VIE also draws on the photo |
+| `[ ]` | A list. Write one item, and the AI adds as many as it finds. |
+
+You get exactly these fields back, in `data` of the result. A field is `null` when the photo does not show it. VIE makes sure of the form, not that every answer is right.
+
+Every change of the instructions or the fields makes a new version. Old results keep theirs, and you can go back. The template **Renovation** cannot be changed, but you can make a copy. With a local AI, short instructions with a few fields work best.
+
+VIE is not made to recognize who a person is, to give medical advice or to read identity cards. Do not make templates for that.
 
 ## Developing it
 
@@ -118,18 +155,19 @@ pnpm env:init
 pnpm dev
 ```
 
-The first start also downloads the AI model (1.3 GB). Then open http://localhost:3001.
+The first start also downloads the AI models (3.1 GB). Then open http://localhost:3001.
 
 | Address | Shows |
 |---|---|
 | http://localhost:3001 | Analyze a photo |
 | http://localhost:3001/analyses | History: every analyzed photo |
+| http://localhost:3001/templates | Templates: what VIE looks for, and the JSON you get back |
 | http://localhost:3001/ai-models | The AI that VIE uses |
 | http://localhost:3001/status | Whether every part of VIE works |
 | http://localhost:3001/components | Every part of the interface. Only with `pnpm dev`. |
 | http://localhost:4000/api/docs | API documentation |
 
-Press `Ctrl + C` to stop the app, then run `pnpm infra:down` to stop its databases and the local AI. Your data is kept.
+Press `Ctrl + C` to stop the app, then run `pnpm infra:down` to stop its databases and the local AIs. Your data is kept.
 
 Run `pnpm check` before saving changes to git. More commands and help with problems are in [Local development](docs/deployment/LOCAL-DEVELOPMENT.md).
 
@@ -150,4 +188,5 @@ Run `pnpm check` before saving changes to git. More commands and help with probl
 | [Run VIE in Docker](docs/deployment/DOCKER.md) | Using VIE without installing anything else |
 | [Local development](docs/deployment/LOCAL-DEVELOPMENT.md) | Commands, ports and help with problems |
 | [Security](docs/security/SECURITY.md) | Main risks and protections |
+| [VIE on Render](docs/deployment/RENDER.md) | A free test version online, with a password |
 | [Hosting on AWS](docs/deployment/AWS-MIGRATION.md) | One option for running VIE online |

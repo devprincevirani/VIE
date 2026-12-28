@@ -14,7 +14,7 @@ export default definePage({
   path: "/components",
   title: "Shared parts",
   description: "Every part and block that a page of VIE can use.",
-  menu: { group: "Set up", icon: "blocks", order: 3, name: "Parts" },
+  menu: { group: "Help", icon: "blocks", order: 2, name: "Parts" },
   intro: "Every part and block that a page can use. Only developers see this page.",
   onlyInDevelopment: true,
   blocks: [

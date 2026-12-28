@@ -17,7 +17,7 @@ type RunStepMessage = MessageOf<"ai.run-step.v1">;
 /** How soon every worker helps with an AI that a person just added. */
 const LOOK_AGAIN_AFTER_MS = 10_000;
 
-/** One queue for each saved AI, so a slow or busy one never delays the others. */
+/** Each online AI has its own queue, so a slow or busy one never delays the others. */
 @Injectable()
 export class StepQueues implements OnApplicationBootstrap, OnApplicationShutdown {
   readonly #queues = new Map<string, WorkQueue<RunStepMessage>>();
@@ -35,7 +35,8 @@ export class StepQueues implements OnApplicationBootstrap, OnApplicationShutdown
   }
 
   /** The queue of this AI. This process also starts running its steps. */
-  open({ id, maxRunningCalls, requestsPerMinute }: QueueLimits): WorkQueue<RunStepMessage> {
+  open(limits: QueueLimits): WorkQueue<RunStepMessage> {
+    const { queue: id, maxRunningCalls, requestsPerMinute } = limits;
     const open = this.#queues.get(id);
     if (open) return open;
     if (this.#isStopping) throw new Error("This process stops");

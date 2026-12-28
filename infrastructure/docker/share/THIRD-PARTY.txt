@@ -2,12 +2,12 @@ PROGRAMS OF OTHERS IN VIE
 
 The full license texts are in the folder "licenses". We did not change any of these programs.
 
-LFM3-VL-2B, the local AI model (Liquid AI, Inc.)
+LFM3-VL-2B in two sizes, the local AI models (Liquid AI, Inc.)
   License: LFM Open License v1.0. File: LFM-Open-License-1.0.txt
   Commercial use is allowed only for companies with a yearly revenue below 10 million US dollars.
-  Not in this file: the first start downloads it from https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF
+  Not in this file: the first start downloads them from https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF
 
-llama.cpp, runs the model
+llama.cpp, runs the models
   License: MIT. File: llama.cpp-MIT.txt
   Source: https://github.com/ggml-org/llama.cpp (build b13709)
 

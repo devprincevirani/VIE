@@ -2,13 +2,10 @@ import { useState, useSyncExternalStore } from "react";
 import type { StageMode } from "../../ui/stage";
 
 const KEY = "vie-photo-view";
-/** The same as "lg" in Tailwind. */
-const IS_WIDE = "(min-width: 64rem)";
 
-/** Flat or 3D: the last choice of the person, or what fits the screen. */
+/** Flat, where every object is in its place, until a person chooses 3D. The choice stays. */
 export function usePhotoView(): [view: StageMode, choose: (view: StageMode) => void] {
-  // The server knows neither, so the page starts flat there and in the browser.
-  const atStart = useSyncExternalStore(listenToWidth, readView, () => "flat" as const);
+  const atStart = useSyncExternalStore(neverChanges, readView, () => "flat" as const);
   const [chosen, setChosen] = useState<StageMode | null>(null);
   return [
     chosen ?? atStart,
@@ -19,23 +16,15 @@ export function usePhotoView(): [view: StageMode, choose: (view: StageMode) => v
   ];
 }
 
-function listenToWidth(onChange: () => void): () => void {
-  const wide = window.matchMedia(IS_WIDE);
-  wide.addEventListener("change", onChange);
-  return () => {
-    wide.removeEventListener("change", onChange);
-  };
-}
+const neverChanges = () => () => undefined;
 
 function readView(): StageMode {
-  let saved: string | null = null;
   try {
-    saved = localStorage.getItem(KEY);
+    return localStorage.getItem(KEY) === "3d" ? "3d" : "flat";
   } catch {
     // Some browsers block the storage. The choice then lasts until the page is closed.
+    return "flat";
   }
-  if (saved === "flat" || saved === "3d") return saved;
-  return window.matchMedia(IS_WIDE).matches ? "3d" : "flat";
 }
 
 function saveView(view: StageMode) {

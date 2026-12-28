@@ -1,14 +1,12 @@
-import type { AttributeDefinition, Box, FoundObject, TaskDefinition } from "@vie/contracts";
+import type { AttributeDefinition, Box, DetectDefinition, FoundObject } from "@vie/contracts";
 import { z } from "zod";
+import { parseAt, toBox } from "./find-json.js";
 
-/** Models give positions from 0 to 1000. */
-const SCALE = 1_000;
 /** Two boxes with the same label that overlap more than this are the same object. */
 const SAME_BOX = 0.8;
 /** Each bracket without its end is a search through the rest of the text. */
 const MAX_FAILED_SEARCHES = 100;
 
-type Corners = [xMin: number, yMin: number, xMax: number, yMax: number];
 export type BoxOrder = "x-first" | "y-first";
 
 const numbers = z.tuple([z.number(), z.number(), z.number(), z.number()]);
@@ -33,7 +31,7 @@ const itemSchema = z
  */
 export function readObjects(
   text: string,
-  task: TaskDefinition,
+  task: DetectDefinition,
   order: BoxOrder,
 ): FoundObject[] | null {
   const items = findItems(text);
@@ -88,32 +86,6 @@ function toItems(json: object): unknown[] {
   return Array.isArray(list) ? list : [json];
 }
 
-function parseAt(text: string, start: number): { json: object; end: number } | undefined {
-  const end = findEnd(text, start);
-  if (end === undefined) return undefined;
-  try {
-    return { json: JSON.parse(text.slice(start, end)) as object, end };
-  } catch {
-    return undefined;
-  }
-}
-
-/** The position after the bracket that closes the one at start. */
-function findEnd(text: string, start: number): number | undefined {
-  let depth = 0;
-  let inString = false;
-  for (let index = start; index < text.length; index++) {
-    const character = text.charAt(index);
-    if (inString) {
-      if (character === "\\") index++;
-      else if (character === '"') inString = false;
-    } else if (character === '"') inString = true;
-    else if ("[{".includes(character)) depth++;
-    else if ("]}".includes(character) && --depth === 0) return index + 1;
-  }
-  return undefined;
-}
-
 const simplify = (name: string): string => name.toLowerCase().replace(/[\s_-]+/g, "");
 
 function findLabel(said: string, names: string[]): string | undefined {
@@ -141,19 +113,6 @@ function readAttributes(
       return value ? [[name, value]] : [];
     }),
   );
-}
-
-function toBox([x1, y1, x2, y2]: Corners): Box | null {
-  const limit = (value: number): number => Math.min(Math.max(value, 0), SCALE);
-  const [left, right] = [limit(Math.min(x1, x2)), limit(Math.max(x1, x2))];
-  const [top, bottom] = [limit(Math.min(y1, y2)), limit(Math.max(y1, y2))];
-  if (right <= left || bottom <= top) return null;
-  return {
-    x: left / SCALE,
-    y: top / SCALE,
-    width: (right - left) / SCALE,
-    height: (bottom - top) / SCALE,
-  };
 }
 
 /** The shared area as a part of the area that both boxes cover together, from 0 to 1. */

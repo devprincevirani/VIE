@@ -25,23 +25,30 @@ export const aiModelSchema = z.object({
   id: z.uuid(),
   /** The ID of a platform, or "local" for the AI that comes with VIE. */
   platform: z.string(),
-  /** Such as "Groq". For a platform with its own address, the name in that address. */
+  /**
+   * Such as "Groq" or "Local AI – Fast". For a platform with its own address, the name in that
+   * address.
+   */
   platform_name: z.string(),
   ai: aiChoiceSchema,
   /** What the platform calls the model, such as "qwen/qwen3.8-27b". */
   model: z.string(),
   /** For people, such as "LFM3-VL 2B". The same as "model" when VIE does not know the model. */
   model_name: z.string(),
+  /** What a person should know before choosing it, such as "A little slower." */
+  note: z.string().nullable(),
   address: z.string().nullable(),
   has_key: z.boolean(),
-  /** VIE uses this one for every new photo. Exactly one is active. */
+  /** VIE uses this one for every new photo. Never more than one is active. */
   is_active: z.boolean(),
   available: z.boolean(),
   unavailable_reason: z.enum(["not_running", "starting", "no_key"]).nullable(),
+  /** Its model is not in the memory of this computer now, so the next photo takes a little longer. */
+  needs_loading: z.boolean(),
 });
 export type AiModel = z.infer<typeof aiModelSchema>;
 
-/** Answer of GET /api/v1/ai-models. The local AI is first. */
+/** Answer of GET /api/v1/ai-models. The local AIs are first. */
 export const aiModelsResponseSchema = z.object({
   items: z.array(aiModelSchema),
   /** What a person can add. */

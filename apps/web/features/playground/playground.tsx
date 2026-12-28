@@ -1,6 +1,6 @@
 "use client";
 
-import { type AiModel, analysisListSchema } from "@vie/contracts";
+import { type AiModel, analysisListSchema, type RecognitionProfile } from "@vie/contracts";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { useList } from "../../kit/use-list";
@@ -8,7 +8,7 @@ import { Button, TEXT_LINK } from "../../ui/button";
 import { Icon } from "../../ui/icon";
 import { Notice } from "../../ui/notice";
 import { STAGE_GROUND } from "../../ui/stage";
-import { whereThePhotoGoes } from "../ai-models/describe-ai";
+import { isBuiltIn, whereThePhotoGoes } from "../ai-models/describe-ai";
 import { isWaiting } from "../analyses/describe-analysis";
 import { AiPicker } from "./ai-picker";
 import { describeSize, findPhotoProblem } from "./check-photo";
@@ -17,7 +17,9 @@ import { FileButton } from "./file-button";
 import { LatestPhotos } from "./latest-photos";
 import { PhotoStage } from "./photo-stage";
 import { type SentPhoto, startAnalysis, type Step } from "./start-analysis";
-import { type AiState, useChosenAi } from "./use-chosen-ai";
+import { TemplatePicker } from "./template-picker";
+import { useChosenAi } from "./use-chosen-ai";
+import { useChosenTemplate } from "./use-chosen-template";
 import { useIncomingFiles } from "./use-incoming-files";
 
 const STEP_WORDS: Record<Step["name"], string> = {
@@ -26,11 +28,13 @@ const STEP_WORDS: Record<Step["name"], string> = {
   starting: "Starting the analysis",
 };
 
+const TEMPLATE_SECTION = "template";
 const AI_SECTION = "ai";
+const SMALL_AI = "The local AI is small. Short instructions with a few fields work best.";
 
 export function Playground() {
   const router = useRouter();
-  const goesId = useId();
+  const aboutId = useId();
   // When this list does not load, the page only has fewer pictures.
   const { items: analyses } = useList("/api/v1/analyses", analysisListSchema, isWaiting);
   const [photo, setPhoto] = useState<SentPhoto | null>(null);
@@ -38,6 +42,7 @@ export function Playground() {
   const [step, setStep] = useState<Step | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const { items, chosen, state: aiState, saveProblem, choose, askAgain } = useChosenAi();
+  const { chosen: template, ...templates } = useChosenTemplate();
   const running = useRef<AbortController | null>(null);
   const isRunning = step !== null;
 
@@ -60,7 +65,19 @@ export function Playground() {
   };
   const isDragging = useIncomingFiles(choosePhoto);
 
-  const canAnalyze = photo !== null && chosen !== null && aiState.name === "ready" && !isRunning;
+  const canAnalyze =
+    photo !== null &&
+    template !== null &&
+    chosen !== null &&
+    aiState.name === "ready" &&
+    !isRunning;
+  /** The part of the page that says why VIE cannot analyze. */
+  const problemAt =
+    templates.state.name === "problem"
+      ? TEMPLATE_SECTION
+      : aiState.name === "problem" || aiState.name === "empty"
+        ? AI_SECTION
+        : null;
   const analyze = async () => {
     // The ref also stops a second press that comes before the page is drawn again.
     if (!canAnalyze || running.current) return;
@@ -69,7 +86,11 @@ export function Playground() {
     setFailure(null);
     setPhotoProblem(null);
     try {
-      const id = await startAnalysis(photo, chosen.id, { onStep: setStep, signal: run.signal });
+      const id = await startAnalysis(
+        photo,
+        { aiModelId: chosen.id, profileId: template.id },
+        { onStep: setStep, signal: run.signal },
+      );
       // Everything stays locked until the result page replaces this one.
       router.push(`/analyses/${id}`);
     } catch (error) {
@@ -77,8 +98,9 @@ export function Playground() {
       running.current = null;
       setStep(null);
       setFailure(error instanceof Error ? error.message : "Something went wrong. Try again.");
-      // The AI may be the reason, for example when it was deleted in another tab.
+      // The AI or the template may be the reason, for example when it was deleted in another tab.
       void askAgain();
+      void templates.askAgain();
     }
   };
 
@@ -104,14 +126,16 @@ export function Playground() {
               </p>
             )}
           </div>
-          {file && <PhotoGoes id={goesId} chosen={chosen} state={aiState} />}
+          {file && (
+            <WhatHappens id={aboutId} template={template} ai={chosen} problemAt={problemAt} />
+          )}
           <div className="flex flex-wrap gap-2.5">
             {file && (
               <Button
                 tone="solid"
                 size="large"
                 blocked={!canAnalyze}
-                aria-describedby={goesId}
+                aria-describedby={aboutId}
                 onClick={() => void analyze()}
                 className="max-sm:w-full"
               >
@@ -166,6 +190,17 @@ export function Playground() {
         </div>
       </section>
 
+      <TemplatePicker
+        id={TEMPLATE_SECTION}
+        items={templates.items}
+        chosen={template}
+        state={templates.state}
+        isLinkWrong={templates.isLinkWrong}
+        hint={template?.task.type === "extract" && chosen && isBuiltIn(chosen) ? SMALL_AI : null}
+        disabled={isRunning}
+        onChoose={templates.choose}
+      />
+
       <div>
         <AiPicker
           id={AI_SECTION}
@@ -190,21 +225,38 @@ export function Playground() {
 }
 
 /** Next to the button that sends the photo, so nobody has to look for it. */
-function PhotoGoes({ id, chosen, state }: { id: string; chosen: AiModel | null; state: AiState }) {
+function WhatHappens({
+  id,
+  template,
+  ai,
+  problemAt,
+}: {
+  id: string;
+  template: RecognitionProfile | null;
+  ai: AiModel | null;
+  /** The part of the page that explains the problem, or null when there is none. */
+  problemAt: string | null;
+}) {
   return (
     <div id={id} className="grid gap-1">
-      {chosen && (
+      {template && (
         <p className="flex items-start gap-2.5">
-          <Icon name={chosen.ai === "local" ? "laptop" : "cloud"} className="mt-0.5 size-5.5" />
+          <Icon name="blocks" className="mt-0.5 size-5.5" />
+          <span className="min-w-0 wrap-anywhere">{`Template: ${template.name}`}</span>
+        </p>
+      )}
+      {ai && (
+        <p className="flex items-start gap-2.5">
+          <Icon name={ai.ai === "local" ? "laptop" : "cloud"} className="mt-0.5 size-5.5" />
           <span className="min-w-0 wrap-anywhere">
-            {whereThePhotoGoes(chosen.ai, chosen.platform_name)}
+            {whereThePhotoGoes(ai.ai, ai.platform_name)}
           </span>
         </p>
       )}
-      {state.name === "problem" && (
+      {problemAt !== null && (
         <p>
           VIE cannot analyze it yet.{" "}
-          <a href={`#${AI_SECTION}`} className={TEXT_LINK}>
+          <a href={`#${problemAt}`} className={TEXT_LINK}>
             See why
           </a>
         </p>

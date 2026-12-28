@@ -1,9 +1,10 @@
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import type { OnApplicationShutdown, OnModuleInit } from "@nestjs/common";
+import { timeLimit } from "@vie/infrastructure";
 import { Redis } from "ioredis";
 
-const CONNECT_TIMEOUT_MS = 1_500;
+const CONNECT_TIMEOUT_MS = timeLimit(1_500);
 
 /** Keeps reconnecting on its own, so Core can start and keep running while Redis is down. */
 export class RedisConnection implements OnModuleInit, OnApplicationShutdown {
@@ -14,9 +15,9 @@ export class RedisConnection implements OnModuleInit, OnApplicationShutdown {
     this.client = new Redis(url, {
       lazyConnect: true,
       connectTimeout: CONNECT_TIMEOUT_MS,
-      commandTimeout: 1_500,
+      commandTimeout: timeLimit(1_500),
       // Replaces a connection that has gone silent, because it may never work again.
-      socketTimeout: 5_000,
+      socketTimeout: timeLimit(5_000),
       // Commands fail at once while Redis is down, instead of waiting for it to return.
       enableOfflineQueue: false,
       retryStrategy: (attempt) => Math.min(attempt * 100, 2_000),

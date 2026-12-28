@@ -20,15 +20,21 @@ import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createApp, createWorker } from "../../app.js";
-import type { AppOptions } from "../../app.module.js";
 import { Database } from "../../infrastructure/index.js";
 import { FileStorage, LocalFileStorage } from "../../storage/index.js";
-import { cleanUp, colorAt, createTestOptions, drawPhoto, isRed } from "../../test-support.js";
+import {
+  cleanUp,
+  colorAt,
+  createTestOptions,
+  drawPhoto,
+  isRed,
+  type TestOptions,
+} from "../../test-support.js";
 import { DeleteLeftOvers } from "./use-cases/delete-left-overs.js";
 import { ProcessImage } from "./use-cases/process-image.js";
 import { RequeueForgotten } from "./use-cases/requeue-forgotten.js";
 
-let options: AppOptions;
+let options: TestOptions;
 let app: NestExpressApplication;
 let worker: INestApplicationContext | undefined;
 let baseUrl: string;

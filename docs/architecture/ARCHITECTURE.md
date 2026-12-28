@@ -43,7 +43,7 @@ Core, Image and AI each run `main.ts` for requests and `worker.ts` for backgroun
 | Core is also the public API | A separate gateway would add a step to every request without solving a current problem | Core must stay available |
 | One database per service, on one server | Clear ownership at low cost | No joins between services |
 | BullMQ for all messages | One system to learn, run and test | Redis must be set up so it never drops data |
-| One queue inside the AI service for each deployment | A provider at its limit pauses only its own work, and all AI workers share that limit | More queues to watch |
+| One queue inside the AI service for each deployment, and one for both local AIs | A provider at its limit pauses only its own work, and all AI workers share that limit | More queues to watch |
 | Messages are saved with the change that caused them | A crash cannot lose a message | An extra table and sender in each service |
 | Job status in PostgreSQL | It can be queried, and does not depend on the queue product | The queue screen is not the source of truth |
 | Typed AI tasks | Detection, outlining and text reading need different inputs | Each new task type needs a contract change |

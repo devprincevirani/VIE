@@ -2,10 +2,11 @@ import { type AiModel } from "@vie/contracts";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiModelsPage } from "./ai-models-page";
-import { GROQ, LOCAL, notReady, savedAis } from "./fake-ai-models";
+import { CAREFUL, GROQ, LOCAL, notReady, savedAis } from "./fake-ai-models";
 import { REPEAT_AFTER_MS } from "./use-ai-models";
 
 const KEY = "gsk_secret";
+const LOADING = /^The first photo takes about 10 to 15 seconds longer/;
 
 let ais: AiModel[];
 /** What each address answers, such as "POST /api/v1/ai-models". */
@@ -53,11 +54,11 @@ describe("the saved AIs", () => {
   it("says where a photo goes, and which one is in use", async () => {
     ais = [LOCAL, GROQ];
     await open();
-    expect(row("Local AI").textContent).toContain("The photo is not sent to anyone.");
+    expect(row("Local AI – Fast").textContent).toContain("The photo is not sent to anyone.");
     expect(row("Groq").textContent).toContain("Sends the photo to Groq.");
-    // The one that comes with VIE stays as it is.
-    expect(within(row("Local AI")).getByText("In use")).toBeTruthy();
-    expect(within(row("Local AI")).queryByRole("button")).toBeNull();
+    // The ones that come with VIE stay as they are.
+    expect(within(row("Local AI – Fast")).getByText("In use")).toBeTruthy();
+    expect(within(row("Local AI – Fast")).queryByRole("button")).toBeNull();
     expect(buttonsOf("Groq")).toEqual(["Use this", "Change", "Delete AI"]);
   });
 
@@ -65,12 +66,40 @@ describe("the saved AIs", () => {
     ais = [LOCAL, GROQ];
     await open();
     for (const [name, place] of [
-      ["Local AI", "This computer"],
+      ["Local AI – Fast", "This computer"],
       ["Groq", "Groq"],
     ] as const) {
       const drawing = within(row(name)).getByText("Your photo").closest("[aria-hidden=true]");
       expect(drawing?.textContent).toBe(`Your photo${place}`);
     }
+  });
+
+  it("shows both local AIs with what to know about them, and uses the other one", async () => {
+    ais = [LOCAL, CAREFUL];
+    answers["PUT /api/v1/ai-models/active"] = () => {
+      ais = [
+        { ...LOCAL, is_active: false },
+        { ...CAREFUL, is_active: true },
+      ];
+      return Response.json(ais[1]);
+    };
+    await open();
+    expect(row("Local AI – Fast").textContent).toContain("Quicker.");
+    expect(row("Local AI – Careful").textContent).toContain("Fewer mistakes about damage.");
+    expect(buttonsOf("Local AI – Careful")).toEqual(["Use this"]);
+    // It is not in use, so nobody waits for it.
+    expect(screen.queryByText(LOADING)).toBeNull();
+
+    await press("Use this");
+    expect(names()).toEqual(["Local AI – Careful", "Local AI – Fast"]);
+    expect(within(row("Local AI – Careful")).getByText(LOADING)).toBeTruthy();
+  });
+
+  it("says nothing about loading while the AI cannot be used", async () => {
+    ais = [{ ...notReady(LOCAL, "not_running"), needs_loading: true }];
+    await open();
+    expect(row("Local AI – Fast").textContent).toContain("The local AI is not running.");
+    expect(screen.queryByText(LOADING)).toBeNull();
   });
 
   it("does not offer to delete the one in use", async () => {
@@ -79,8 +108,8 @@ describe("the saved AIs", () => {
       { ...GROQ, is_active: true },
     ];
     await open();
-    expect(names()).toEqual(["Groq", "Local AI"]);
-    expect(buttonsOf("Local AI")).toEqual(["Use this"]);
+    expect(names()).toEqual(["Groq", "Local AI – Fast"]);
+    expect(buttonsOf("Local AI – Fast")).toEqual(["Use this"]);
     expect(buttonsOf("Groq")).toEqual(["Change"]);
     expect(row("Groq").textContent).toContain("To delete it, use another AI first.");
   });
@@ -88,7 +117,7 @@ describe("the saved AIs", () => {
   it("uses another one", async () => {
     ais = [LOCAL, GROQ];
     await open();
-    expect(names()).toEqual(["Local AI", "Groq"]);
+    expect(names()).toEqual(["Local AI – Fast", "Groq"]);
     await press("Use this");
     expect(requests).toContainEqual({
       address: "PUT /api/v1/ai-models/active",
@@ -98,7 +127,7 @@ describe("the saved AIs", () => {
     expect(within(row("Groq")).getByText("In use")).toBeTruthy();
     expect(screen.getByText(/^VIE now uses Groq, qwen/)).toBeTruthy();
     // The button is gone and the card moved to the first place, so the keyboard goes on there.
-    expect(names()).toEqual(["Groq", "Local AI"]);
+    expect(names()).toEqual(["Groq", "Local AI – Fast"]);
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^Groq/ }));
   });
 
@@ -108,13 +137,13 @@ describe("the saved AIs", () => {
     await open();
     await press("Use this");
     expect(within(row("Groq")).getByRole("alert").textContent).toBe("Try again in a minute.");
-    expect(within(row("Local AI")).getByText("In use")).toBeTruthy();
+    expect(within(row("Local AI – Fast")).getByText("In use")).toBeTruthy();
   });
 
   it("explains a problem, and notices when it is gone", async () => {
     ais = [notReady(LOCAL, "starting"), notReady({ ...GROQ, has_key: false }, "no_key")];
     await open();
-    expect(row("Local AI").textContent).toContain("The local AI is starting.");
+    expect(row("Local AI – Fast").textContent).toContain("The local AI is starting.");
     expect(row("Groq").textContent).toContain('Groq has no key. Press "Change" to add one.');
 
     ais = [LOCAL, ...ais.slice(1)];
@@ -135,7 +164,7 @@ describe("the saved AIs", () => {
     );
     if (works) answers["GET /api/v1/ai-models"] = works;
     await wait(REPEAT_AFTER_MS);
-    expect(row("Local AI")).toBeTruthy();
+    expect(row("Local AI – Fast")).toBeTruthy();
     expect(screen.queryByText(/Trying again/)).toBeNull();
   });
 
@@ -310,6 +339,34 @@ describe("adding an AI", () => {
     finish(Response.json({ models: ["llama-scout"] }));
     await wait(0);
     expect(models()).toEqual(["llama-scout"]);
+  });
+
+  it("starts from a page without any AI, and uses the first one at once", async () => {
+    ais = [];
+    answers["POST /api/v1/ai-models"] = () => {
+      ais = [{ ...GROQ, is_active: true }];
+      return Response.json(ais[0], { status: 201 });
+    };
+    await open();
+    expect(
+      screen.getByText("VIE has no AI yet. Add the first one, and VIE uses it for new photos."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(isMainAction("Add AI")).toBe(true);
+    await press("Add AI");
+    await press("Cancel");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add AI" }));
+
+    await press("Add AI");
+    expect(screen.queryByText(/^VIE has no AI yet/)).toBeNull();
+    choosePlatform("groq");
+    type("Key", KEY);
+    type("Model", GROQ.model);
+    await press("Save AI");
+    expect(screen.getByText(/is saved\. VIE uses it for new photos\.$/)).toBeTruthy();
+    expect(within(row("Groq")).getByText("In use")).toBeTruthy();
+    expect(buttonsOf("Groq")).toEqual(["Change"]);
+    expect(isMainAction("Add AI")).toBe(true);
   });
 
   it("closes without saving", async () => {
