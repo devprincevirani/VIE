@@ -46,10 +46,13 @@ export function ObjectList({
 
 const ROW = "flex min-h-11 w-full items-center gap-3 px-4 py-1.5";
 
-function Row({ number, object }: NumberedObject) {
+function Row({ number, color, object }: NumberedObject) {
   return (
     <>
-      <span className="min-w-7 bg-[#000] px-1 text-center text-small font-bold text-[#fff] tabular-nums group-aria-pressed:bg-signal group-aria-pressed:text-on-signal">
+      <span
+        className="min-w-7 px-1 text-center text-small font-bold text-[#000] tabular-nums outline outline-[#000]"
+        style={{ backgroundColor: color }}
+      >
         {number}
       </span>
       <span className="sr-only">{readable(object.label)}</span>

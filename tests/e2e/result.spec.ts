@@ -139,6 +139,25 @@ test("draws each box in the right place on the photo", async ({ page }) => {
   await expectGoodPage(page);
 });
 
+test("gives every object one color, on its box, its number and in the list", async ({ page }) => {
+  await answerWith(page, completed);
+  await page.goto(`/analyses/${ID}`);
+  const colorOf = (selector: string, name: "borderTopColor" | "backgroundColor") =>
+    page
+      .locator(selector)
+      .evaluate((element, property) => getComputedStyle(element)[property], name);
+  await expect(page.locator("[data-box]")).toHaveCount(3);
+  const colors = await Promise.all(
+    [1, 2, 3].map(async (number) => {
+      const box = await colorOf(`[data-box="${number}"]`, "borderTopColor");
+      expect(await colorOf(`[data-tag="${number}"]`, "backgroundColor")).toBe(box);
+      expect(await colorOf(`[data-row="${number}"] > span >> nth=0`, "backgroundColor")).toBe(box);
+      return box;
+    }),
+  );
+  expect(new Set(colors).size).toBe(3);
+});
+
 test("chooses an object with the keyboard", async ({ page }) => {
   await answerWith(page, completed);
   await page.goto(`/analyses/${ID}`);

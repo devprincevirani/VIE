@@ -26,7 +26,7 @@ They are all in `apps/web/app/globals.css`, once for light and once for dark. Th
 | Text sizes, from small to large | `text-small`, `text-base`, `text-lead`, `text-title`, `text-page`, `text-verdict` |
 | Corners | `rounded-code`, `rounded-control`, `rounded-panel` |
 
-The only other colors are the black and white marks on a photo. They must be readable on every photo.
+The only other colors are the marks on a photo: ten bright ones in `apps/web/features/analyses/pick-colors.ts`. Every object has one, on its box, on its number and in the list, and boxes next to each other get different ones. The marks have black text and black edges, so they are readable on every photo. A color never says something alone, because some people cannot see the difference: the number is always there too.
 
 **To change a color everywhere,** change its value in `globals.css`, in the light list and in the dark list. For `ground`, also change `themeColor` in `apps/web/app/layout.tsx`, the first color of the edge of the browser on a phone. Then run the browser tests, because they check the contrast.
 
