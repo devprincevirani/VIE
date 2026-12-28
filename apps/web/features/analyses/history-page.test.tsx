@@ -1,7 +1,9 @@
 import type { AnalysisSummary } from "@vie/contracts";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { HistoryPage, REFRESH_AFTER_MS } from "./history-page";
+import { ScreenView } from "../../kit/screen-view";
+import { REFRESH_AFTER_MS } from "../../kit/use-list";
+import history from "../../screens/history";
 
 const summary = (changes: Partial<AnalysisSummary> = {}): AnalysisSummary => ({
   id: crypto.randomUUID(),
@@ -32,13 +34,16 @@ afterEach(() => {
 });
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-const rows = () => screen.queryAllByRole("link").map(({ textContent }) => textContent);
+/** The photo cards. The page also has a link to analyze a new photo. */
+const cards = () =>
+  screen.queryAllByRole("link").filter((link) => link.getAttribute("href") !== "/");
+const rows = () => cards().map(({ textContent }) => textContent);
 
 it("shows each analysis with its result, also when the pictures do not load", async () => {
   const running = summary({ status: "running", ai: "online", ai_name: "Groq", object_count: 0 });
   list = () =>
     Response.json({ items: [running, summary(), summary({ object_count: 0 })], next_cursor: null });
-  render(<HistoryPage />);
+  render(<ScreenView screen={history} />);
   await settle();
 
   expect(rows()).toEqual([
@@ -46,13 +51,13 @@ it("shows each analysis with its result, also when the pictures do not load", as
     expect.stringMatching(/^3 objects found.*Local AI$/),
     expect.stringMatching(/^Nothing found/),
   ]);
-  expect(screen.getAllByRole("link")[0]?.getAttribute("href")).toBe(`/analyses/${running.id}`);
+  expect(cards()[0]?.getAttribute("href")).toBe(`/analyses/${running.id}`);
   expect(screen.queryByRole("button")).toBeNull();
 });
 
 it("adds older ones, and keeps what it shows when that fails", async () => {
   list = () => Response.json({ items: [summary()], next_cursor: "older" });
-  render(<HistoryPage />);
+  render(<ScreenView screen={history} />);
   await settle();
 
   list = () => Promise.reject(new TypeError("Failed to fetch"));
@@ -67,13 +72,38 @@ it("adds older ones, and keeps what it shows when that fails", async () => {
   await settle();
   expect(rows()).toHaveLength(2);
   // "Show older" is gone, so the keyboard goes on with the first new row.
-  expect(document.activeElement).toBe(screen.getAllByRole("link")[1]);
+  expect(document.activeElement).toBe(cards()[1]);
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("puts the photos of one day together, and says when each one was made", async () => {
+  list = () =>
+    Response.json({
+      items: [
+        summary({ created_at: "2026-12-26T12:00:00.000Z" }),
+        summary({ created_at: "2026-12-26T10:00:00.000Z" }),
+        summary({ created_at: "2026-12-20T10:00:00.000Z" }),
+      ],
+      next_cursor: null,
+    });
+  render(<ScreenView screen={history} />);
+  await settle();
+  const lists = screen.getAllByRole("list");
+  expect(lists.map((one) => one.querySelectorAll("time").length)).toEqual([2, 1]);
+  expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(2);
+  expect(lists[1]?.querySelector("time")?.dateTime).toBe("2026-12-20T10:00:00.000Z");
+});
+
+it("says that it still loads", async () => {
+  list = () => new Promise(() => undefined);
+  render(<ScreenView screen={history} />);
+  await settle();
+  expect(screen.getByRole("status").textContent).toBe("Loading…");
 });
 
 it("offers to analyze a photo when there is nothing yet", async () => {
   list = () => Response.json({ items: [], next_cursor: null });
-  render(<HistoryPage />);
+  render(<ScreenView screen={history} />);
   await settle();
   expect(screen.getByRole("link", { name: "Analyze a photo" }).getAttribute("href")).toBe("/");
 });
@@ -92,7 +122,7 @@ it("names each picture, and says which photos were deleted", async () => {
       thumbnail_url: "/files/thumbnail.jpg",
       created_at: "2026-12-26T10:00:00.000Z",
     });
-  const { unmount } = render(<HistoryPage />);
+  const { unmount } = render(<ScreenView screen={history} />);
   await settle();
   expect(screen.getByRole("img", { name: "kitchen.jpg" }).getAttribute("src")).toBe(
     "/files/thumbnail.jpg",
@@ -111,7 +141,7 @@ it("names each picture, and says which photos were deleted", async () => {
       },
       { status: 404 },
     );
-  render(<HistoryPage />);
+  render(<ScreenView screen={history} />);
   await settle();
   expect(rows()).toEqual([expect.stringMatching(/^Photo deleted3 objects found/)]);
   expect(screen.queryByRole("img")).toBeNull();
@@ -121,7 +151,7 @@ it("shows by itself when an analysis is finished", async () => {
   vi.useFakeTimers();
   const running = summary({ status: "running", object_count: 0, finished_at: null });
   list = () => Response.json({ items: [running], next_cursor: null });
-  render(<HistoryPage />);
+  render(<ScreenView screen={history} />);
   await act(() => vi.advanceTimersByTimeAsync(0));
   expect(rows()).toEqual([expect.stringMatching(/^Still working/)]);
 

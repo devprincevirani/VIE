@@ -1,5 +1,5 @@
-import { type AiModel, MAX_IMAGE_BYTES } from "@vie/contracts";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { type AiModel, type AnalysisSummary, MAX_IMAGE_BYTES } from "@vie/contracts";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STALLED_AFTER_MS } from "../../lib/upload-file";
 import { GROQ, LOCAL, notReady, savedAis } from "../ai-models/fake-ai-models";
@@ -17,6 +17,8 @@ let ais: AiModel[];
 /** Answers for each address that gets data, with a status when it is not 200. */
 let answers: Record<string, () => Promise<Response>>;
 let requests: { path: string; body: unknown }[];
+/** The answer to the question for the photos that were already analyzed. */
+let analyses: () => Promise<Response>;
 
 /** Stands in for the browser's own upload, so a test decides what happens to it. */
 class FakeUpload {
@@ -61,6 +63,7 @@ beforeEach(() => {
       requests.push({ path, body: null });
       return Promise.resolve(Response.json(savedAis(...ais)));
     }
+    if (path === "/api/v1/analyses" && init.method === "GET") return analyses();
     requests.push({ path, body: init.body ? JSON.parse(init.body as string) : null });
     return answers[path]?.() ?? Promise.reject(new Error(`Nothing answers ${path}`));
   });
@@ -81,6 +84,7 @@ beforeEach(() => {
     "/api/v1/analyses": json(analysis()),
     "/api/v1/ai-models/active": json({ ...GROQ, is_active: true }),
   };
+  analyses = json({ items: [], next_cursor: null });
   requests = [];
   FakeUpload.all = [];
   push.mockClear();
@@ -134,7 +138,58 @@ describe("choosing a photo", () => {
     await open();
     choose(file("a.jpg", "image/jpeg"), file("b.jpg", "image/jpeg"));
     expect(screen.getByText("Choose one photo at a time.")).toBeTruthy();
-    expectAnalyze("disabled");
+    expect(screen.queryByRole("button", { name: "Analyze" })).toBeNull();
+  });
+});
+
+describe("the photos that were already analyzed", () => {
+  it("shows the newest result as layers, with only a name for a screen reader", async () => {
+    const deleted = summary({ image_id: crypto.randomUUID() });
+    const newest = summary();
+    analyses = json({
+      items: [summary({ status: "failed", object_count: 0 }), deleted, newest],
+      next_cursor: null,
+    });
+    answers[`/api/v1/analyses/${deleted.id}`] = json(completed(deleted, "wall"));
+    answers[`/api/v1/analyses/${newest.id}`] = json(completed(newest, "wall_lamp", "wall_lamp"));
+    answers[`/api/v1/images/${deleted.image_id}`] = problem("not_found", "No such photo.");
+    answers[`/api/v1/images/${IMAGE_ID}`] = json(readyImage());
+    const { container } = await open();
+    await wait(0);
+
+    const picture = container.querySelector(".stage");
+    expect(screen.getByRole("group", { name: /^A photo, the objects in it/ })).toBe(picture);
+    const layers = [...(picture?.querySelector(".stage-scene")?.children ?? [])];
+    expect(layers.every((layer) => layer.getAttribute("aria-hidden") === "true")).toBe(true);
+    expect(picture?.textContent).toBe("Wall lamp2");
+    expect(picture?.querySelector("img")?.getAttribute("src")).toBe("/files/display.jpg");
+  });
+
+  it.each<[string, () => Promise<Response>]>([
+    ["there is none", json({ items: [], next_cursor: null })],
+    ["they do not load", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("shows plain layers and no list when %s", async (_name, answer) => {
+    analyses = answer;
+    const { container } = await open();
+    expect(container.querySelectorAll(".stage-layer")).toHaveLength(3);
+    expect(container.querySelector(".stage")?.textContent).toBe("");
+    expect(screen.queryByRole("heading", { name: "Latest photos" })).toBeNull();
+    expect(screen.queryAllByRole("alert").map(({ textContent }) => textContent)).toEqual([
+      "",
+      "",
+      "",
+    ]);
+  });
+
+  it("links to the newest four, and to all of them", async () => {
+    const items = Array.from({ length: 5 }, () => summary({ status: "failed" }));
+    analyses = json({ items, next_cursor: null });
+    await open();
+    const latest = within(screen.getByRole("region", { name: "Latest photos" }));
+    expect(latest.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/analyses",
+      ...items.slice(0, 4).map(({ id }) => `/analyses/${id}`),
+    ]);
   });
 });
 
@@ -142,13 +197,30 @@ describe("the choice of AI", () => {
   it("shows the active AI and where the photo goes, and saves another choice", async () => {
     await open();
     expectChosen("Local AI");
-    expect(screen.getByText(/The photo is not sent to anyone\./)).toBeTruthy();
+    expect(
+      screen.getByRole("radio", {
+        name: "Local AI LFM3-VL 2B Runs on this computer. The photo is not sent to anyone.",
+      }),
+    ).toBeTruthy();
 
-    fireEvent.click(radio("Groq"));
+    fireEvent.click(
+      screen.getByRole("radio", { name: "Groq qwen/qwen3.8-27b Sends the photo to Groq." }),
+    );
     expectChosen("Groq");
-    expect(screen.getByText("Sends the photo to Groq.")).toBeTruthy();
     await wait(0);
     expect(sent()).toEqual([["/api/v1/ai-models/active", { id: GROQ.id }]]);
+  });
+
+  it("says next to Analyze where the photo goes, and that something is wrong", async () => {
+    ais = [LOCAL, notReady({ ...GROQ, has_key: false }, "no_key")];
+    await open();
+    choose(file("room.jpg", "image/jpeg"));
+    expect(besideAnalyze()).toBe("Runs on this computer. The photo is not sent to anyone.");
+
+    fireEvent.click(radio("Groq"));
+    expect(besideAnalyze()).toBe("Sends the photo to Groq.VIE cannot analyze it yet. See why");
+    const target = screen.getByRole("link", { name: "See why" }).getAttribute("href") ?? "";
+    expect(document.querySelector(target)?.textContent).toContain("Groq has no key.");
   });
 
   it("sends the photo to the AI on the screen, also when another tab changed the active one", async () => {
@@ -446,6 +518,49 @@ function analysis() {
   };
 }
 
+function summary(changes: Partial<AnalysisSummary> = {}): AnalysisSummary {
+  return {
+    id: crypto.randomUUID(),
+    status: "completed",
+    ai: "local",
+    ai_name: "Local AI",
+    created_at: CREATED_AT,
+    finished_at: CREATED_AT,
+    error: null,
+    image_id: IMAGE_ID,
+    object_count: 2,
+    ...changes,
+  };
+}
+
+function completed({ id, image_id }: AnalysisSummary, ...labels: string[]) {
+  const objects = labels.map((label) => ({
+    id: crypto.randomUUID(),
+    label,
+    attributes: {},
+    box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+    outline: null,
+    confidence: null,
+    execution_id: IMAGE_ID,
+  }));
+  return {
+    ...analysis(),
+    id,
+    status: "completed",
+    images: [{ id: image_id, classifications: [], objects, texts: [] }],
+  };
+}
+
+function readyImage() {
+  return {
+    ...image("ready"),
+    width: 1200,
+    height: 800,
+    display_url: "/files/display.jpg",
+    thumbnail_url: "/files/thumbnail.jpg",
+  };
+}
+
 function json(body: unknown, status = 200) {
   return () => Promise.resolve(Response.json(body, { status }));
 }
@@ -499,7 +614,13 @@ function analyzeButton() {
 }
 
 function expectAnalyze(state: "enabled" | "disabled") {
-  expect(analyzeButton().getAttribute("aria-disabled")).toBe(String(state === "disabled"));
+  expect(analyzeButton().getAttribute("aria-disabled")).toBe(state === "disabled" ? "true" : null);
+}
+
+/** The words that a screen reader reads with the button. */
+function besideAnalyze() {
+  const id = analyzeButton().getAttribute("aria-describedby") ?? "";
+  return document.getElementById(id)?.textContent;
 }
 
 function radio(name: string) {

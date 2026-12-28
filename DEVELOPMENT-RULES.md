@@ -23,6 +23,7 @@ The everyday version of the [specification](VIE-MASTER-SPECIFICATION.md). If the
 7. Give every module the shape in [Code structure](docs/architecture/CODE-STRUCTURE.md).
 8. Keep databases and frameworks out of business rules.
 9. Use a design pattern only for a problem you can name.
+10. Build pages from the shared parts and colors in [Design](docs/DESIGN.md).
 
 ## Data
 

@@ -21,6 +21,20 @@ module.exports = {
       to: { path: "^(services|packages)/", pathNot: "^packages/contracts/" },
     },
     {
+      name: "shared-parts-know-no-page",
+      comment: "Every page uses the parts in ui, so a part gets what it needs from the page.",
+      severity: "error",
+      from: { path: "^apps/web/ui/" },
+      to: { path: "^apps/web/(app|features|kit|screens)/" },
+    },
+    {
+      name: "blocks-know-no-feature",
+      comment: "A block works for any data. Give it the address, the format and what to show.",
+      severity: "error",
+      from: { path: "^apps/web/kit/" },
+      to: { path: "^apps/web/(app|features)/" },
+    },
+    {
       name: "packages-do-not-use-services",
       comment: "Shared packages contain no business rules, so they never need a service or an app.",
       severity: "error",

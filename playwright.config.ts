@@ -8,7 +8,13 @@ const port = process.env["WEB_PORT"] ?? "3001";
 const baseURL = `http://127.0.0.1:${port}`;
 
 /** No test calls an AI. The upload and result pages get made-up answers. */
-const pages = ["status.spec.ts", "ai-models.spec.ts", "playground.spec.ts", "result.spec.ts"];
+const pages = [
+  "status.spec.ts",
+  "ai-models.spec.ts",
+  "playground.spec.ts",
+  "result.spec.ts",
+  "screens.spec.ts",
+];
 
 export default defineConfig({
   testDir: "tests/e2e",

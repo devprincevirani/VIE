@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
-import { ApiError, deleteAt } from "./api";
-import { OUTLINE_BUTTON } from "./buttons";
+import { ApiError, deleteAt } from "../lib/api";
+import { Button } from "./button";
 
 interface DeleteButtonProps {
   /** What it deletes, such as "photo". */
@@ -10,11 +10,19 @@ interface DeleteButtonProps {
   path: string;
   /** What is lost and what stays. */
   children: React.ReactNode;
+  tone?: "outline" | "quiet";
   onDeleted: () => void;
 }
 
 /** Asks first, because nothing that is deleted can come back. */
-export function DeleteButton({ thing, name, path, children, onDeleted }: DeleteButtonProps) {
+export function DeleteButton({
+  thing,
+  name,
+  path,
+  children,
+  tone = "outline",
+  onDeleted,
+}: DeleteButtonProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [isDeleting, setIsDeleting] = useState(false);
@@ -36,9 +44,10 @@ export function DeleteButton({ thing, name, path, children, onDeleted }: DeleteB
 
   return (
     <>
-      <button
-        type="button"
-        className={OUTLINE_BUTTON}
+      <Button
+        tone={tone}
+        // A quiet button stands in a row with others, where a phone has no space for an icon.
+        {...(tone === "outline" && { icon: "trash" as const })}
         onClick={() => {
           setProblem(null);
           dialog.current?.showModal();
@@ -46,12 +55,12 @@ export function DeleteButton({ thing, name, path, children, onDeleted }: DeleteB
       >
         Delete {thing}
         {name !== undefined && <span className="sr-only">: {name}</span>}
-      </button>
+      </Button>
       <dialog
         ref={dialog}
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-meaning`}
-        className="m-auto w-[min(30rem,calc(100vw-2.5rem))] rounded-control border border-line bg-ground p-5 text-ink backdrop:bg-[#000]/60 sm:p-8"
+        className="m-auto w-[min(30rem,calc(100vw-2.5rem))] rounded-panel border border-line bg-card p-5 text-ink backdrop:bg-[#000]/60 sm:p-8"
       >
         <h2 id={`${id}-title`} className="text-title font-bold">
           Delete this {thing}?
@@ -62,23 +71,16 @@ export function DeleteButton({ thing, name, path, children, onDeleted }: DeleteB
         <div role="alert">{problem !== null && <p className="pt-4 text-bad">{problem}</p>}</div>
         {/* The safe answer comes first, so it has the focus when the question opens. */}
         <div className="flex flex-wrap gap-3 pt-6">
-          <button
-            type="button"
-            className={OUTLINE_BUTTON}
+          <Button
             onClick={() => {
               dialog.current?.close();
             }}
           >
             Keep {thing}
-          </button>
-          <button
-            type="button"
-            aria-disabled={isDeleting}
-            onClick={() => void deleteIt()}
-            className="min-h-11 cursor-pointer rounded-control border border-transparent bg-bad-band px-4 font-semibold text-bad-ink active:translate-y-px aria-disabled:cursor-default aria-disabled:opacity-60"
-          >
+          </Button>
+          <Button tone="danger" blocked={isDeleting} onClick={() => void deleteIt()}>
             {isDeleting ? "Deleting…" : `Delete ${thing}`}
-          </button>
+          </Button>
         </div>
       </dialog>
     </>

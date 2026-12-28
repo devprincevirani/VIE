@@ -69,6 +69,7 @@ Main technology: Next.js, NestJS, TypeScript, PostgreSQL, Redis, and Python for 
 |---|---|---|
 | M1 | Foundation: the project runs with one command | Done |
 | M2 | Upload a photo and see what the AI of your choice found | Done |
+| | New interface: results in 3D, and new pages from one file. Added before M3. | Built |
 | M3 | Accuracy test on real photos, then decide whether to continue | Planned |
 | M4 | Accounts, roles and API keys | Planned |
 | M5 | Recognition profiles and public API | Planned |
@@ -121,10 +122,11 @@ The first start also downloads the AI model (1.3 GB). Then open http://localhost
 
 | Address | Shows |
 |---|---|
-| http://localhost:3001 | Upload a photo |
-| http://localhost:3001/analyses | Earlier results |
+| http://localhost:3001 | Analyze a photo |
+| http://localhost:3001/analyses | History: every analyzed photo |
 | http://localhost:3001/ai-models | The AI that VIE uses |
 | http://localhost:3001/status | Whether every part of VIE works |
+| http://localhost:3001/components | Every part of the interface. Only with `pnpm dev`. |
 | http://localhost:4000/api/docs | API documentation |
 
 Press `Ctrl + C` to stop the app, then run `pnpm infra:down` to stop its databases and the local AI. Your data is kept.
@@ -139,6 +141,7 @@ Run `pnpm check` before saving changes to git. More commands and help with probl
 | [Development rules](DEVELOPMENT-RULES.md) | Everyday rules for working on the code |
 | [Architecture](docs/architecture/ARCHITECTURE.md) | How the parts fit together, and why |
 | [Code structure](docs/architecture/CODE-STRUCTURE.md) | Where code goes, and which design patterns are used |
+| [Design](docs/DESIGN.md) | How the interface looks, and how to add a page |
 | [Service boundaries](docs/architecture/SERVICE-BOUNDARIES.md) | What each service owns, and how they talk |
 | [Data flow](docs/architecture/DATA-FLOW.md) | What happens to a photo from upload to result |
 | [AI orchestration](docs/architecture/AI-ORCHESTRATION.md) | How a profile becomes model calls |

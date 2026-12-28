@@ -6,7 +6,7 @@ const TIME_LIMIT_MS = 15_000;
 export const LONG_TIME_LIMIT_MS = 30_000;
 
 /** Any schema from @vie/contracts. */
-interface Schema<T> {
+export interface Schema<T> {
   safeParse: (value: unknown) => { success: true; data: T } | { success: false };
 }
 

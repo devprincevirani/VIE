@@ -1,12 +1,23 @@
 "use client";
 
+import { type AiModel, analysisListSchema } from "@vie/contracts";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useList } from "../../kit/use-list";
+import { Button, TEXT_LINK } from "../../ui/button";
+import { Icon } from "../../ui/icon";
+import { Notice } from "../../ui/notice";
+import { STAGE_GROUND } from "../../ui/stage";
+import { whereThePhotoGoes } from "../ai-models/describe-ai";
+import { isWaiting } from "../analyses/describe-analysis";
 import { AiPicker } from "./ai-picker";
-import { findPhotoProblem } from "./check-photo";
-import { PhotoBox } from "./photo-box";
+import { describeSize, findPhotoProblem } from "./check-photo";
+import { ExampleStage } from "./example-stage";
+import { FileButton } from "./file-button";
+import { LatestPhotos } from "./latest-photos";
+import { PhotoStage } from "./photo-stage";
 import { type SentPhoto, startAnalysis, type Step } from "./start-analysis";
-import { useChosenAi } from "./use-chosen-ai";
+import { type AiState, useChosenAi } from "./use-chosen-ai";
 import { useIncomingFiles } from "./use-incoming-files";
 
 const STEP_WORDS: Record<Step["name"], string> = {
@@ -15,8 +26,13 @@ const STEP_WORDS: Record<Step["name"], string> = {
   starting: "Starting the analysis",
 };
 
+const AI_SECTION = "ai";
+
 export function Playground() {
   const router = useRouter();
+  const goesId = useId();
+  // When this list does not load, the page only has fewer pictures.
+  const { items: analyses } = useList("/api/v1/analyses", analysisListSchema, isWaiting);
   const [photo, setPhoto] = useState<SentPhoto | null>(null);
   const [photoProblem, setPhotoProblem] = useState<{ text: string; at: number } | null>(null);
   const [step, setStep] = useState<Step | null>(null);
@@ -66,53 +82,134 @@ export function Playground() {
     }
   };
 
+  const file = photo?.file ?? null;
   return (
-    <main className="mx-auto max-w-page px-5 pt-4 pb-12 sm:px-8 sm:pt-8">
-      <h1 className="text-title font-bold">Analyze a photo</h1>
-      <p className="pt-1 pb-6 text-ink-soft">
-        VIE finds the objects in your photo and draws a box around each one.
-      </p>
-
-      <div className="grid grid-cols-1 gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div>
-          <PhotoBox
-            photo={photo?.file ?? null}
-            isDragging={isDragging}
-            disabled={isRunning}
-            onFiles={choosePhoto}
-          />
-          <div role="alert">
-            {/* A new key makes a screen reader read the same words again for the next file. */}
-            {photoProblem && <Failure key={photoProblem.at} text={photoProblem.text} />}
-          </div>
-        </div>
-
-        <div>
-          <AiPicker
-            items={items}
-            chosen={chosen}
-            state={aiState}
-            disabled={isRunning}
-            onChoose={choose}
-          />
-          <div role="alert">
-            {saveProblem !== null && (
-              <Failure text={`VIE did not save this choice for the next photos. ${saveProblem}`} />
+    <div className="grid grid-cols-1 gap-8">
+      <section
+        className={`grid grid-cols-1 overflow-hidden rounded-panel md:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] lg:grid-cols-[minmax(0,25rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] ${STAGE_GROUND} ${isDragging && !isRunning ? "outline-3 -outline-offset-10 outline-focus outline-dashed" : ""}`}
+      >
+        {/* It lies above the picture, which may come out of its own half. */}
+        <div className="relative z-1 grid grid-cols-1 content-center gap-4 px-[min(1.25rem,4vw)] pt-6 md:py-10 md:pr-0 md:pl-8 xl:pl-11">
+          <h1 className="text-verdict font-bold text-balance wrap-break-word">
+            {file ? "Ready to analyze" : "Turn a photo into data"}
+          </h1>
+          <div role="status">
+            {file ? (
+              <p className="font-semibold wrap-anywhere">
+                {file.name}, {describeSize(file.size)}
+              </p>
+            ) : (
+              <p className="max-w-[34ch] text-lead text-pretty">
+                VIE finds the objects in your photo, counts them and shows where each one is.
+              </p>
             )}
           </div>
-          <button
-            type="button"
-            aria-disabled={!canAnalyze}
-            onClick={() => void analyze()}
-            className="mt-4 min-h-12 w-full cursor-pointer rounded-control border border-transparent bg-ink px-4 font-semibold text-ground transition-[background-color,translate] duration-150 not-aria-disabled:hover:bg-ink-soft not-aria-disabled:active:translate-y-px aria-disabled:cursor-default aria-disabled:bg-idle-band aria-disabled:text-ink-soft"
-          >
-            Analyze
-          </button>
-          <Progress step={step} />
-          <div role="alert">{failure !== null && <Failure text={failure} />}</div>
+          {file && <PhotoGoes id={goesId} chosen={chosen} state={aiState} />}
+          <div className="flex flex-wrap gap-2.5">
+            {file && (
+              <Button
+                tone="solid"
+                size="large"
+                blocked={!canAnalyze}
+                aria-describedby={goesId}
+                onClick={() => void analyze()}
+                className="max-sm:w-full"
+              >
+                Analyze
+              </Button>
+            )}
+            <FileButton
+              label={file ? "Change photo" : "Choose photo"}
+              tone={file ? "outline" : "solid"}
+              size="large"
+              {...(!file && { icon: "photo" as const })}
+              disabled={isRunning}
+              onFiles={choosePhoto}
+              className="max-sm:grow max-sm:px-[min(0.75rem,3vw)]"
+            />
+            {/* Some Android phones offer only the gallery on the other button. */}
+            <FileButton
+              label="Take photo"
+              capture
+              size="large"
+              disabled={isRunning}
+              onFiles={choosePhoto}
+              className="max-sm:grow max-sm:px-[min(0.75rem,3vw)] not-pointer-coarse:hidden"
+            />
+          </div>
+          {!file && (
+            <p className="max-w-[38ch] text-small text-pretty">
+              <span className="pointer-coarse:hidden">Or drop or paste one here. </span>
+              JPEG, PNG, WebP or HEIC, up to 20&nbsp;MB.
+            </p>
+          )}
+          <div>
+            <Progress step={step} />
+            <div role="alert">
+              {/* A new key makes a screen reader read the same words again for the next file. */}
+              {photoProblem && (
+                <Notice key={photoProblem.at} tone="bad">
+                  {photoProblem.text}
+                </Notice>
+              )}
+            </div>
+            <div role="alert">{failure !== null && <Notice tone="bad">{failure}</Notice>}</div>
+          </div>
+        </div>
+        <div role="status" className="h-72 self-center md:h-116">
+          {file ? (
+            // A new file starts again with a new picture.
+            <PhotoStage key={`${file.name} ${file.size} ${file.lastModified}`} photo={file} />
+          ) : (
+            <ExampleStage analyses={analyses} />
+          )}
+        </div>
+      </section>
+
+      <div>
+        <AiPicker
+          id={AI_SECTION}
+          items={items}
+          chosen={chosen}
+          state={aiState}
+          disabled={isRunning}
+          onChoose={choose}
+        />
+        <div role="alert">
+          {saveProblem !== null && (
+            <Notice tone="bad" className="mt-3">
+              {`VIE did not save this choice for the next photos. ${saveProblem}`}
+            </Notice>
+          )}
         </div>
       </div>
-    </main>
+
+      <LatestPhotos analyses={analyses} />
+    </div>
+  );
+}
+
+/** Next to the button that sends the photo, so nobody has to look for it. */
+function PhotoGoes({ id, chosen, state }: { id: string; chosen: AiModel | null; state: AiState }) {
+  return (
+    <div id={id} className="grid gap-1">
+      {chosen && (
+        <p className="flex items-start gap-2.5">
+          <Icon name={chosen.ai === "local" ? "laptop" : "cloud"} className="mt-0.5 size-5.5" />
+          <span className="min-w-0 wrap-anywhere">
+            {whereThePhotoGoes(chosen.ai, chosen.platform_name)}
+          </span>
+        </p>
+      )}
+      {state.name === "problem" && (
+        <p>
+          VIE cannot analyze it yet.{" "}
+          <a href={`#${AI_SECTION}`} className={TEXT_LINK}>
+            See why
+          </a>
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -120,7 +217,7 @@ export function Playground() {
 function Progress({ step }: { step: Step | null }) {
   const percent = step?.name === "uploading" ? Math.floor(step.share * 100) : null;
   return (
-    <div className={step ? "pt-4" : ""}>
+    <div>
       <div className="flex justify-between gap-4">
         <p role="status">{step && STEP_WORDS[step.name]}</p>
         {percent !== null && (
@@ -134,13 +231,9 @@ function Progress({ step }: { step: Step | null }) {
           aria-label="Upload"
           max={100}
           value={percent}
-          className="mt-2 block h-2 w-full appearance-none overflow-hidden rounded-full border-0 bg-line [&::-moz-progress-bar]:bg-ok [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-ok"
+          className="mt-2 block h-2 w-full appearance-none overflow-hidden rounded-full border-0 bg-line [&::-moz-progress-bar]:bg-signal [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-signal"
         />
       )}
     </div>
   );
-}
-
-function Failure({ text }: { text: string }) {
-  return <p className="mt-4 rounded-control bg-bad-band p-4 text-bad-ink wrap-anywhere">{text}</p>;
 }

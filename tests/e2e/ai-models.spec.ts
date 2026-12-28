@@ -29,6 +29,14 @@ const GROQ: AiModel = {
   has_key: true,
   is_active: false,
 };
+const GEMINI: AiModel = {
+  ...GROQ,
+  id: "0199a000-0000-7000-8000-0000000000c3",
+  platform: "gemini",
+  platform_name: "Google Gemini",
+  model: "gemini-flash-latest",
+  model_name: "gemini-flash-latest",
+};
 const PLATFORMS: AiModelsResponse["platforms"] = [
   {
     id: "groq",
@@ -100,6 +108,9 @@ async function fakeCore(page: Page, ...ais: AiModel[]) {
   return core;
 }
 
+const cards = (page: Page) =>
+  page.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 2 }) });
+
 const row = (page: Page, name: string) =>
   page.getByRole("listitem").filter({ has: page.getByRole("heading", { name }) });
 
@@ -141,8 +152,14 @@ test("adds an AI with a key, and uses it", async ({ page }) => {
   await groq.getByRole("button", { name: /^Use this/ }).click();
   await expect(groq).toContainText("In use");
   await expect(row(page, "Local AI")).not.toContainText("In use");
+  // It moved to the first place, and the keyboard moved with it.
+  await expect(page.getByRole("listitem").filter({ hasText: "In use" })).toHaveCount(1);
+  await expect(cards(page).first()).toContainText("Groq");
+  await expect(groq.getByRole("heading")).toBeFocused();
+  await expect(groq.getByRole("heading")).toBeInViewport();
   await page.reload();
   await expect(groq).toContainText("In use");
+  await expect(cards(page).first()).toContainText("Groq");
 
   // The key was only in what the page sent, never in an address or in the browser.
   expect(core.addresses.filter((address) => address.includes(KEY))).toEqual([]);
@@ -171,14 +188,36 @@ test("deletes an AI with only the keyboard", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^Delete AI/ })).toBeHidden();
 });
 
+test("draws where the photo goes, and says nothing twice to a screen reader", async ({ page }) => {
+  await fakeCore(page, LOCAL, GROQ);
+  await page.goto("/ai-models");
+  await expect(row(page, "Local AI").getByText("This computer", { exact: true })).toBeVisible();
+  await expect(row(page, "Groq").getByText("Your photo")).toBeVisible();
+  const heard = await page.getByRole("main").ariaSnapshot();
+  expect(heard).toContain("Sends the photo to Groq.");
+  expect(heard).not.toContain("Your photo");
+  expect(heard).not.toMatch(/This computer/);
+
+  // Longer than 5 seconds would need a button to stop it.
+  const motion = await page.evaluate(() =>
+    document
+      .getAnimations()
+      .filter((animation) => (animation as CSSAnimation).animationName === "travel")
+      .map((animation) => Number(animation.effect?.getComputedTiming().endTime)),
+  );
+  expect(motion).toHaveLength(2);
+  expect(Math.max(...motion)).toBeLessThanOrEqual(5_000);
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`is accessible and fits a very small screen in ${colorScheme} mode`, async ({ page }) => {
-    await fakeCore(page, LOCAL, {
+    const groqWithoutKey: AiModel = {
       ...GROQ,
       has_key: false,
       available: false,
       unavailable_reason: "no_key",
-    });
+    };
+    await fakeCore(page, LOCAL, groqWithoutKey, GEMINI);
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto("/ai-models");

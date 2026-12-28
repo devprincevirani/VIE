@@ -1,8 +1,8 @@
 import { type DependencyName } from "@vie/contracts";
 import { type Step, VIE } from "../../lib/where-vie-runs";
+import type { Tone } from "../../ui/notice";
 import { type StatusResult, TIME_LIMIT_MS } from "./check-status";
 
-export type Tone = "ok" | "warn" | "bad" | "idle";
 export type PartState = "working" | "failed" | "unknown" | "checking";
 type PartId = "web" | "core" | DependencyName;
 
@@ -92,7 +92,7 @@ export function describeStatus(result: StatusResult | null): StatusView {
       return {
         tone: "idle",
         headline: "This device is offline",
-        detail: "VIE may still be working. Reconnect to the network and this page checks again.",
+        detail: "VIE may still be working. Reconnect to the network, then press Check now.",
         steps: [],
         parts: listParts(everyPart("unknown")),
         requestId: null,

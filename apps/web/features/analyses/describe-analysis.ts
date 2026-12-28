@@ -52,7 +52,7 @@ export function describeAnalysis(analysis: Analysis, image: Image | null): Headi
         return {
           tone: "idle",
           title: "Nothing found",
-          detail: "The AI saw no objects from the renovation list in this photo.",
+          detail: "The AI saw no objects from its list in this photo.",
         };
       }
       return {
@@ -90,3 +90,12 @@ export function formatSeconds(seconds: number): string {
   if (seconds < 60) return `${seconds} s`;
   return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 }
+
+/** It can still get a result, so a list looks for news. */
+export const isWaiting = (analysis: Pick<Analysis, "status">): boolean => !isFinished(analysis);
+
+const day = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
+
+/** The day in words, for the title above the photos of that day. */
+export const dayOf = ({ created_at }: Pick<Analysis, "created_at">): string =>
+  day.format(new Date(created_at));

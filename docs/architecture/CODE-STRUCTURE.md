@@ -1,6 +1,6 @@
 # Code structure
 
-Where code goes inside a service, and which design patterns VIE uses. How the services fit together is in [Architecture](ARCHITECTURE.md).
+Where code goes inside a service and the web app, and which design patterns VIE uses. How the services fit together is in [Architecture](ARCHITECTURE.md).
 
 **Status:** built. Good examples are `analyses` in Core, `images` in Image and `executions` in AI.
 
@@ -30,6 +30,27 @@ services/core/src/modules/analyses/
 - Tests sit next to the file they test. Rules need no database, so their tests are fast.
 - AI provider code goes in `services/ai/src/adapters/`. Code that several services need goes in `packages/`.
 
+## The shape of the web app
+
+```text
+apps/web/
+├── screens/     one file for each page
+├── kit/         describes a page, and has the blocks and the menu
+├── features/    parts for one subject, such as analyses
+├── ui/          parts that every page uses, such as buttons
+├── lib/         requests to Core
+└── app/         the frame around each page, colors, and pages with an ID in the address
+```
+
+| Folder | May use |
+|---|---|
+| `ui/` | `lib/` |
+| `kit/` | `ui/`, `lib/` |
+| `features/` | `kit/`, `ui/`, `lib/` |
+| `screens/` | `features/`, `kit/`, `ui/`, `lib/` |
+
+`kit/screens.ts` finds the page files by itself, so a new page needs no other change. How to add one, and what each part is for, is in [Design](../DESIGN.md).
+
 ## What is checked
 
 `pnpm check` fails when:
@@ -40,6 +61,8 @@ services/core/src/modules/analyses/
 | `modules-use-public-functions` | Importing another module's private files |
 | `rules-stay-pure` | `rules/` using a database, a framework or another folder |
 | `use-cases-do-not-use-entry-points` | `use-cases/` using `http/` or `messages/` |
+| `shared-parts-know-no-page` | `ui/` in the web app using `kit/`, `features/`, `screens/` or `app/` |
+| `blocks-know-no-feature` | `kit/` in the web app using `features/` or `app/` |
 | `provider-libraries-only-in-adapters` | AI and hosting libraries outside adapters |
 | `queue-library-only-in-infrastructure` | BullMQ outside `packages/infrastructure` |
 

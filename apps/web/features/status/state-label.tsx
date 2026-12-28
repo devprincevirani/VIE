@@ -1,30 +1,31 @@
+import { Badge, type Tone } from "../../ui/notice";
 import { type PartState } from "./describe-status";
 
 /** Each state has its own word and shape, so the color is never needed to read it. */
-const STATES: Record<PartState, { word: string; color: string; shape: React.ReactNode }> = {
+const STATES: Record<PartState, { word: string; tone: Tone; shape: React.ReactNode }> = {
   working: {
     word: "Working",
-    color: "text-ok",
+    tone: "ok",
     shape: (
       <>
         <circle cx="10" cy="10" r="9" fill="currentColor" />
-        <path d="m5.75 10.25 3 3 5.5-6.25" className="stroke-ground" />
+        <path d="m5.75 10.25 3 3 5.5-6.25" className="stroke-ok-band" />
       </>
     ),
   },
   failed: {
     word: "Not working",
-    color: "text-bad",
+    tone: "bad",
     shape: (
       <>
         <path d="M6.5 1h7L19 6.5v7L13.5 19h-7L1 13.5v-7z" fill="currentColor" />
-        <path d="m6.75 6.75 6.5 6.5m0-6.5-6.5 6.5" className="stroke-ground" />
+        <path d="m6.75 6.75 6.5 6.5m0-6.5-6.5 6.5" className="stroke-bad-band" />
       </>
     ),
   },
   unknown: {
     word: "Unknown",
-    color: "text-ink-soft",
+    tone: "idle",
     shape: (
       <>
         <circle cx="10" cy="10" r="8" stroke="currentColor" />
@@ -37,18 +38,18 @@ const STATES: Record<PartState, { word: string; color: string; shape: React.Reac
   },
   checking: {
     word: "Checking",
-    color: "text-ink-soft",
+    tone: "idle",
     shape: <circle cx="10" cy="10" r="8" stroke="currentColor" strokeDasharray="2.4 3.88" />,
   },
 };
 
 export function StateLabel({ state }: { state: PartState }) {
-  const { word, color, shape } = STATES[state];
+  const { word, tone, shape } = STATES[state];
   return (
-    <span className={`inline-flex items-baseline gap-2 font-semibold whitespace-nowrap ${color}`}>
+    <Badge tone={tone}>
       <svg
         viewBox="0 0 20 20"
-        className="size-5 shrink-0 self-center"
+        className="size-4 shrink-0"
         fill="none"
         strokeWidth="2"
         strokeLinecap="round"
@@ -58,6 +59,6 @@ export function StateLabel({ state }: { state: PartState }) {
         {shape}
       </svg>
       <span>{word}</span>
-    </span>
+    </Badge>
   );
 }

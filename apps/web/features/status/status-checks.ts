@@ -1,7 +1,5 @@
 import { checkStatus, type StatusResult } from "./check-status";
 
-export const REPEAT_AFTER_MS = 5_000;
-
 export interface FinishedCheck {
   result: StatusResult;
   finishedAt: Date;
@@ -13,15 +11,11 @@ export interface StatusChecks {
   stop: () => void;
 }
 
-/**
- * Checks now, and again a few seconds after each check ends, so two checks never overlap.
- * Pauses while the tab is hidden, and checks at once when it is shown again.
- */
+/** Checks once now, and after that only when a person asks. Two checks never overlap. */
 export function startStatusChecks(onFinished: (check: FinishedCheck) => void): StatusChecks {
   const stopped = new AbortController();
   const { signal } = stopped;
   let running: Promise<void> | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
 
   const check = async () => {
     try {
@@ -31,30 +25,14 @@ export function startStatusChecks(onFinished: (check: FinishedCheck) => void): S
       if (!signal.aborted) throw error;
     } finally {
       running = null;
-      if (!signal.aborted && !document.hidden)
-        timer = setTimeout(checkInBackground, REPEAT_AFTER_MS);
     }
   };
-  const checkNow = () => {
-    clearTimeout(timer);
-    running ??= check();
-    return running;
-  };
-  const checkInBackground = () => void checkNow();
-  const pauseOrCheck = () => {
-    clearTimeout(timer);
-    if (!document.hidden) checkInBackground();
-  };
-
-  document.addEventListener("visibilitychange", pauseOrCheck, { signal });
-  window.addEventListener("online", pauseOrCheck, { signal });
-  window.addEventListener("offline", pauseOrCheck, { signal });
-  pauseOrCheck();
+  const checkNow = () => (running ??= check());
+  void checkNow();
 
   return {
     checkNow,
     stop: () => {
-      clearTimeout(timer);
       stopped.abort();
     },
   };

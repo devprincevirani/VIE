@@ -3,5 +3,9 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [react()],
-  test: { name: "web", environment: "jsdom", include: ["{app,features,lib}/**/*.test.{ts,tsx}"] },
+  test: {
+    name: "web",
+    environment: "jsdom",
+    include: ["{app,features,kit,lib,ui}/**/*.test.{ts,tsx}"],
+  },
 });

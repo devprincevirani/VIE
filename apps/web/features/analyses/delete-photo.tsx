@@ -1,4 +1,4 @@
-import { DeleteButton } from "../../lib/delete-button";
+import { DeleteButton } from "../../ui/delete-button";
 
 export function DeletePhoto({ imageId, onDeleted }: { imageId: string; onDeleted: () => void }) {
   return (

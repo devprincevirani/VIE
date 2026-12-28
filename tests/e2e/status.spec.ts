@@ -40,6 +40,13 @@ test("shows that every part works", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test("shows the answer and every part on one screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openWorkingPage(page);
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  expect(height).toBeLessThanOrEqual(900);
+});
+
 test("shows the request ID that Core used", async ({ page }) => {
   const sent = new Set<string | null>();
   page.on("response", async (response) => {
@@ -52,18 +59,28 @@ test("shows the request ID that Core used", async ({ page }) => {
   await expect.poll(() => [...sent]).toContain(shown);
 });
 
-test("checks again by itself", async ({ page }) => {
+test("does not check again by itself", async ({ page }) => {
   await openWorkingPage(page);
-  const again = await page.waitForResponse(isStatusAnswer, { timeout: 15_000 });
-  expect(again.status()).toBe(200);
+  let checks = 0;
+  page.on("request", (request) => {
+    if (isStatusAnswer(request)) checks += 1;
+  });
+  await page.waitForTimeout(7_000);
+  expect(checks).toBe(0);
 });
 
 test("can check now with only the keyboard", async ({ page }) => {
   await openWorkingPage(page);
-  // The header comes first: VIE, Analyze, History, AI models and Status.
-  for (let link = 0; link < 5; link += 1) await page.keyboard.press("Tab");
+  // The header comes first: VIE, light or dark, Analyze, History, AI models and Status.
+  for (let stop = 0; stop < 6; stop += 1) await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Status" })).toBeFocused();
   await page.keyboard.press("Tab");
+  // `pnpm dev` has one more page at the end of the menu.
+  const parts = page.getByRole("link", { name: "Parts" });
+  if ((await parts.count()) > 0) {
+    await expect(parts).toBeFocused();
+    await page.keyboard.press("Tab");
+  }
   await expect(page.getByRole("button", { name: "Check now" })).toBeFocused();
 
   const answered = page.waitForResponse(isStatusAnswer, { timeout: 2_000 });

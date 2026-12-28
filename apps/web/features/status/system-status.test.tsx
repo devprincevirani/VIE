@@ -1,9 +1,8 @@
 import { type DependencyName, type StatusResponse } from "@vie/contracts";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Tone } from "../../ui/notice";
 import { TIME_LIMIT_MS } from "./check-status";
-import { type Tone } from "./describe-status";
-import { REPEAT_AFTER_MS } from "./status-checks";
 import { SystemStatus } from "./system-status";
 
 type Reply = () => Promise<Response>;
@@ -14,7 +13,6 @@ const NO_CONNECTION: Reply = () => Promise.reject(new TypeError("Failed to fetch
 let reply: Reply;
 let running: number;
 let mostAtOnce: number;
-let hidden: boolean;
 
 const fetchMock = vi.fn((_path: string, { signal }: { signal: AbortSignal }) => {
   running += 1;
@@ -32,11 +30,9 @@ const fetchMock = vi.fn((_path: string, { signal }: { signal: AbortSignal }) => 
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("fetch", fetchMock);
-  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
   reply = json(answer());
   running = 0;
   mostAtOnce = 0;
-  hidden = false;
 });
 
 afterEach(() => {
@@ -54,7 +50,7 @@ describe("what the page shows", () => {
 
     expectVerdict("Checking VIE");
     expectParts("Checking");
-    expect(screen.getByText("First check is running")).toBeTruthy();
+    expect(screen.getByText("First check is running.")).toBeTruthy();
   });
 
   it("shows that everything works, with times and the request ID", async () => {
@@ -67,6 +63,7 @@ describe("what the page shows", () => {
     // Core measures the parts that it uses.
     expect(within(part("Core")).queryByText(/^Answered in/)).toBeNull();
     expect(within(part("Web app")).queryByText(/^Answered in/)).toBeNull();
+    expect(screen.getByText(/A full bar is 1 second or more/)).toBeTruthy();
     expect(screen.getByText("req-1")).toBeTruthy();
     expect(screen.getByText(/^Last checked/).querySelector("time")).not.toBeNull();
     expect(screen.queryByRole("heading", { name: "What to do" })).toBeNull();
@@ -111,6 +108,8 @@ describe("what the page shows", () => {
 
     expectVerdict(headline, "bad");
     expectParts("Unknown", { "Web app": "Working", Core: "Not working" });
+    // Nothing was measured, so there is no bar to explain.
+    expect(screen.queryByText(/A full bar/)).toBeNull();
     // The web app answered, so VIE still runs in Terminal and must stop before it starts again.
     expect(screen.getByText(/stop VIE with Control\+C, then run/)).toBeTruthy();
     expect(screen.getByText("pnpm dev")).toBeTruthy();
@@ -153,17 +152,17 @@ describe("what the page shows", () => {
     expectParts("Unknown", { "Web app": "Not working" });
   });
 
-  it("says the device is offline, and checks at once when it is back", async () => {
+  it("says the device is offline, and how to check again", async () => {
     const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     reply = NO_CONNECTION;
     await open();
     expectVerdict("This device is offline", "idle");
+    expect(screen.getByText(/then press Check now/)).toBeTruthy();
     expectParts("Unknown");
 
     onLine.mockReturnValue(true);
     reply = json(answer());
-    fireEvent(window, new Event("online"));
-    await wait(0);
+    await checkNow();
     expectVerdict("Everything is working");
   });
 
@@ -181,91 +180,58 @@ describe("when it checks", () => {
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ cache: "no-store" });
   });
 
-  it("checks at once when the network is lost", async () => {
-    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  it("checks once when it opens, and never by itself after that", async () => {
     await open();
-
-    onLine.mockReturnValue(false);
-    reply = NO_CONNECTION;
-    fireEvent(window, new Event("offline"));
-    await wait(0);
-    expectVerdict("This device is offline", "idle");
-  });
-
-  it("repeats by itself, and shows a failure and the recovery", async () => {
-    await open();
-    reply = json(answer(["database"]));
-    await wait(REPEAT_AFTER_MS - 1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    await wait(1);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fireEvent(document, new Event("visibilitychange"));
+    fireEvent(window, new Event("offline"));
+    fireEvent(window, new Event("online"));
+    await wait(60 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a failure and the recovery when the button is pressed", async () => {
+    await open();
+    reply = json(answer(["database"]));
+    await checkNow();
     expectVerdict("PostgreSQL is not working");
 
     reply = json(answer());
-    await wait(REPEAT_AFTER_MS);
+    await checkNow();
     expectVerdict("Everything is working");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the last result on screen while it checks again", async () => {
     await open();
     reply = NEVER_ANSWERS;
-    await wait(REPEAT_AFTER_MS + 1_000);
+    fireEvent.click(checkNowButton());
+    await wait(1_000);
 
     expect(running).toBe(1);
     expectVerdict("Everything is working");
     expectParts("Working");
-    expect(screen.getByRole("button", { name: "Check now" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Checking…" })).toBeTruthy();
   });
 
   it("never runs two checks at the same time", async () => {
     reply = NEVER_ANSWERS;
     await open();
-    fireEvent.click(checkNowButton());
-    fireEvent(window, new Event("online"));
-    fireEvent(document, new Event("visibilitychange"));
-    await wait(60_000);
+    const button = checkNowButton();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await wait(TIME_LIMIT_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    expect(fetchMock.mock.calls.length).toBeGreaterThan(3);
+    fireEvent.click(checkNowButton());
+    await wait(TIME_LIMIT_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(mostAtOnce).toBe(1);
   });
 
-  it("pauses while the tab is hidden, and checks at once when it is shown", async () => {
+  it("shows on the button that it is checking", async () => {
     await open();
-    setHidden(true);
-    await wait(60_000);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    setHidden(false);
-    await wait(0);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    await wait(REPEAT_AFTER_MS);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-  });
-
-  it("does not start again when a check ends after the tab was hidden", async () => {
-    reply = () => new Promise((resolve) => setTimeout(resolve, 1_000)).then(json(answer()));
-    await open();
-    setHidden(true);
-    await wait(60_000);
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expectVerdict("Everything is working");
-  });
-
-  it("waits to be seen when it opens in a hidden tab", async () => {
-    hidden = true;
-    await open();
-    expect(fetchMock).not.toHaveBeenCalled();
-
-    setHidden(false);
-    await wait(0);
-    expectVerdict("Everything is working");
-  });
-
-  it("checks when the button is pressed, and starts the wait again", async () => {
-    await open();
-    await wait(REPEAT_AFTER_MS - 1_000);
     reply = json(answer(["redis"]));
 
     fireEvent.click(checkNowButton());
@@ -276,7 +242,7 @@ describe("when it checks", () => {
     expect(busy.getAttribute("aria-disabled")).toBe("true");
 
     await wait(1_000);
-    expect(checkNowButton().getAttribute("aria-disabled")).toBe("false");
+    expect(checkNowButton().hasAttribute("aria-disabled")).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -298,15 +264,15 @@ describe("what a screen reader hears", () => {
     expect(screen.getByRole("status").getAttribute("aria-atomic")).toBe("true");
     const changes = watchForChanges(screen.getByRole("status"));
 
-    await wait(REPEAT_AFTER_MS * 3);
+    for (let press = 0; press < 3; press += 1) await checkNow();
     expect(screen.getByText("req-4")).toBeTruthy();
     expect(changes()).toBe(0);
 
     reply = json(answer(["database"]));
-    await wait(REPEAT_AFTER_MS);
+    await checkNow();
     expect(changes()).toBeGreaterThan(0);
 
-    await wait(REPEAT_AFTER_MS * 3);
+    await checkNow();
     expect(changes()).toBe(0);
   });
 
@@ -362,9 +328,10 @@ async function wait(milliseconds: number) {
   await act(() => vi.advanceTimersByTimeAsync(milliseconds));
 }
 
-function setHidden(value: boolean) {
-  hidden = value;
-  fireEvent(document, new Event("visibilitychange"));
+/** Presses the button, and waits until it can be pressed again. */
+async function checkNow() {
+  fireEvent.click(checkNowButton());
+  await wait(1_000);
 }
 
 function expectVerdict(headline: string, tone?: Tone) {

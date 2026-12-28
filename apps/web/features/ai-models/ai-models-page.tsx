@@ -4,10 +4,14 @@ import { type AiModel, aiModelSchema, type AiPlatform } from "@vie/contracts";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ApiError, sendJson } from "../../lib/api";
-import { OUTLINE_BUTTON, SOLID_BUTTON } from "../../lib/buttons";
-import { DeleteButton } from "../../lib/delete-button";
+import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
+import { DeleteButton } from "../../ui/delete-button";
+import { Badge, Notice } from "../../ui/notice";
+import { Loading, PageTitle } from "../../ui/page";
 import { AiForm } from "./ai-form";
 import { describeAiProblem, fullName, isBuiltIn, whereThePhotoGoes } from "./describe-ai";
+import { PhotoPath } from "./photo-path";
 import { useAiModels, useRepeat } from "./use-ai-models";
 
 export function AiModelsPage() {
@@ -24,13 +28,13 @@ export function AiModelsPage() {
   );
   useRepeat(problem !== null || canRecover === true, askAgain);
 
-  /** Shows the new list and says what happened. The keyboard goes on at the row that changed. */
-  const show = (text: string, update: (items: AiModel[]) => AiModel[], row: AiModel | null) => {
+  /** Shows the new list and says what happened. The keyboard goes on at the card that changed. */
+  const show = (text: string, update: (items: AiModel[]) => AiModel[], changed: AiModel | null) => {
     flushSync(() => {
       change(update);
       setNotice(text);
     });
-    const target = row ? document.getElementById(rowId(row)) : noticeBox.current;
+    const target = changed ? document.getElementById(titleId(changed)) : noticeBox.current;
     target?.focus();
     void askAgain();
   };
@@ -45,31 +49,71 @@ export function AiModelsPage() {
     );
   };
 
+  // After adding one, the next step is "Use this" in the list.
+  const newestWaits = answer?.items.some(({ id, is_active }) => id === newest && !is_active);
+
   return (
-    <main className="mx-auto max-w-page px-5 pt-4 pb-12 sm:px-8 sm:pt-8">
-      <h1 className="text-title font-bold">AI models</h1>
-      <p className="pt-1 pb-6 text-ink-soft">
-        Add an AI from any platform, and choose which one looks at your new photos.
-      </p>
+    <div>
+      <PageTitle
+        title="AI models"
+        intro="Choose which AI looks at your new photos, and see where they go."
+      >
+        {answer && !isAdding && (
+          <Button
+            ref={addButton}
+            tone={newestWaits ? "outline" : "solid"}
+            icon="plus"
+            onClick={() => {
+              setNotice(null);
+              setIsAdding(true);
+            }}
+          >
+            Add AI
+          </Button>
+        )}
+      </PageTitle>
 
       <div ref={noticeBox} role="status" tabIndex={-1} className="rounded-control">
         {notice !== null && (
-          <p className="mb-6 rounded-control bg-ok-band p-4 text-ok-ink wrap-anywhere">{notice}</p>
+          <Notice tone="ok" className="mb-5">
+            {notice}
+          </Notice>
         )}
-        {answer === null && problem === null && <p>Loading…</p>}
       </div>
+      {answer === null && problem === null && <Loading />}
       {problem !== null && (
-        <p role="alert" className="pb-6 text-bad">
+        <p role="alert" className="pb-5 text-bad">
           {problem} Trying again.
         </p>
       )}
 
+      {answer && isAdding && (
+        <section aria-labelledby="add-ai" className="pb-4">
+          <Card className="p-5 sm:p-7">
+            <h2 id="add-ai" className="pb-4 text-title font-bold">
+              Add AI
+            </h2>
+            <AiForm
+              platforms={answer.platforms}
+              ai={null}
+              onSaved={added}
+              onCancel={() => {
+                flushSync(() => {
+                  setIsAdding(false);
+                });
+                addButton.current?.focus();
+              }}
+            />
+          </Card>
+        </section>
+      )}
+
       {answer && (
-        <>
-          <ul role="list" className="border-t border-line">
-            {answer.items.map((ai) => (
-              <Row
-                key={ai.id}
+        // While a form is open, the card next to it keeps its own height.
+        <ul role="list" className="grid grid-cols-1 gap-4 has-[form]:items-start md:grid-cols-2">
+          {inUseFirst(answer.items).map((ai) => (
+            <li key={ai.id} className={ai.is_active ? "md:col-span-2" : ""}>
+              <AiCard
                 ai={ai}
                 platforms={answer.platforms}
                 isNewest={ai.id === newest}
@@ -99,48 +143,20 @@ export function AiModelsPage() {
                 }}
                 onRefused={() => void askAgain()}
               />
-            ))}
-          </ul>
-          {isAdding ? (
-            <section aria-labelledby="add-ai" className="pt-8">
-              <h2 id="add-ai" className="pb-4 text-title font-bold">
-                Add AI
-              </h2>
-              <AiForm
-                platforms={answer.platforms}
-                ai={null}
-                onSaved={added}
-                onCancel={() => {
-                  flushSync(() => {
-                    setIsAdding(false);
-                  });
-                  addButton.current?.focus();
-                }}
-              />
-            </section>
-          ) : (
-            <button
-              ref={addButton}
-              type="button"
-              // After adding one, the next step is "Use this" in the list.
-              className={`mt-6 ${newest === null ? SOLID_BUTTON : OUTLINE_BUTTON}`}
-              onClick={() => {
-                setNotice(null);
-                setIsAdding(true);
-              }}
-            >
-              Add AI
-            </button>
-          )}
-        </>
+            </li>
+          ))}
+        </ul>
       )}
-    </main>
+    </div>
   );
 }
 
-const rowId = ({ id }: AiModel) => `ai-${id}`;
+const inUseFirst = (items: AiModel[]): AiModel[] =>
+  items.toSorted((a, b) => Number(b.is_active) - Number(a.is_active));
 
-interface RowProps {
+const titleId = ({ id }: AiModel) => `ai-${id}`;
+
+interface AiCardProps {
   ai: AiModel;
   platforms: AiPlatform[];
   /** Just added, so using it is the next step. */
@@ -152,7 +168,7 @@ interface RowProps {
   onRefused: () => void;
 }
 
-function Row({ ai, platforms, isNewest, onUsed, onChanged, onDeleted, onRefused }: RowProps) {
+function AiCard({ ai, platforms, isNewest, onUsed, onChanged, onDeleted, onRefused }: AiCardProps) {
   const [isChanging, setIsChanging] = useState(false);
   const [isSwitching, setIsSwitching] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -180,11 +196,22 @@ function Row({ ai, platforms, isNewest, onUsed, onChanged, onDeleted, onRefused 
   };
 
   return (
-    <li className="border-b border-line py-5">
-      <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
-        <div className="min-w-0 flex-1 basis-72 wrap-anywhere">
-          <h2 id={rowId(ai)} tabIndex={-1} className="rounded-code">
-            <span className="text-lead font-semibold">{ai.platform_name}</span>{" "}
+    <Card
+      className={`flex h-full flex-col ${ai.is_active ? "border-2 border-signal p-5 sm:p-7" : "p-5"}`}
+    >
+      <div
+        className={
+          ai.is_active
+            ? "grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-[1fr_1.1fr] md:items-center"
+            : "flex flex-1 flex-col justify-between gap-y-4"
+        }
+      >
+        <div className="min-w-0 wrap-anywhere">
+          {ai.is_active && <Badge tone="signal">In use</Badge>}
+          <h2 id={titleId(ai)} tabIndex={-1} className="rounded-code">
+            <span className={`font-bold ${ai.is_active ? "text-page" : "text-title"}`}>
+              {ai.platform_name}
+            </span>{" "}
             <span className="block">{ai.model_name}</span>
           </h2>
           <p className="text-ink-soft">{whereThePhotoGoes(ai.ai, ai.platform_name)}</p>
@@ -194,38 +221,48 @@ function Row({ ai, platforms, isNewest, onUsed, onChanged, onDeleted, onRefused 
             ai.is_active && <p className="text-ink-soft">To delete it, use another AI first.</p>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {ai.is_active ? (
-            <InUse />
-          ) : (
-            <button
-              type="button"
-              aria-disabled={isSwitching}
+        <PhotoPath ai={ai} />
+      </div>
+      <div role="status">
+        {problem && (
+          <Notice tone="warn" className="mt-4">
+            <strong className="font-semibold">{problem.title}</strong>{" "}
+            {ai.unavailable_reason === "no_key" ? 'Press "Change" to add one.' : problem.advice}
+          </Notice>
+        )}
+      </div>
+      {(canChange || !ai.is_active) && (
+        <div className="flex flex-wrap items-center gap-2 pt-4">
+          {!ai.is_active && (
+            <Button
+              tone={isNewest ? "solid" : "outline"}
+              blocked={isSwitching}
               onClick={() => void use()}
-              className={isNewest ? SOLID_BUTTON : OUTLINE_BUTTON}
             >
               {isSwitching ? "Changing…" : "Use this"}
               {label}
-            </button>
+            </Button>
           )}
           {canChange && (
-            <button
+            <Button
               ref={changeButton}
-              type="button"
+              tone="quiet"
+              // Alone in its row, its words start where the other words start.
+              className={ai.is_active ? "-ml-4" : ""}
               aria-expanded={isChanging}
               onClick={() => {
                 setIsChanging(!isChanging);
               }}
-              className={OUTLINE_BUTTON}
             >
               Change{label}
-            </button>
+            </Button>
           )}
           {canChange && !ai.is_active && (
             <DeleteButton
               thing="AI"
               name={fullName(ai)}
               path={`/api/v1/ai-models/${ai.id}`}
+              tone="quiet"
               onDeleted={onDeleted}
             >
               VIE deletes {fullName(ai)}
@@ -234,18 +271,10 @@ function Row({ ai, platforms, isNewest, onUsed, onChanged, onDeleted, onRefused 
             </DeleteButton>
           )}
         </div>
-      </div>
-      <div role="status">
-        {problem && (
-          <p className="mt-4 rounded-control bg-warn-band p-4 text-warn-ink wrap-anywhere">
-            <strong className="font-semibold">{problem.title}</strong>{" "}
-            {ai.unavailable_reason === "no_key" ? 'Press "Change" to add one.' : problem.advice}
-          </p>
-        )}
-      </div>
+      )}
       <div role="alert">{failure !== null && <p className="pt-3 text-bad">{failure}</p>}</div>
       {isChanging && (
-        <div className="pt-6">
+        <div className="mt-5 border-t border-line pt-5">
           <AiForm
             platforms={platforms}
             ai={ai}
@@ -260,24 +289,6 @@ function Row({ ai, platforms, isNewest, onUsed, onChanged, onDeleted, onRefused 
           />
         </div>
       )}
-    </li>
-  );
-}
-
-function InUse() {
-  return (
-    <span className="inline-flex min-h-11 items-center gap-2 pr-1 font-semibold text-ok">
-      <svg viewBox="0 0 20 20" className="size-5" fill="none" aria-hidden="true">
-        <circle cx="10" cy="10" r="9" fill="currentColor" />
-        <path
-          d="m5.75 10.25 3 3 5.5-6.25"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="stroke-ground"
-        />
-      </svg>
-      In use
-    </span>
+    </Card>
   );
 }

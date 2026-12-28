@@ -61,12 +61,25 @@ describe("the saved AIs", () => {
     expect(buttonsOf("Groq")).toEqual(["Use this", "Change", "Delete AI"]);
   });
 
+  it("draws where a photo goes only for the eyes, because the words already say it", async () => {
+    ais = [LOCAL, GROQ];
+    await open();
+    for (const [name, place] of [
+      ["Local AI", "This computer"],
+      ["Groq", "Groq"],
+    ] as const) {
+      const drawing = within(row(name)).getByText("Your photo").closest("[aria-hidden=true]");
+      expect(drawing?.textContent).toBe(`Your photo${place}`);
+    }
+  });
+
   it("does not offer to delete the one in use", async () => {
     ais = [
       { ...LOCAL, is_active: false },
       { ...GROQ, is_active: true },
     ];
     await open();
+    expect(names()).toEqual(["Groq", "Local AI"]);
     expect(buttonsOf("Local AI")).toEqual(["Use this"]);
     expect(buttonsOf("Groq")).toEqual(["Change"]);
     expect(row("Groq").textContent).toContain("To delete it, use another AI first.");
@@ -75,6 +88,7 @@ describe("the saved AIs", () => {
   it("uses another one", async () => {
     ais = [LOCAL, GROQ];
     await open();
+    expect(names()).toEqual(["Local AI", "Groq"]);
     await press("Use this");
     expect(requests).toContainEqual({
       address: "PUT /api/v1/ai-models/active",
@@ -83,8 +97,9 @@ describe("the saved AIs", () => {
     expect(screen.getAllByText("In use")).toHaveLength(1);
     expect(within(row("Groq")).getByText("In use")).toBeTruthy();
     expect(screen.getByText(/^VIE now uses Groq, qwen/)).toBeTruthy();
-    // The button is gone, so the keyboard goes on at its row.
-    expect(row("Groq").contains(document.activeElement)).toBe(true);
+    // The button is gone and the card moved to the first place, so the keyboard goes on there.
+    expect(names()).toEqual(["Groq", "Local AI"]);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^Groq/ }));
   });
 
   it("says why another one cannot be used now", async () => {
@@ -172,6 +187,11 @@ describe("adding an AI", () => {
     expect(screen.queryByRole("form")).toBeNull();
     expect(screen.getByText(/is saved\. Press "Use this"/)).toBeTruthy();
     expect(row("Groq").contains(document.activeElement)).toBe(true);
+    // One main action at a time: first "Use this", and "Add AI" again after it.
+    expect(isMainAction(/^Use this/)).toBe(true);
+    expect(isMainAction("Add AI")).toBe(false);
+    await press("Use this");
+    expect(isMainAction("Add AI")).toBe(true);
     expect(document.body.innerHTML).not.toContain(KEY);
     expect(window.location.href).not.toContain(KEY);
     expect(localStorage).toHaveLength(0);
@@ -389,6 +409,17 @@ function row(name: string): HTMLElement {
   const item = screen.getByRole("heading", { name: new RegExp(`^${name}`) }).closest("li");
   if (!item) throw new Error(`There is no row for ${name}.`);
   return item;
+}
+
+/** The platforms in the order of the page. */
+function names() {
+  return screen
+    .getAllByRole("listitem")
+    .map((item) => within(item).getByRole("heading").firstElementChild?.textContent);
+}
+
+function isMainAction(name: string | RegExp) {
+  return screen.getByRole("button", { name }).classList.contains("bg-signal");
 }
 
 function buttonsOf(name: string) {

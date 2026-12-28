@@ -10,9 +10,10 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ApiError, getJson, LONG_TIME_LIMIT_MS, sendJson } from "../../lib/api";
-import { OUTLINE_BUTTON, SOLID_BUTTON, TEXT_LINK } from "../../lib/buttons";
+import { Button, TEXT_LINK } from "../../ui/button";
+import { FormField, INPUT } from "../../ui/form-field";
+import { Notice } from "../../ui/notice";
 import { whereThePhotoGoes } from "./describe-ai";
-import { FormField, INPUT } from "./form-field";
 import { ModelField } from "./model-field";
 
 type FieldName = "platform" | "address" | "key" | "model";
@@ -317,14 +318,9 @@ export function AiForm({ platforms, ai, onSaved, onCancel }: AiFormProps) {
       {platform && (
         <>
           <div>
-            <button
-              type="button"
-              aria-disabled={work !== null}
-              onClick={() => void findModels()}
-              className={OUTLINE_BUTTON}
-            >
+            <Button blocked={work !== null} onClick={() => void findModels()}>
               Find models
-            </button>
+            </Button>
             <div role="status">
               {(work === "finding" || models !== null) && (
                 <p className="pt-2 text-small">
@@ -352,27 +348,20 @@ export function AiForm({ platforms, ai, onSaved, onCancel }: AiFormProps) {
       <div>
         <div role="alert">
           {errors.form !== undefined && (
-            <p className="mb-4 rounded-control bg-bad-band p-4 text-bad-ink wrap-anywhere">
+            <Notice tone="bad" className="mb-4">
               {errors.form}
-            </p>
+            </Notice>
           )}
         </div>
         <div className="flex flex-wrap gap-3">
           {platform && (
-            <button type="submit" aria-disabled={work !== null} className={SOLID_BUTTON}>
+            <Button type="submit" tone="solid" blocked={work !== null}>
               {isSaving ? "Saving…" : ai ? "Save changes" : "Save AI"}
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            aria-disabled={isSaving}
-            onClick={() => {
-              if (!isSaving) onCancel();
-            }}
-            className={OUTLINE_BUTTON}
-          >
+          <Button blocked={isSaving} onClick={onCancel}>
             Cancel
-          </button>
+          </Button>
         </div>
         <div role="status">
           {isSaving && (

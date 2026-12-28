@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { SiteHeader } from "../features/navigation/site-header";
+import { THEME_SCRIPT } from "../features/navigation/theme-script";
+import { makeMenu } from "../kit/screens";
 import "./globals.css";
 
 const atkinson = localFont({
@@ -16,16 +18,20 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#14191b" },
+    { media: "(prefers-color-scheme: light)", color: "#eef2f2" },
+    { media: "(prefers-color-scheme: dark)", color: "#0f1416" },
   ],
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={atkinson.variable}>
-      <body>
-        <SiteHeader />
+    // The script below adds an attribute that the server does not know.
+    <html lang="en" className={atkinson.variable} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
+      <body className="pb-18 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:pb-0">
+        <SiteHeader menu={makeMenu()} />
         {children}
       </body>
     </html>

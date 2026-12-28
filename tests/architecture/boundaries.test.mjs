@@ -33,6 +33,12 @@ describe("boundary rules", () => {
   it.each([
     ["no-imports-between-services", "services/core/src/uses-image.ts"],
     ["web-uses-only-contracts", "apps/web/uses-server.tsx"],
+    ["shared-parts-know-no-page", "apps/web/ui/uses-app.ts"],
+    ["shared-parts-know-no-page", "apps/web/ui/uses-feature.ts"],
+    ["shared-parts-know-no-page", "apps/web/ui/uses-kit.ts"],
+    ["shared-parts-know-no-page", "apps/web/ui/uses-screen.ts"],
+    ["blocks-know-no-feature", "apps/web/kit/uses-app.ts"],
+    ["blocks-know-no-feature", "apps/web/kit/uses-feature.ts"],
     ["packages-do-not-use-services", "packages/observability/src/uses-core.ts"],
     ["contracts-stay-small", "packages/contracts/src/uses-node.ts"],
     ["modules-use-public-functions", "services/core/src/modules/analyses/bad.ts"],

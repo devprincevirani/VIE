@@ -1,105 +1,97 @@
 "use client";
 
-import {
-  describeLatency,
-  describeStatus,
-  type Part,
-  type StatusView,
-  type Tone,
-} from "./describe-status";
 import { type Step } from "../../lib/where-vie-runs";
+import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
+import { Band } from "../../ui/notice";
+import { describeLatency, describeStatus, type Part } from "./describe-status";
 import { StateLabel } from "./state-label";
-import { REPEAT_AFTER_MS } from "./status-checks";
 import { useStatusChecks } from "./use-status-checks";
 
-const BANDS: Record<Tone, string> = {
-  ok: "bg-ok-band text-ok-ink",
-  warn: "bg-warn-band text-warn-ink",
-  bad: "bg-bad-band text-bad-ink",
-  idle: "bg-idle-band text-idle-ink",
-};
+/** The page explains the bars with this number: 1 second. */
+const FULL_BAR_MS = 1_000;
 
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
 
 export function SystemStatus() {
   const { last, askedToCheck, checkNow } = useStatusChecks();
   const view = describeStatus(last?.result ?? null);
+  const hasSteps = view.steps.length > 0;
 
   return (
-    <main>
-      <Verdict view={view} />
-
-      <section aria-labelledby="parts" className="mx-auto max-w-page px-5 py-10 sm:px-8 sm:py-14">
-        <div className="flex flex-wrap items-center gap-4 pb-6">
-          <div className="flex-1 basis-44">
-            <h2 id="parts" className="text-title font-bold">
-              What was checked
-            </h2>
-            <p className="flex flex-wrap gap-x-4 pt-1 text-small text-ink-soft tabular-nums">
+    <>
+      <Band tone={view.tone}>
+        <h1 className="pb-2 font-semibold">System status</h1>
+        <div className="grid grid-cols-1 gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+          {/*
+           * The answer to "is VIE working?". A screen reader hears it when its words change. A refresh
+           * with the same result changes nothing here, and stays silent.
+           */}
+          <div
+            role="status"
+            aria-atomic="true"
+            className={`grid grid-cols-1 gap-x-12 gap-y-6 ${hasSteps ? "lg:col-span-2 lg:grid-cols-[minmax(0,1fr)_24rem]" : ""}`}
+          >
+            <div>
+              <h2 className="max-w-[22ch] text-verdict font-bold text-balance wrap-break-word">
+                {view.headline}
+              </h2>
+              <p className="max-w-[56ch] pt-3 text-lead text-pretty">{view.detail}</p>
+            </div>
+            {hasSteps && <WhatToDo steps={view.steps} />}
+          </div>
+          <div
+            className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${hasSteps ? "" : "lg:flex-col lg:items-end"}`}
+          >
+            <Button blocked={askedToCheck} className="min-w-30" onClick={() => void checkNow()}>
+              {askedToCheck ? "Checking…" : "Check now"}
+            </Button>
+            <p className="text-small tabular-nums">
               {last ? (
-                <span>
+                <span className="inline-block">
                   Last checked{" "}
                   <time dateTime={last.finishedAt.toISOString()}>
                     {clock.format(last.finishedAt)}
                   </time>
+                  .
                 </span>
               ) : (
-                <span>First check is running</span>
+                <span className="inline-block">First check is running.</span>
               )}
-              <span>Repeats every {REPEAT_AFTER_MS / 1000} seconds</span>
             </p>
           </div>
-          <button
-            type="button"
-            aria-disabled={askedToCheck}
-            onClick={() => void checkNow()}
-            className="min-h-11 min-w-30 cursor-pointer rounded-control border border-transparent bg-ink px-4 font-semibold text-ground transition-[background-color,translate] duration-150 hover:bg-ink-soft active:translate-y-px aria-disabled:cursor-default aria-disabled:bg-ink-soft"
-          >
-            {askedToCheck ? "Checking…" : "Check now"}
-          </button>
         </div>
+      </Band>
 
-        <ul role="list" className="border-t border-line">
+      <section aria-labelledby="parts">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1 pb-3">
+          <h2 id="parts" className="text-title font-bold">
+            What was checked
+          </h2>
+          {view.parts.some(({ latencyMs }) => latencyMs !== null) && (
+            <p className="text-small text-ink-soft">
+              A shorter bar is a faster answer. A full bar is 1 second or more.
+            </p>
+          )}
+        </div>
+        <ul
+          role="list"
+          className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-3 sm:gap-4"
+        >
           {view.parts.map((part) => (
-            <PartRow key={part.id} part={part} />
+            <li key={part.id}>
+              <PartCard part={part} />
+            </li>
           ))}
         </ul>
-
         {view.requestId !== null && (
-          <p className="pt-6 text-small text-ink-soft">
+          <p className="pt-5 text-small text-ink-soft">
             Request ID for support:{" "}
             <code className="font-mono break-all select-all">{view.requestId}</code>
           </p>
         )}
       </section>
-    </main>
-  );
-}
-
-/**
- * The answer to "is VIE working?". It is a live region, so a screen reader hears it when its words
- * change. A refresh with the same result changes nothing here, and stays silent.
- */
-function Verdict({ view }: { view: StatusView }) {
-  return (
-    <div className={`transition-colors duration-200 ${BANDS[view.tone]}`}>
-      <div className="mx-auto max-w-page px-5 py-10 sm:px-8 sm:py-16">
-        <h1 className="pb-3 text-base font-semibold">System status</h1>
-        <div
-          role="status"
-          aria-atomic="true"
-          className="grid grid-cols-1 gap-x-16 gap-y-8 lg:grid-cols-[1fr_24rem]"
-        >
-          <div className="lg:last:col-span-2">
-            <h2 className="max-w-[16ch] text-verdict font-bold text-balance wrap-break-word">
-              {view.headline}
-            </h2>
-            <p className="max-w-[46ch] pt-4 text-lead text-pretty">{view.detail}</p>
-          </div>
-          {view.steps.length > 0 && <WhatToDo steps={view.steps} />}
-        </div>
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -114,7 +106,7 @@ function WhatToDo({ steps }: { steps: Step[] }) {
             {command !== undefined && (
               <>
                 {" "}
-                <code className="inline-block rounded-code bg-ground px-2 py-1 font-mono text-small text-ink select-all">
+                <code className="inline-block rounded-code bg-card px-2 py-1 font-mono text-small text-ink select-all">
                   {command}
                 </code>
               </>
@@ -126,17 +118,28 @@ function WhatToDo({ steps }: { steps: Step[] }) {
   );
 }
 
-function PartRow({ part }: { part: Part }) {
+function PartCard({ part: { name, state, purpose, latencyMs } }: { part: Part }) {
   return (
-    <li className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-line py-5 md:grid md:grid-cols-[8rem_9rem_1fr_auto]">
-      <h3 className="text-lead font-semibold">{part.name}</h3>
-      <StateLabel state={part.state} />
-      <p className="basis-full text-ink-soft">{part.purpose}</p>
-      {part.latencyMs !== null && (
-        <p className="basis-full text-small text-ink-soft tabular-nums">
-          {describeLatency(part.latencyMs)}
-        </p>
+    <Card className="flex h-full flex-col p-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-1.5">
+        <h3 className="text-lead font-semibold">{name}</h3>
+        <StateLabel state={state} />
+      </div>
+      <p className="text-ink-soft">{purpose}</p>
+      {latencyMs !== null && (
+        <div className="mt-auto pt-3">
+          {/* The words below say the same. */}
+          <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-code bg-idle-band">
+            <div
+              className="h-full min-w-1.5 rounded-code bg-ok"
+              style={{ width: `${Math.min(latencyMs / FULL_BAR_MS, 1) * 100}%` }}
+            />
+          </div>
+          <p className="pt-1.5 text-small text-ink-soft tabular-nums">
+            {describeLatency(latencyMs)}
+          </p>
+        </div>
       )}
-    </li>
+    </Card>
   );
 }

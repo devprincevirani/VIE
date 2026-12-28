@@ -1,7 +1,7 @@
 import { useId } from "react";
 
 export const INPUT =
-  "min-h-11 w-full rounded-control border border-ink-soft bg-ground px-3 aria-invalid:border-2 aria-invalid:border-bad disabled:opacity-60";
+  "min-h-11 w-full rounded-control border border-edge bg-card px-3 aria-invalid:border-2 aria-invalid:border-bad disabled:opacity-60";
 
 interface FormFieldProps {
   label: string;

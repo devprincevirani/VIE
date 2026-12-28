@@ -101,6 +101,12 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+  // A phone, so the photo is flat until a person chooses 3D.
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };
@@ -123,6 +129,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   requests.length = 0;
   push.mockClear();
   vi.unstubAllGlobals();
@@ -138,6 +145,10 @@ async function open() {
 
 const title = () => screen.getByRole("heading", { level: 1 }).textContent;
 const listed = () => screen.getAllByRole("listitem").map(({ textContent }) => textContent);
+const light = () => document.querySelector(".stage-light") !== null;
+const press = (name: string | RegExp) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+};
 const boxes = () => [...document.querySelectorAll<HTMLElement>("[data-box]")];
 
 describe("a finished analysis", () => {
@@ -189,6 +200,85 @@ describe("a finished analysis", () => {
   });
 });
 
+describe("the list and the data", () => {
+  const objects = [
+    object("door", 0.1, { condition: "worn" }),
+    object("sink", 0.3, { condition: "damaged" }),
+    object("wall", 0.5, { condition: "worn" }),
+  ];
+  beforeEach(() => {
+    answers.analysis = () => Response.json(analysis({}, objects));
+  });
+
+  it("shows only the objects with one attribute value, in the list and on the photo", async () => {
+    await open();
+    press("All 3");
+    press(/Sink/);
+    press(/Condition:\s*Worn 2/);
+    expect(listed()).toEqual(["1DoorCondition: Worn", "3WallCondition: Worn"]);
+    const faded = boxes().filter((box) => box.classList.contains("opacity-25"));
+    expect(faded.map((box) => box.dataset["box"])).toEqual(["2"]);
+
+    press("All 3");
+    expect(listed()).toHaveLength(3);
+  });
+
+  it("has no filters when no object has an attribute", async () => {
+    answers.analysis = () => Response.json(analysis({}, [object("door", 0.1)]));
+    await open();
+    expect(screen.queryByRole("group", { name: "Show only" })).toBeNull();
+  });
+
+  it("shows and copies the objects as other software gets them", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    await open();
+    press("Data");
+    const text = screen.getByRole("region", { name: "Objects as JSON" }).textContent;
+    expect(parse(text)).toEqual(objects);
+    press("Copy");
+    await wait(0);
+    expect(writeText).toHaveBeenCalledWith(text);
+    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+  });
+
+  it("says what to do when the browser does not let it copy", async () => {
+    vi.stubGlobal("navigator", {});
+    await open();
+    press("Data");
+    press("Copy");
+    await wait(0);
+    expect(screen.getByText(/The text is selected/)).toBeTruthy();
+    expect(window.getSelection()?.toString()).toContain('"label": "door"');
+  });
+});
+
+describe("the view", () => {
+  const view = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
+
+  it("is flat on a phone, and stays the way a person chose", async () => {
+    await open();
+    expect(view("Flat")).toBe("true");
+    expect(screen.queryByText(/not a real distance/)).toBeNull();
+    press("3D");
+    expect(screen.getByText(/not a real distance/)).toBeTruthy();
+
+    cleanup();
+    await open();
+    expect(view("3D")).toBe("true");
+  });
+
+  it("still changes when the browser blocks the storage", async () => {
+    const blocked = () => {
+      throw new Error("blocked");
+    };
+    vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked, clear() {} });
+    await open();
+    press("3D");
+    expect(view("3D")).toBe("true");
+  });
+});
+
 describe("a running analysis", () => {
   it("shows the photo and the time, then the result", async () => {
     answers.analysis = () =>
@@ -198,11 +288,27 @@ describe("a running analysis", () => {
     expect(screen.getByRole("img")).toBeTruthy();
     await wait(3_000);
     expect(screen.getByText("Time since you started: 3 s")).toBeTruthy();
+    expect(listed()).toEqual(["Photo ready, done", "Answer from Local AI", "Result"]);
+    expect(light()).toBe(true);
 
     answers.analysis = () => Response.json(analysis());
     await wait(ASK_AGAIN_AFTER_MS);
     expect(title()).toBe("1 object found");
     expect(screen.queryByText(/Time since you started/)).toBeNull();
+    expect(light()).toBe(false);
+  });
+
+  it("shows the stage without a photo until the photo is ready", async () => {
+    answers.analysis = () =>
+      Response.json(analysis({ status: "queued", finished_at: null, executions: [] }, []));
+    answers.image = () =>
+      Response.json(image({ status: "processing", display_url: null, width: null, height: null }));
+    await open();
+    expect(title()).toBe("Preparing the photo");
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(light()).toBe(false);
+    expect(document.querySelector(".stage")).toBeTruthy();
+    expect(document.querySelector("[aria-current=step]")?.textContent).toBe("Preparing the photo");
   });
 
   it("keeps what it shows while VIE does not answer, and goes on afterwards", async () => {
@@ -327,8 +433,8 @@ describe("the photo", () => {
     expect(document.activeElement?.textContent).toMatch(/^The photo was deleted/);
     expect(screen.queryByRole("img")).toBeNull();
     expect(listed()).toEqual(["1Sink"]);
-    // Nothing is left to choose or to delete.
-    expect(screen.queryByRole("button")).toBeNull();
+    // Nothing is left to show on the photo or to delete.
+    expect(screen.queryByRole("button", { name: /Sink|Delete/ })).toBeNull();
   });
 
   it("stays when it could not be deleted, and the question says why", async () => {

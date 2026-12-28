@@ -1,11 +1,12 @@
 "use client";
 
 import { type AiModel, type Analysis } from "@vie/contracts";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../../lib/api";
-import { OUTLINE_BUTTON, SOLID_BUTTON } from "../../lib/buttons";
+import { Button, ButtonLink } from "../../ui/button";
+import { Notice } from "../../ui/notice";
+import { Facts, PageTitle } from "../../ui/page";
 import { isBuiltIn } from "../ai-models/describe-ai";
 import { useAiModels, useRepeat } from "../ai-models/use-ai-models";
 import { AnnotatedPhoto } from "./annotated-photo";
@@ -19,14 +20,10 @@ import {
   numberObjects,
   secondsBetween,
 } from "./describe-analysis";
+import { type AttributeFilter, matches } from "./filter-objects";
 import { type AnalysisView, followAnalysis } from "./follow-analysis";
-import { ObjectList } from "./object-list";
-
-const BANDS: Record<Heading["tone"], string> = {
-  idle: "bg-idle-band text-idle-ink",
-  ok: "bg-ok-band text-ok-ink",
-  bad: "bg-bad-band text-bad-ink",
-};
+import { ObjectPanel } from "./object-panel";
+import { WaitingSteps } from "./waiting-steps";
 
 export function AnalysisPage({ id }: { id: string }) {
   const [view, setView] = useState<AnalysisView>({
@@ -37,6 +34,7 @@ export function AnalysisPage({ id }: { id: string }) {
     notFound: false,
   });
   const [selected, setSelected] = useState<number | null>(null);
+  const [filter, setFilter] = useState<AttributeFilter | null>(null);
   const [deletedHere, setDeletedHere] = useState(false);
 
   useEffect(() => {
@@ -48,73 +46,84 @@ export function AnalysisPage({ id }: { id: string }) {
   }, [id]);
 
   const { analysis, image, photoDeleted, problem, notFound } = view;
+  const heading = headingOf(view);
   const objects = analysis ? numberObjects(analysis) : [];
-  const finished = analysis !== null && isFinished(analysis);
+  const hasObjects = objects.length > 0;
+  const isWaiting = analysis !== null && !isFinished(analysis);
+  const photo = image?.status === "ready" ? image : null;
+  const hasPanel = hasObjects || isWaiting;
+
   const hidePhoto = () => {
     setDeletedHere(true);
+    setSelected(null);
     setView((before) => ({ ...before, image: null, photoDeleted: true }));
   };
+  const showOnly = (next: AttributeFilter | null) => {
+    setFilter(next);
+    setSelected(null);
+  };
+  const actions = (notFound || (analysis && !isWaiting)) && (
+    <>
+      {analysis?.status === "failed" && image && image.status !== "rejected" && (
+        <TryAgain analysis={analysis} imageId={image.id} />
+      )}
+      {analysis && image && <DeletePhoto imageId={image.id} onDeleted={hidePhoto} />}
+      <ButtonLink href="/" tone="solid" icon="plus">
+        Analyze another photo
+      </ButtonLink>
+    </>
+  );
+  const isBad = heading.tone === "bad";
 
   return (
-    <main>
-      <Band heading={headingOf(view)} analysis={analysis} />
-      <div className="mx-auto max-w-page px-5 py-8 sm:px-8 sm:py-10">
-        {problem !== null && !notFound && analysis !== null && (
-          <p role="alert" className="pb-6 text-bad">
-            {problem} Trying again.
-          </p>
+    <>
+      <PageTitle live title={heading.title} intro={heading.detail} tone={isBad ? "bad" : undefined}>
+        {!isBad && actions}
+      </PageTitle>
+      {isBad && actions && <div className="flex flex-wrap gap-2.5 pb-5">{actions}</div>}
+      {problem !== null && !notFound && analysis !== null && (
+        <Notice role="alert" tone="bad" className="mb-4">
+          {problem} Trying again.
+        </Notice>
+      )}
+      {photoDeleted && <PhotoDeleted hasObjects={hasObjects} takeFocus={deletedHere} />}
+      <div
+        className={`flex flex-col gap-4 ${hasPanel && !photoDeleted ? "lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem]" : ""}`}
+      >
+        {!photoDeleted && (photo || isWaiting) && (
+          // On a phone it stays in view, so a box is visible while its name is chosen in a long list.
+          // With very large text the list needs the whole screen.
+          <div className="bg-ground max-lg:[@media(min-height:36rem)]:sticky max-lg:[@media(min-height:36rem)]:top-0 max-lg:[@media(min-height:36rem)]:z-2">
+            <AnnotatedPhoto
+              image={photo}
+              objects={objects}
+              isWaiting={isWaiting}
+              selected={selected}
+              isShown={({ object }) => matches(object, filter)}
+              onSelect={setSelected}
+            />
+          </div>
         )}
-        <div
-          className={
-            objects.length > 0
-              ? "grid grid-cols-1 items-start gap-x-10 gap-y-8 lg:grid-cols-[1fr_20rem]"
-              : ""
-          }
-        >
-          {photoDeleted && <PhotoDeleted hasObjects={objects.length > 0} takeFocus={deletedHere} />}
-          {image?.status === "ready" && (
-            // Stays in view, so a box is visible while its name is chosen in a long list.
-            <div className="sticky top-0 z-1 bg-ground lg:top-6">
-              <AnnotatedPhoto
-                image={image}
-                objects={objects}
-                selected={selected}
-                onSelect={setSelected}
-              />
-            </div>
-          )}
-          {objects.length > 0 && (
-            <section aria-labelledby="objects">
-              <h2 id="objects" className="pb-1 text-title font-bold">
-                What the AI found
-              </h2>
-              <p className="pb-4 text-small text-ink-soft">
-                {photoDeleted
-                  ? "Their boxes were on the deleted photo."
-                  : "Choose an object to see only its box on the photo."}
-              </p>
-              <ObjectList
-                objects={objects}
-                selected={selected}
-                onSelect={photoDeleted ? null : setSelected}
-              />
-            </section>
-          )}
-        </div>
-        {finished && <Facts analysis={analysis} />}
-        <div className="flex flex-wrap items-center gap-3 pt-8">
-          {analysis?.status === "failed" && image && image.status !== "rejected" && (
-            <TryAgain analysis={analysis} imageId={image.id} />
-          )}
-          {(notFound || finished) && (
-            <Link href="/" className={SOLID_BUTTON}>
-              Analyze another photo
-            </Link>
-          )}
-          {finished && image && <DeletePhoto imageId={image.id} onDeleted={hidePhoto} />}
-        </div>
+        {isWaiting && <WaitingSteps analysis={analysis} isPhotoReady={photo !== null} />}
+        {hasObjects && (
+          <ObjectPanel
+            objects={objects}
+            selected={selected}
+            onSelect={photoDeleted ? null : setSelected}
+            filter={filter}
+            onFilter={showOnly}
+            fileName={`vie-${id}`}
+            // As high as the photo next to it. A longer list scrolls by itself.
+            className={photoDeleted ? "" : "lg:h-0 lg:min-h-full"}
+          />
+        )}
       </div>
-    </main>
+      {analysis && !isWaiting && (
+        <div className="pt-5">
+          <Facts facts={factsOf(analysis)} />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -133,38 +142,6 @@ function headingOf({ analysis, image, problem, notFound }: AnalysisView): Headin
   return { tone: "idle", title: "Loading", detail: "Getting the result." };
 }
 
-/** A live region: a screen reader hears each new state once. The running time stays silent. */
-function Band({ heading, analysis }: { heading: Heading; analysis: Analysis | null }) {
-  return (
-    <div className={`transition-colors duration-200 ${BANDS[heading.tone]}`}>
-      <div className="mx-auto max-w-page px-5 py-8 sm:px-8 sm:py-10">
-        <div role="status" aria-atomic="true">
-          <h1 className="text-verdict font-bold text-balance wrap-break-word">{heading.title}</h1>
-          <p className="max-w-[60ch] pt-3 text-lead text-pretty">{heading.detail}</p>
-        </div>
-        {analysis && !isFinished(analysis) && <RunningTime since={analysis.created_at} />}
-      </div>
-    </div>
-  );
-}
-
-function RunningTime({ since }: { since: string }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, 1_000);
-    return () => {
-      clearInterval(timer);
-    };
-  }, []);
-  return (
-    <p className="pt-3 font-semibold tabular-nums">
-      Time since you started: {formatSeconds(secondsBetween(since, now))}
-    </p>
-  );
-}
-
 /** Takes the focus when the photo was deleted here, because the button that had it is gone. */
 function PhotoDeleted({ hasObjects, takeFocus }: { hasObjects: boolean; takeFocus: boolean }) {
   const text = useRef<HTMLParagraphElement>(null);
@@ -172,31 +149,26 @@ function PhotoDeleted({ hasObjects, takeFocus }: { hasObjects: boolean; takeFocu
     if (takeFocus) text.current?.focus();
   }, [takeFocus]);
   return (
-    <p ref={text} tabIndex={-1} className="rounded-control bg-idle-band p-5 text-idle-ink">
+    <Notice ref={text} tabIndex={-1} className="mb-4">
       The photo was deleted. {hasObjects && "What the AI found is still here."}
-    </p>
+    </Notice>
   );
 }
 
-function Facts({ analysis }: { analysis: Analysis }) {
+function factsOf(analysis: Analysis): [name: string, value: string][] {
   const model = analysis.executions.at(-1)?.model;
-  const facts = [
+  return [
     ["AI", analysis.ai_name],
-    ...(model === undefined ? [] : [["Model", model]]),
+    ...(model === undefined ? [] : [["Model", model] satisfies [string, string]]),
     ...(analysis.finished_at === null
       ? []
-      : [["Total time", formatSeconds(secondsBetween(analysis.created_at, analysis.finished_at))]]),
+      : [
+          [
+            "Total time",
+            formatSeconds(secondsBetween(analysis.created_at, analysis.finished_at)),
+          ] satisfies [string, string],
+        ]),
   ];
-  return (
-    <dl className="flex flex-wrap gap-x-10 gap-y-4 pt-8">
-      {facts.map(([name, value]) => (
-        <div key={name}>
-          <dt className="text-small text-ink-soft">{name}</dt>
-          <dd className="font-semibold">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
 }
 
 /** Appears when the saved AIs are known. "Analyze another photo" is there from the start. */
@@ -235,7 +207,6 @@ function TryAgainWith({ ai, imageId }: { ai: AiModel; imageId: string }) {
   });
 
   const start = async () => {
-    if (state.sending) return;
     setState({ sending: true, problem: null });
     try {
       const { id } = await createAnalysis(imageId, ai.id);
@@ -250,14 +221,9 @@ function TryAgainWith({ ai, imageId }: { ai: AiModel; imageId: string }) {
 
   return (
     <>
-      <button
-        type="button"
-        aria-disabled={state.sending}
-        onClick={() => void start()}
-        className={OUTLINE_BUTTON}
-      >
+      <Button blocked={state.sending} onClick={() => void start()}>
         {state.sending ? "Starting…" : `Try again with ${ai.platform_name}`}
-      </button>
+      </Button>
       {state.problem !== null && (
         <p role="alert" className="basis-full text-bad">
           {state.problem}

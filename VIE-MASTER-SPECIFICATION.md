@@ -11,7 +11,7 @@ VIE turns photos into structured data that other software can use.
 | Architecture | Four services: Core, Image, AI and Vision |
 | First AI | A model on the user's own computer. Others, such as Groq, Google Gemini and OpenAI, are added on a page. |
 | Development | On a Mac first, and in Docker for other test users. Hosted online before the first company gets access. |
-| Status | M1 and M2 are built. Everything after them is still design. |
+| Status | M1, M2 and the new interface are built. Everything after them is still design. |
 
 Version 1 is kept in [docs/archive](docs/archive/VIE-MASTER-SPECIFICATION-v1.md). [Section 24](#24-changes-from-version-1) lists what changed and why.
 
@@ -873,8 +873,9 @@ Events: `analysis.completed`, `analysis.failed` and, from M6, `review.completed`
 | Screen | For | Added in |
 |---|---|---|
 | System status | Development only | M1 |
-| Playground: upload a photo and see the result drawn on it | Customer | M2 |
-| Analyses: history and details | Customer | M2 |
+| Analyze: choose a photo and the AI | Customer | M2 |
+| Result: the photo with its objects, flat or in 3D, and the same as a list | Customer | M2, 3D after M2 |
+| History: every analyzed photo | Customer | M2 |
 | AI models: add an AI and choose the one VIE uses | VIE admin. Until M4, the person at this computer. | M2 |
 | Correct answers and accuracy report | VIE team | M3 |
 | Team: members, roles, organization settings | Customer | M4 |
@@ -887,7 +888,7 @@ Events: `analysis.completed`, `analysis.failed` and, from M6, `review.completed`
 | AI models, more: health, prices, limits, customer photos allowed | VIE admin | M7 |
 | Usage and cost for all customers | VIE admin | M7 |
 
-That is eight customer screens and three admin screens, plus two that only the VIE team uses. Sign-in pages are extra.
+That is nine customer screens and three admin screens, plus two that only the VIE team uses. Sign-in pages are extra.
 
 A full comparison lab, billing screens and other admin tools wait until M9. Until then, the M3 report covers model comparison.
 
@@ -899,6 +900,11 @@ A full comparison lab, billing screens and other admin tools wait until M9. Unti
 - Boxes on a photo also appear as a list, so nobody needs to see colors or use a mouse.
 - Show when a result was corrected, and by whom.
 - Use plain words, and explain what to do when something fails.
+- Build every screen from the same parts. A new screen is one file, with its place in the menu.
+- 3D helps to read a result, and never replaces the flat view. It says that height is not a real distance.
+- Dragging is never the only way to do something. Respect a person who switched off motion.
+
+The colors, parts and blocks, and how to add a screen, are in [Design](docs/DESIGN.md).
 
 ---
 
@@ -1126,6 +1132,26 @@ Each milestone ends with something a person can see and test. Do not start the n
 
 M2 and M3 accept connections only from the computer they run on, and use one test organization. There is no sign-in yet.
 
+## New interface, between M2 and M3
+
+The owner decided on December 26, 2026 to add this before M3, because the first screens were too plain and boxes that cover each other were hard to read. M3 to M9 keep their content and order.
+
+**Result:** every screen has the new look, a result can be seen in 3D, and a new screen is one file.
+
+- Shared parts, blocks that load data, and page files that also make the menu.
+- The photo of a result in 3D, made by the browser without a new library.
+- The five screens of M1 and M2, rebuilt from the shared parts.
+- A page for developers that shows every part.
+
+**Done when:**
+
+- Everything that worked in M2 still works.
+- The boxes and numbers of a result can be read, flat and in 3D.
+- A page and its menu entry appear after adding one file.
+- Every screen works on a phone and a computer, in light and dark, with only a keyboard and without motion.
+
+Core, Image, AI and the databases did not change for this.
+
 ## M3: Accuracy test
 
 **Result:** a report shows how accurate each model is on real renovation photos.
@@ -1286,7 +1312,7 @@ At the end of each milestone, report what was built, files, libraries, migration
 | 13. Multi-tenant design | Kept. Roles are a fixed list. | 11 |
 | 14. Database | Reduced from 43 tables to 31, plus three technical tables in each database. Training tables were removed until needed. | 12 |
 | 15. API | Added accounts, members, keys, errors, limits and webhook rules | 13 |
-| 16. Dashboards | Reduced from 32 modules to 11 screens for the first release | 14 |
+| 16. Dashboards | Reduced from 32 modules to 12 screens for the first release | 14 |
 | 17. Comparison lab | A report in M3, and a full lab in M9 | 14, 20 |
 | 18. Security | Kept, with privacy rules for photos of homes | 15 |
 | 19. Reliability | Kept, with what happens when each service stops | 16 |

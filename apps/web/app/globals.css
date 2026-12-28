@@ -25,16 +25,50 @@
   --text-verdict--line-height: 1.04;
   --text-verdict--letter-spacing: -0.022em;
 
+  --text-page: min(clamp(1.75rem, 1.5rem + 1vw, 2.125rem), 11vw);
+  --text-page--line-height: 1.12;
+  --text-page--letter-spacing: -0.018em;
+
   --radius-control: 0.5rem;
+  --radius-panel: 0.875rem;
   --radius-code: 0.3125rem;
 
-  --container-page: 66rem;
+  --container-page: 78rem;
 
-  --color-ground: #ffffff;
+  --shadow-lift: 0 0.75rem 1.75rem rgb(0 0 0 / 0.14);
+
+  /* A dot on a line. It moves twice, and rests at the end of the line. */
+  --animate-travel: travel 2.4s ease-in-out 2;
+  @keyframes travel {
+    from {
+      left: 0;
+      opacity: 0;
+    }
+    20% {
+      opacity: 1;
+    }
+  }
+
+  /* The page, and what lies on it. */
+  --color-ground: #eef2f2;
+  --color-card: #ffffff;
   --color-ink: #17211f;
   --color-ink-soft: #52605d;
-  --color-line: #d5dddb;
-  --color-focus: #0b57d0;
+  --color-line: #d3dbd9;
+  /* The edge of something a person can use. */
+  --color-edge: #6f7d7a;
+  --color-focus: #0050f0;
+
+  /* The main action, what is chosen, and what VIE found. */
+  --color-signal: #0050f0;
+  --color-signal-press: #003fc0;
+  --color-on-signal: #ffffff;
+  --color-signal-band: #dfe9ff;
+  --color-signal-ink: #0a3694;
+
+  /* Behind a photo in 3D: light in the middle, darker at the edges. */
+  --color-stage: #dfe6e7;
+  --color-stage-edge: #c3ced0;
 
   /* Each state has a mark color for the page, and a band with its own text color. */
   --color-ok: #176b45;
@@ -49,30 +83,42 @@
   --color-idle-ink: #25313a;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-ground: #14191b;
-    --color-ink: #e9eeec;
-    --color-ink-soft: #a7b4b0;
-    --color-line: #2f393b;
-    --color-focus: #8ab4ff;
+/* features/navigation/theme.ts sets it: the choice of the person, or the setting of the device. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
 
-    --color-ok: #6fd3a0;
-    --color-ok-band: #143526;
-    --color-ok-ink: #d3f3e1;
-    --color-warn-band: #5c3b00;
-    --color-warn-ink: #ffe2a1;
-    --color-bad: #ff9a8c;
-    --color-bad-band: #7a1d14;
-    --color-bad-ink: #ffe9e6;
-    --color-idle-band: #232c31;
-    --color-idle-ink: #dde5e9;
-  }
+  --color-ground: #0f1416;
+  --color-card: #192023;
+  --color-ink: #e9eeec;
+  --color-ink-soft: #a7b4b0;
+  --color-line: #2f393b;
+  --color-edge: #84928f;
+  --color-focus: #8ab4ff;
+
+  --color-signal: #7fb0ff;
+  --color-signal-press: #a5c8ff;
+  --color-on-signal: #071a3d;
+  --color-signal-band: #17294b;
+  --color-signal-ink: #cfe0ff;
+
+  --color-stage: #20292c;
+  --color-stage-edge: #0b0f11;
+
+  --color-ok: #6fd3a0;
+  --color-ok-band: #143526;
+  --color-ok-ink: #d3f3e1;
+  --color-warn-band: #5c3b00;
+  --color-warn-ink: #ffe2a1;
+  --color-bad: #ff9a8c;
+  --color-bad-band: #7a1d14;
+  --color-bad-ink: #ffe9e6;
+  --color-idle-band: #232c31;
+  --color-idle-ink: #dde5e9;
 }
 
 @layer base {
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
   }
 
   body {
@@ -100,6 +146,129 @@
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/*
+ * The 3D stage, used by ui/stage.tsx. The browser does the 3D. Everything in the scene lies on one
+ * plane, and `--height` (0 to 1) lifts it off that plane. `--raise` lifts one thing even more.
+ */
+@layer components {
+  .stage {
+    --depth: 0px;
+    container-type: size;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    --stage-eye: 94rem;
+    perspective: var(--stage-eye);
+  }
+  .stage[data-mode="3d"] {
+    --depth: min(var(--stage-depth), 34cqw);
+    cursor: grab;
+    touch-action: pan-y;
+    user-select: none;
+  }
+  .stage[data-turning] {
+    cursor: grabbing;
+  }
+  .stage-scene {
+    --scene-width: min(
+      100cqw - 2 * var(--stage-pad),
+      (100cqh - 2 * var(--stage-pad)) * var(--stage-ratio)
+    );
+    position: relative;
+    width: var(--scene-width);
+    aspect-ratio: var(--stage-ratio);
+    transform-style: preserve-3d;
+    transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .stage[data-mode="3d"] .stage-scene {
+    transform: translateX(var(--stage-shift)) scale(var(--stage-scale)) rotateX(var(--turn-x, 0deg))
+      rotateY(var(--turn-y, 0deg)) translateZ(calc(var(--depth) * var(--stage-pivot, 0) * -1));
+  }
+  .stage[data-follows] :is(.stage-scene, .stage-label),
+  .stage[data-turning] :is(.stage-scene, .stage-label) {
+    transition-duration: 0.12s;
+  }
+  /* The other side of a layer. The layer itself needs `backface-hidden`. */
+  .stage-back {
+    position: absolute;
+    backface-visibility: hidden;
+    transform: translateZ(calc(var(--depth) * var(--height, 0))) rotateY(180deg);
+  }
+  .stage-layer {
+    position: absolute;
+    transform: translateZ(calc(var(--depth) * var(--height, 0) + var(--raise, 0px)));
+    transition:
+      transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 0.2s;
+  }
+
+  /*
+   * A label at `--label-x` and `--label-y` (0 to 1) of the scene. In 3D it always faces the person,
+   * and nothing covers it: it comes closer to the eye along the line of sight (`--near`, 0 to 1), so
+   * it seems to stay at its place. `--label-from: -100%` puts its right end there, not its left end.
+   */
+  .stage-label {
+    --at-x: calc(var(--label-x) * var(--scene-width));
+    --at-y: calc(var(--label-y) * var(--scene-width) / var(--stage-ratio));
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform: translate(var(--at-x), var(--at-y)) translateX(var(--label-from, 0%));
+    transform-origin: 0 0;
+    transition:
+      transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 0.2s;
+  }
+  .stage[data-mode="3d"] .stage-label {
+    --turned-x: var(--turn-x, 0deg);
+    --turned-y: var(--turn-y, 0deg);
+    --lifted: calc(var(--depth) * var(--height, 0) + var(--raise, 0px));
+    /* Where the eye is, seen from the turned scene. */
+    --aside: calc(-1 * var(--stage-shift) / var(--stage-scale));
+    --ahead: calc(var(--stage-eye) * cos(var(--turned-x)));
+    --eye-x: calc(
+      var(--scene-width) / 2 + var(--aside) * cos(var(--turned-y)) - var(--ahead) *
+        sin(var(--turned-y))
+    );
+    --eye-y: calc(
+      var(--scene-width) / var(--stage-ratio) / 2 + var(--stage-eye) * sin(var(--turned-x))
+    );
+    --eye-z: calc(var(--aside) * sin(var(--turned-y)) + var(--ahead) * cos(var(--turned-y)));
+    transform: translate3d(
+        calc(var(--at-x) + var(--near) * (var(--eye-x) - var(--at-x))),
+        calc(var(--at-y) + var(--near) * (var(--eye-y) - var(--at-y))),
+        calc(var(--lifted) + var(--near) * (var(--eye-z) - var(--lifted)))
+      )
+      rotateY(calc(-1 * var(--turned-y))) rotateX(calc(-1 * var(--turned-x)))
+      scale(calc((1 - var(--near)) / var(--stage-scale) * var(--label-size, 1)))
+      translateX(var(--label-from, 0%));
+  }
+
+  /* A plane of light that stands on the scene and moves across it. */
+  .stage-light {
+    position: absolute;
+    inset: -4% auto -4% 50%;
+    width: 28cqw;
+    border-left: 3px solid var(--color-signal-band);
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--color-signal) 80%, transparent),
+      transparent
+    );
+    transform: rotateY(-90deg);
+    transform-origin: 0 50%;
+    animation: stage-light 3.2s ease-in-out infinite alternate;
+  }
+  @keyframes stage-light {
+    from {
+      transform: translateX(calc(var(--scene-width) / -2)) rotateY(-90deg);
+    }
+    to {
+      transform: translateX(calc(var(--scene-width) / 2)) rotateY(-90deg);
     }
   }
 }
