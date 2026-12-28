@@ -11,6 +11,9 @@ import { isWaiting } from "../rules/image-state.js";
 import { ContinueWithImage } from "./continue-with-image.js";
 import { GetAnalysis } from "./get-analysis.js";
 
+const wrongField = (path: string, message: string): ProblemException =>
+  new ProblemException("invalid_request", "Some fields are not valid.", [{ path, message }]);
+
 @Injectable()
 export class CreateAnalysis {
   readonly #logger = new Logger(CreateAnalysis.name);
@@ -28,19 +31,20 @@ export class CreateAnalysis {
     const { organizationId } = context;
     const aiModel = await this.aiModels.find(context, request.ai_model_id);
     if (!aiModel) {
-      throw new ProblemException("invalid_request", "Some fields are not valid.", [
-        { path: "ai_model_id", message: "There is no AI with this ID." },
-      ]);
+      throw wrongField("ai_model_id", "There is no AI with this ID.");
     }
     const [imageId = ""] = request.image_ids;
     const image = await this.images.find(context, imageId);
     if (!image) {
-      throw new ProblemException("invalid_request", "Some fields are not valid.", [
-        { path: "image_ids.0", message: "There is no photo with this ID." },
-      ]);
+      throw wrongField("image_ids.0", "There is no photo with this ID.");
+    }
+    const profileVersionId = request.profile_id
+      ? await this.profiles.findActiveVersionOf(organizationId, request.profile_id)
+      : await this.profiles.getActiveVersionId(organizationId);
+    if (!profileVersionId) {
+      throw wrongField("profile_id", "There is no template with this ID.");
     }
 
-    const profileVersionId = await this.profiles.getActiveVersionId(organizationId);
     const id = await this.database.asOrganization(organizationId, async (tx) => {
       const createdId = await createAnalysis(tx, {
         organizationId,

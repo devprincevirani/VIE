@@ -1,5 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
-import type { AnalysisList, Problem, StatusResponse } from "@vie/contracts";
+import type {
+  AnalysisList,
+  Problem,
+  RecognitionProfilesResponse,
+  StatusResponse,
+} from "@vie/contracts";
 import { expect, type Page, test } from "@playwright/test";
 
 const ID = "0199a3c2-5b1e-7c44-9d0a-3f6e2b7a1c01";
@@ -16,8 +21,24 @@ const analyses: AnalysisList = {
     error: null,
     image_id: ID,
     object_count: 12,
+    profile_name: "Renovation",
+    task: "detect",
   })),
   next_cursor: null,
+};
+const templates: RecognitionProfilesResponse = {
+  items: [
+    {
+      id: ID,
+      name: "Renovation",
+      description: "Finds the parts of a room.",
+      is_built_in: true,
+      version: 1,
+      task: { type: "detect", labels: [{ name: "wall", description: "" }], attributes: [] },
+      updated_at: TIME,
+    },
+  ],
+  ready_made: [],
 };
 const status: StatusResponse = {
   status: "working",
@@ -43,6 +64,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/v1/ai-models", (route) =>
     route.fulfill({ json: { items: [], platforms: [] } }),
   );
+  await page.route("**/api/v1/recognition-profiles", (route) => route.fulfill({ json: templates }));
 });
 
 const menu = (page: Page) => page.getByRole("navigation", { name: "Pages" });
@@ -59,7 +81,7 @@ async function expectNoSidewaysScroll(page: Page) {
 async function openEveryPage(page: Page) {
   await page.goto("/status");
   const links = await menu(page).getByRole("link").all();
-  expect(links.length).toBeGreaterThanOrEqual(4);
+  expect(links.length).toBeGreaterThanOrEqual(5);
   for (const link of links) {
     await link.click();
     await expect(page).toHaveURL((await link.getAttribute("href")) ?? "");
@@ -123,9 +145,11 @@ test("one button switches between light and dark, and the choice stays", async (
   await expectGround(dark);
 });
 
-test("a result belongs to the history", async ({ page }) => {
+test("a page that is not in the menu belongs to the one that opens it", async ({ page }) => {
   await page.goto(`/analyses/${ID}`);
   await expect(current(page)).toHaveText("History");
+  await page.goto("/templates/new");
+  await expect(current(page)).toHaveText("Templates");
 });
 
 test("an unknown address says so, and leads to the start", async ({ page }) => {

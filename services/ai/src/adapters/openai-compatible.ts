@@ -3,13 +3,7 @@ import http from "node:http";
 import https from "node:https";
 import { text as readText } from "node:stream/consumers";
 import { z } from "zod";
-import {
-  createLocalPrompt,
-  createLocalSchema,
-  createPrompt,
-  createSchema,
-} from "./openai-compatible.prompt.js";
-import { readObjects } from "./read-objects.js";
+import { prepareTask } from "./prepare-task.js";
 import {
   errorTypeOfStatus,
   type ModelAnswer,
@@ -62,6 +56,7 @@ export class OpenAiCompatibleAdapter implements VisionModelAdapter {
     const { model, key, needsKey, server, maxTokens = 8_000, extraFields } = this.options;
     if (needsKey && !key) throw new ModelError("invalid_credentials");
     const isSmall = server === "llama.cpp";
+    const { name, prompt, schema, read } = prepareTask(task, isSmall ? "small" : "large");
     const photo = `data:${image.contentType};base64,${Buffer.from(image.bytes).toString("base64")}`;
     const request = {
       model,
@@ -70,21 +65,20 @@ export class OpenAiCompatibleAdapter implements VisionModelAdapter {
           role: "user",
           content: [
             { type: "image_url", image_url: { url: photo } },
-            { type: "text", text: isSmall ? createLocalPrompt(task) : createPrompt(task) },
+            { type: "text", text: prompt },
           ],
         },
       ],
       // The name that every platform understands today. llama.cpp knows only the old one.
       ...(isSmall ? { max_tokens: maxTokens } : { max_completion_tokens: maxTokens }),
     };
-    const schema = isSmall ? createLocalSchema(task) : createSchema(task);
     const rawOutput = await this.#send(
       {
         ...request,
         ...extraFields,
         response_format: {
           type: "json_schema",
-          json_schema: { name: "objects", strict: true, schema },
+          json_schema: { name, strict: true, schema },
         },
       },
       // Not every model or platform knows these fields. The instructions also ask for this format.
@@ -103,9 +97,9 @@ export class OpenAiCompatibleAdapter implements VisionModelAdapter {
     if (choice?.finish_reason === "content_filter") {
       throw new ModelError("content_blocked", { answer });
     }
-    const objects = readObjects(choice?.message.content ?? "", task, "x-first");
-    if (!objects) throw new ModelError("invalid_output", { answer });
-    return { ...answer, output: { type: "detect", objects } };
+    const output = read(choice?.message.content ?? "");
+    if (!output) throw new ModelError("invalid_output", { answer });
+    return { ...answer, output };
   }
 
   /** Sends the simple request, if there is one, when the platform refuses the full one. */

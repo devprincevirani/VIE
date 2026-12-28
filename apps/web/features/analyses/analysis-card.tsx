@@ -28,18 +28,21 @@ export function AnalysisCard({
         <>
           <time dateTime={analysis.created_at}>{clock.format(new Date(analysis.created_at))}</time>,{" "}
           {analysis.ai_name}
+          {/* The title already says what the template that comes with VIE did. */}
+          {analysis.task !== "detect" && `, ${analysis.profile_name}`}
         </>
       }
     />
   );
 }
 
-function describeSummary({ status, object_count }: AnalysisSummary): string {
+function describeSummary({ status, object_count, task }: AnalysisSummary): string {
   switch (status) {
     case "queued":
     case "running":
       return "Still working";
     case "completed":
+      if (task === "extract") return "Answer ready";
       if (object_count === 0) return "Nothing found";
       return object_count === 1 ? "1 object found" : `${object_count} objects found`;
     case "failed":

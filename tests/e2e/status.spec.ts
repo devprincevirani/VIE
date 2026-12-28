@@ -71,8 +71,8 @@ test("does not check again by itself", async ({ page }) => {
 
 test("can check now with only the keyboard", async ({ page }) => {
   await openWorkingPage(page);
-  // The header comes first: VIE, light or dark, Analyze, History, AI models and Status.
-  for (let stop = 0; stop < 6; stop += 1) await page.keyboard.press("Tab");
+  // The header comes first: VIE, light or dark, Analyze, History, AI models, Templates and Status.
+  for (let stop = 0; stop < 7; stop += 1) await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Status" })).toBeFocused();
   await page.keyboard.press("Tab");
   // `pnpm dev` has one more page at the end of the menu.

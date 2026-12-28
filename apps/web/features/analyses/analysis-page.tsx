@@ -10,6 +10,7 @@ import { Facts, PageTitle } from "../../ui/page";
 import { isBuiltIn } from "../ai-models/describe-ai";
 import { useAiModels, useRepeat } from "../ai-models/use-ai-models";
 import { AnnotatedPhoto } from "./annotated-photo";
+import { AnswerPanel } from "./answer-panel";
 import { createAnalysis } from "./create-analysis";
 import { DeletePhoto } from "./delete-photo";
 import {
@@ -21,6 +22,7 @@ import {
   secondsBetween,
 } from "./describe-analysis";
 import { type AttributeFilter, matches } from "./filter-objects";
+import { findPlaces } from "./find-places";
 import { type AnalysisView, followAnalysis } from "./follow-analysis";
 import { ObjectPanel } from "./object-panel";
 import { WaitingSteps } from "./waiting-steps";
@@ -51,7 +53,8 @@ export function AnalysisPage({ id }: { id: string }) {
   const hasObjects = objects.length > 0;
   const isWaiting = analysis !== null && !isFinished(analysis);
   const photo = image?.status === "ready" ? image : null;
-  const hasPanel = hasObjects || isWaiting;
+  const data = analysis?.data ?? null;
+  const hasPanel = hasObjects || isWaiting || data !== null;
 
   const hidePhoto = () => {
     setDeletedHere(true);
@@ -86,7 +89,9 @@ export function AnalysisPage({ id }: { id: string }) {
           {problem} Trying again.
         </Notice>
       )}
-      {photoDeleted && <PhotoDeleted hasObjects={hasObjects} takeFocus={deletedHere} />}
+      {photoDeleted && (
+        <PhotoDeleted hasResult={hasObjects || data !== null} takeFocus={deletedHere} />
+      )}
       <div
         className={`flex flex-col gap-4 ${hasPanel && !photoDeleted ? "lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem]" : ""}`}
       >
@@ -105,7 +110,19 @@ export function AnalysisPage({ id }: { id: string }) {
           </div>
         )}
         {isWaiting && <WaitingSteps analysis={analysis} isPhotoReady={photo !== null} />}
-        {hasObjects && (
+        {analysis && data !== null && (
+          <AnswerPanel
+            data={data}
+            objects={objects}
+            places={findPlaces(analysis, objects)}
+            selected={selected}
+            onSelect={photoDeleted ? null : setSelected}
+            fileName={`vie-${id}`}
+            // As high as the photo next to it, and never lower than a few lines.
+            className={photoDeleted ? "" : "lg:h-0 lg:min-h-[max(100%,24rem)]"}
+          />
+        )}
+        {hasObjects && data === null && (
           <ObjectPanel
             objects={objects}
             selected={selected}
@@ -143,14 +160,14 @@ function headingOf({ analysis, image, problem, notFound }: AnalysisView): Headin
 }
 
 /** Takes the focus when the photo was deleted here, because the button that had it is gone. */
-function PhotoDeleted({ hasObjects, takeFocus }: { hasObjects: boolean; takeFocus: boolean }) {
+function PhotoDeleted({ hasResult, takeFocus }: { hasResult: boolean; takeFocus: boolean }) {
   const text = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (takeFocus) text.current?.focus();
   }, [takeFocus]);
   return (
     <Notice ref={text} tabIndex={-1} className="mb-4">
-      The photo was deleted. {hasObjects && "What the AI found is still here."}
+      The photo was deleted. {hasResult && "What the AI found is still here."}
     </Notice>
   );
 }
@@ -160,6 +177,7 @@ function factsOf(analysis: Analysis): [name: string, value: string][] {
   return [
     ["AI", analysis.ai_name],
     ...(model === undefined ? [] : [["Model", model] satisfies [string, string]]),
+    ["Template", describeTemplate(analysis)],
     ...(analysis.finished_at === null
       ? []
       : [
@@ -171,12 +189,18 @@ function factsOf(analysis: Analysis): [name: string, value: string][] {
   ];
 }
 
+/** The one that comes with VIE has no versions that a person made, so its number says nothing. */
+function describeTemplate({ profile, data, executions }: Analysis): string {
+  const isCustom = data !== null || executions.some(({ task }) => task === "extract");
+  return isCustom ? `${profile.name}, version ${profile.version}` : profile.name;
+}
+
 /** Appears when the saved AIs are known. "Analyze another photo" is there from the start. */
 function TryAgain({ analysis, imageId }: { analysis: Analysis; imageId: string }) {
   const { answer, askAgain } = useAiModels();
   useRepeat(answer === null, askAgain);
   return findAisToRetry(analysis, answer?.items ?? []).map((ai) => (
-    <TryAgainWith key={ai.id} ai={ai} imageId={imageId} />
+    <TryAgainWith key={ai.id} ai={ai} imageId={imageId} profileId={analysis.profile.id} />
   ));
 }
 
@@ -198,8 +222,16 @@ function findAisToRetry(analysis: Analysis, items: AiModel[]): AiModel[] {
   return [...new Set([same, builtIn])].filter((ai) => ai !== undefined);
 }
 
-/** Uses the same photo, so nothing is uploaded again. */
-function TryAgainWith({ ai, imageId }: { ai: AiModel; imageId: string }) {
+/** Uses the same photo, so nothing is uploaded again, and the same template. */
+function TryAgainWith({
+  ai,
+  imageId,
+  profileId,
+}: {
+  ai: AiModel;
+  imageId: string;
+  profileId: string;
+}) {
   const router = useRouter();
   const [state, setState] = useState<{ sending: boolean; problem: string | null }>({
     sending: false,
@@ -209,7 +241,7 @@ function TryAgainWith({ ai, imageId }: { ai: AiModel; imageId: string }) {
   const start = async () => {
     setState({ sending: true, problem: null });
     try {
-      const { id } = await createAnalysis(imageId, ai.id);
+      const { id } = await createAnalysis(imageId, ai.id, profileId);
       router.push(`/analyses/${id}`);
     } catch (error) {
       setState({

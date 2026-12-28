@@ -39,6 +39,7 @@ export class FailStep {
                   latency_ms: null,
                 },
                 objects: [],
+                data: null,
               },
             ]
           : [],

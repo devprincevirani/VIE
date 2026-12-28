@@ -1,8 +1,8 @@
-import type { TaskDefinition } from "@vie/contracts";
+import type { DetectDefinition } from "@vie/contracts";
 import { describe, expect, it } from "vitest";
 import { readObjects } from "./read-objects.js";
 
-const task: TaskDefinition = {
+const task: DetectDefinition = {
   type: "detect",
   labels: ["window", "door", "kitchen_cabinet", "light_switch", "glass"].map((name) => ({
     name,

@@ -11,6 +11,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 const ID = "0199a3c2-5b1e-7c44-9d0a-3f6e2b7a1c01";
 const IMAGE_ID = "0199a3c1-2222-7aaa-8bbb-000000000002";
 const EXECUTION_ID = "0199a3c3-3333-7aaa-8bbb-000000000003";
+const PROFILE_ID = "0199a3c4-4444-7aaa-8bbb-000000000004";
 const START = "2026-12-26T10:00:00.000Z";
 
 function image(changes: Partial<Image> = {}): Image {
@@ -47,7 +48,7 @@ function analysis(changes: Partial<Analysis> = {}, objects = [object("sink", 0.5
     status: "completed",
     ai: "local",
     ai_name: "Local AI",
-    profile: { id: IMAGE_ID, version: 1 },
+    profile: { id: PROFILE_ID, name: "Renovation", version: 1 },
     images: [{ id: IMAGE_ID, classifications: [], objects, texts: [] }],
     data: null,
     executions: [
@@ -71,9 +72,9 @@ function analysis(changes: Partial<Analysis> = {}, objects = [object("sink", 0.5
   };
 }
 
-const problem = (status: number, code: string, detail: string) =>
+const problem = (status: number, code: string, detail: string, more = {}) =>
   Response.json(
-    { type: "about:blank", title: "Problem", status, code, detail, request_id: "test" },
+    { type: "about:blank", title: "Problem", status, code, detail, request_id: "test", ...more },
     { status },
   );
 
@@ -188,6 +189,8 @@ describe("a finished analysis", () => {
     expect(screen.getByText("Local AI")).toBeTruthy();
     expect(screen.getByText("LFM3-VL-2B")).toBeTruthy();
     expect(screen.getByText("1 min 5 s")).toBeTruthy();
+    // It comes with VIE, so there is no version to know about.
+    expect(screen.getByText("Renovation")).toBeTruthy();
   });
 
   it("says so when nothing was found, and stops asking", async () => {
@@ -250,6 +253,160 @@ describe("the list and the data", () => {
     await wait(0);
     expect(screen.getByText(/The text is selected/)).toBeTruthy();
     expect(window.getSelection()?.toString()).toContain('"label": "door"');
+  });
+});
+
+describe("an answer to a person's own template", () => {
+  const door = { x: 0.1, y: 0.1, width: 0.2, height: 0.3 };
+  const hood = { x: 0.5, y: 0.1, width: 0.2, height: 0.3 };
+  const data = {
+    vehicleType: "SUV",
+    license_plate: null,
+    "Can it drive": true,
+    damages: [
+      { part: "hood", severity: "high", place: hood },
+      { part: "door", severity: "low", place: door },
+    ],
+    warnings: [],
+    paint: { mainColor: "red", layers: 2, is_new: false },
+  };
+  const answer = (
+    changes: Partial<Analysis> = {},
+    objects = [object("hood", 0.5), object("door", 0.1)],
+  ) =>
+    analysis(
+      {
+        profile: { id: PROFILE_ID, name: "Vehicle damage", version: 2 },
+        data,
+        ...changes,
+      },
+      objects,
+    );
+  const words = () => screen.getByRole("region", { name: "Answer in words" });
+  const values = () =>
+    [...words().querySelectorAll("dl > div")].map(
+      (row) => `${row.querySelector("dt")?.textContent}: ${row.querySelector("dd")?.textContent}`,
+    );
+  const chosen = () =>
+    [...words().querySelectorAll("[data-chosen]")].map(({ textContent }) => textContent);
+
+  beforeEach(() => {
+    answers.analysis = () => Response.json(answer());
+  });
+
+  it("is readable, in the order that the person designed", async () => {
+    await open();
+    expect(title()).toBe("The answer is ready");
+    expect(values()).toEqual([
+      "Vehicle type: SUV",
+      "License plate: Not visible",
+      "Can it drive: Yes",
+      "Part: hood",
+      "Severity: high",
+      "Place: 1 Show on photo",
+      "Part: door",
+      "Severity: low",
+      "Place: 2 Show on photo",
+      "Warnings: None",
+      "Main color: red",
+      "Layers: 2",
+      "Is new: No",
+    ]);
+    expect(listed()).toHaveLength(2);
+    const titles = screen.getAllByRole("heading", { level: 3 });
+    expect(titles.map(({ textContent }) => textContent)).toEqual(["Damages", "Paint"]);
+  });
+
+  it("connects a place in the answer with its box on the photo, both ways", async () => {
+    await open();
+    expect(chosen()).toEqual([]);
+    press("1 Show on photo");
+    expect(chosen()).toEqual(["ParthoodSeverityhighPlace1 Show on photo"]);
+    const faded = boxes().filter((box) => box.classList.contains("opacity-25"));
+    expect(faded.map((box) => box.dataset["box"])).toEqual(["2"]);
+
+    const onPhoto = boxes().find((box) => box.dataset["box"] === "2");
+    if (onPhoto) fireEvent.click(onPhoto);
+    expect(chosen()).toEqual(["PartdoorSeveritylowPlace2 Show on photo"]);
+    press("2 Show on photo");
+    expect(chosen()).toEqual([]);
+  });
+
+  it("shows and saves exactly the JSON that the person designed", async () => {
+    const saved: { name: string; content: Blob }[] = [];
+    let content = new Blob();
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, {
+        createObjectURL: (blob: Blob) => {
+          content = blob;
+          return "blob:test";
+        },
+        revokeObjectURL() {},
+      }),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push({ name: this.download, content });
+    });
+    await open();
+    press("JSON");
+    const text = screen.getByRole("region", { name: "Answer as JSON" }).textContent;
+    // As text, because the order counts too.
+    expect(text).toBe(JSON.stringify(data, null, 2));
+    press("Save JSON");
+    press("Save CSV");
+    click.mockRestore();
+    expect(saved.map(({ name }) => name)).toEqual([`vie-${ID}.json`, `vie-${ID}.csv`]);
+    expect(saved[0]?.content.size).toBe(new Blob([text]).size);
+  });
+
+  it("works without any place, with the plain photo and no CSV", async () => {
+    const list = ["milk", "bread", null];
+    answers.analysis = () => Response.json(answer({ data: list }, []));
+    await open();
+    expect(title()).toBe("The answer is ready");
+    expect(screen.getByRole("img")).toBeTruthy();
+    expect(boxes()).toEqual([]);
+    expect(listed()).toEqual(["milk", "bread", "Not visible"]);
+    press("JSON");
+    expect(screen.queryByRole("button", { name: "Save CSV" })).toBeNull();
+  });
+
+  it("says so when the whole answer is an empty list", async () => {
+    answers.analysis = () => Response.json(answer({ data: [] }, []));
+    await open();
+    expect(words().textContent).toBe("None");
+  });
+
+  it("stays readable after the photo was deleted, without buttons to a photo", async () => {
+    answers.image = () => problem(404, "not_found", "There is no photo with this ID.");
+    await open();
+    expect(screen.getByText(/^The photo was deleted/).textContent).toContain("still here");
+    expect(values()).toContain("Place: Number 1");
+    expect(screen.queryByRole("button", { name: /Show on photo/ })).toBeNull();
+  });
+
+  it("says which version of the template it used, also when it failed", async () => {
+    await open();
+    expect(screen.getByText("Vehicle damage, version 2")).toBeTruthy();
+    cleanup();
+    const [execution] = analysis().executions;
+    answers.analysis = () =>
+      Response.json(
+        answer(
+          {
+            status: "failed",
+            data: null,
+            error: { code: "timeout", detail: "The AI took too long." },
+            executions: execution ? [{ ...execution, task: "extract", status: "failed" }] : [],
+          },
+          [],
+        ),
+      );
+    await open();
+    expect(screen.getByText("Vehicle damage, version 2")).toBeTruthy();
   });
 });
 
@@ -347,10 +504,23 @@ describe("a failed analysis", () => {
       {
         path: "/api/v1/analyses",
         method: "POST",
-        body: { image_ids: [IMAGE_ID], ai_model_id: LOCAL.id },
+        body: { image_ids: [IMAGE_ID], ai_model_id: LOCAL.id, profile_id: PROFILE_ID },
       },
     ]);
     expect(push).toHaveBeenCalledWith(`/analyses/${IMAGE_ID}`);
+  });
+
+  it("says so when the template was deleted", async () => {
+    answers.analysis = failed("provider_unavailable", "The local AI is not running.");
+    answers.create = () =>
+      problem(422, "invalid_request", "The request is not valid.", {
+        errors: [{ path: "profile_id", message: "There is no such profile." }],
+      });
+    await open();
+    press("Try again with Local AI");
+    await wait(0);
+    expect(screen.getByRole("alert").textContent).toContain("This template was deleted.");
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("does not offer to try again with a photo that cannot be used", async () => {
@@ -377,7 +547,7 @@ describe("trying again after another AI failed", () => {
     expect(offers()).toEqual(["Try again with Groq", "Try again with Local AI"]);
     fireEvent.click(screen.getByRole("button", { name: "Try again with Local AI" }));
     await wait(0);
-    expect(requests.at(-1)?.body).toEqual({ image_ids: [IMAGE_ID], ai_model_id: LOCAL.id });
+    expect(requests.at(-1)?.body).toMatchObject({ ai_model_id: LOCAL.id });
   });
 
   it("takes the model that failed when the platform has two", async () => {
@@ -392,7 +562,7 @@ describe("trying again after another AI failed", () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Try again with Groq" }));
     await wait(0);
-    expect(requests.at(-1)?.body).toEqual({ image_ids: [IMAGE_ID], ai_model_id: other.id });
+    expect(requests.at(-1)?.body).toMatchObject({ ai_model_id: other.id });
   });
 
   it("never offers to send a photo online that stayed on this computer", async () => {

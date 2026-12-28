@@ -1,11 +1,22 @@
 import type { Analysis, AnalysisObject, Image } from "@vie/contracts";
 import { MARK_COLORS, pickColors } from "./pick-colors";
 
-/** "ceiling_light" becomes "Ceiling light". */
+/**
+ * "ceiling_light" and "ceilingLight" become "Ceiling light". Words with spaces are readable already. A
+ * label can also be a name from the photo, so "iPhone" and "McDonald" stay in one piece.
+ */
 export function readable(name: string): string {
-  const words = name.replaceAll("_", " ");
+  if (/\s/.test(name)) return name;
+  const words = (/^\p{Ll}{2,}/u.test(name) ? splitCamelCase(name) : name).replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+/** Capitals that belong together stay so, such as "URL" in "photoURL". */
+const splitCamelCase = (name: string): string =>
+  name
+    .split(/(?<=[\p{Ll}\p{N}])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})/u)
+    .map((word) => (/^\p{Lu}\p{Ll}/u.test(word) ? word.toLowerCase() : word))
+    .join(" ");
 
 export interface NumberedObject {
   /** Shown on the photo and in the list, to connect the two. */
@@ -15,11 +26,16 @@ export interface NumberedObject {
   object: AnalysisObject;
 }
 
-/** Objects with the same name stand together in the list, and get numbers in that order. */
+/**
+ * Objects with the same name stand together in the list, and get numbers in that order. In an
+ * answer that a person designed, the numbers follow the answer instead.
+ */
 export function numberObjects(analysis: Analysis): NumberedObject[] {
-  const objects = analysis.images
-    .flatMap(({ objects }) => objects)
-    .toSorted((a, b) => a.label.localeCompare(b.label) || a.box.x - b.box.x);
+  const found = analysis.images.flatMap(({ objects }) => objects);
+  const objects =
+    analysis.data === null
+      ? found.toSorted((a, b) => a.label.localeCompare(b.label) || a.box.x - b.box.x)
+      : found;
   const colors = pickColors(objects.map(({ box }) => box));
   return objects.map((object, index) => ({
     number: index + 1,
@@ -55,6 +71,13 @@ export function describeAnalysis(analysis: Analysis, image: Image | null): Headi
             : `${analysis.ai_name} usually needs a few seconds.`,
       };
     case "completed": {
+      if (analysis.data !== null) {
+        return {
+          tone: "ok",
+          title: "The answer is ready",
+          detail: "AI can be wrong. Check the answer before you rely on it.",
+        };
+      }
       const count = analysis.images.reduce((sum, { objects }) => sum + objects.length, 0);
       if (count === 0) {
         return {

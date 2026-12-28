@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Card } from "../../ui/card";
 import { Choice } from "../../ui/choice";
 import { type NumberedObject, readable } from "./describe-analysis";
 import { type AttributeFilter, findFilters, matches } from "./filter-objects";
 import { ObjectData } from "./object-data";
 import { ObjectList } from "./object-list";
+import { useChosenRow } from "./use-chosen-row";
 
 const PARTS = [
   ["objects", "Objects"],
@@ -33,17 +34,7 @@ export function ObjectPanel({
   className = "",
 }: ObjectPanelProps) {
   const [part, setPart] = useState<(typeof PARTS)[number][0]>("objects");
-  const list = useRef<HTMLDivElement>(null);
-
-  // A choice on the photo is also visible in the list, when the list scrolls by itself.
-  useEffect(() => {
-    const row = list.current?.querySelector(`[data-row="${selected}"]`)?.getBoundingClientRect();
-    const area = list.current?.getBoundingClientRect();
-    if (!list.current || !row || !area) return;
-    if (row.top < area.top + row.height || row.bottom > area.bottom) {
-      list.current.scrollTop += row.top - area.top - (area.height - row.height) / 2;
-    }
-  }, [selected]);
+  const list = useChosenRow(selected);
 
   return (
     <section aria-labelledby="objects" className={className}>

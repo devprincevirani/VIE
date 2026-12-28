@@ -38,7 +38,7 @@ const completed: Analysis = {
   status: "completed",
   ai: "local",
   ai_name: "Local AI",
-  profile: { id: IMAGE_ID, version: 1 },
+  profile: { id: IMAGE_ID, name: "Renovation", version: 1 },
   images: [
     {
       id: IMAGE_ID,
@@ -59,6 +59,20 @@ const completed: Analysis = {
   created_at: TIME,
   started_at: TIME,
   finished_at: "2026-12-26T10:00:42.000Z",
+};
+
+const DOOR = found("Door", 0.1, 0.125, 0.25, 0.375);
+const BUMPER = found("Bumper", 0.6, 0.6, 0.3, 0.2);
+/** In the shape that a person designed, so also with their names for the fields. */
+const answer = {
+  vehicleType: "Car",
+  isDrivable: false,
+  plate: null,
+  damages: [
+    { part: "Door", severity: "high", place: DOOR.box },
+    { part: "Bumper", severity: "low", place: BUMPER.box },
+  ],
+  notes: [],
 };
 
 function withObjects(objects: ReturnType<typeof found>[]): Analysis {
@@ -358,6 +372,46 @@ test("gives the objects as JSON and as a CSV file", async ({ page }) => {
   expect(lines[3]).toBe("3,window,good,0.1,0.125,0.25,0.375,");
 });
 
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`shows an answer that a person designed, ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await answerWith(page, {
+      ...withObjects([DOOR, BUMPER]),
+      profile: { id: IMAGE_ID, name: "Vehicle damage", version: 2 },
+      data: answer,
+    });
+    await page.goto(`/analyses/${ID}`);
+    await expect(page.getByRole("heading", { name: "The answer is ready" })).toBeVisible();
+    await expect(page.getByText("Vehicle damage, version 2")).toBeVisible();
+
+    const inWords = page.getByRole("region", { name: "Answer in words" });
+    for (const words of ["Vehicle typeCar", "Is drivableNo", "PlateNot visible", "NotesNone"]) {
+      await expect(inWords).toContainText(words);
+    }
+    // The numbers follow the names, so the door is number 2.
+    const door = page.getByRole("button", { name: "2 Show on photo" });
+    await door.click();
+    await expect(door).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-tag="2"]')).toHaveText("2 Door");
+    await expect(page.locator('[data-box="2"]')).toHaveCSS("opacity", "1");
+    await expect(page.locator('[data-box="1"]')).toHaveCSS("opacity", "0.25");
+    await expectGoodPage(page);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expectGoodPage(page);
+
+    // Exactly the JSON of the person: their names, their order, and nothing added.
+    await page.getByRole("button", { name: "JSON", exact: true }).click();
+    const json = JSON.stringify(answer, null, 2);
+    expect(await page.getByRole("region", { name: "Answer as JSON" }).textContent()).toBe(json);
+    await expectGoodPage(page);
+    const saving = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Save JSON" }).click();
+    const file = await saving;
+    expect(file.suggestedFilename()).toBe(`vie-${ID}.json`);
+    expect(readFileSync(await file.path(), "utf8")).toBe(json);
+  });
+}
+
 test("deletes the photo with only the keyboard, and keeps the result", async ({ page }) => {
   await answerWith(page, completed);
   await page.goto(`/analyses/${ID}`);
@@ -424,13 +478,30 @@ test("lists earlier analyses", async ({ page }) => {
   const { id, status, ai, ai_name, created_at, finished_at, error } = completed;
   const item = { id, status, ai, ai_name, created_at, finished_at, error };
   const list: AnalysisList = {
-    items: [{ ...item, image_id: IMAGE_ID, object_count: 3 }],
+    items: [
+      {
+        ...item,
+        image_id: IMAGE_ID,
+        object_count: 3,
+        profile_name: "Renovation",
+        task: "detect",
+      },
+      {
+        ...item,
+        id: crypto.randomUUID(),
+        image_id: IMAGE_ID,
+        object_count: 0,
+        profile_name: "Vehicle damage",
+        task: "extract",
+      },
+    ],
     next_cursor: null,
   };
   await answerWith(page, completed);
   await page.route("**/api/v1/analyses", (route) => route.fulfill({ json: list }));
   await page.goto("/analyses");
   await expectGoodPage(page);
+  await expect(page.getByRole("link", { name: /Answer ready.*Vehicle damage/ })).toBeVisible();
   await page.getByRole("link", { name: "3 objects found" }).click();
   await expect(page.getByRole("heading", { name: "3 objects found" })).toBeVisible();
 });

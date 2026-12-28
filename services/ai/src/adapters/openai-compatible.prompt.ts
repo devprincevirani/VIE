@@ -1,10 +1,10 @@
-import type { AttributeDefinition, TaskDefinition } from "@vie/contracts";
+import type { AttributeDefinition, DetectDefinition } from "@vie/contracts";
 
 /**
  * For the small local model. It gets the names without their descriptions: with them, it missed
  * large objects such as doors and cabinets, and reported damage in rooms without any.
  */
-export function createLocalPrompt({ labels, attributes }: TaskDefinition): string {
+export function createLocalPrompt({ labels, attributes }: DetectDefinition): string {
   const example = ['"label": "..."', '"bbox_2d": [xmin, ymin, xmax, ymax]'];
   for (const { name } of attributes) example.push(`"${name}": "..."`);
   return [
@@ -20,7 +20,7 @@ export function createLocalPrompt({ labels, attributes }: TaskDefinition): strin
 const MAX_OBJECTS = 40;
 
 /** The JSON Schema that the answer must follow. Without it, this model writes broken JSON. */
-export function createLocalSchema({ labels, attributes }: TaskDefinition): object {
+export function createLocalSchema({ labels, attributes }: DetectDefinition): object {
   const properties = {
     label: { type: "string", enum: labels.map(({ name }) => name) },
     bbox_2d: {
@@ -35,7 +35,7 @@ export function createLocalSchema({ labels, attributes }: TaskDefinition): objec
 }
 
 /** For a larger model, which understands the descriptions of the labels. */
-export function createPrompt({ labels, attributes }: TaskDefinition): string {
+export function createPrompt({ labels, attributes }: DetectDefinition): string {
   const example = ['"label": "..."', '"bbox_2d": [xmin, ymin, xmax, ymax]'];
   for (const { name } of attributes) example.push(`"${name}": "..."`);
   return [
@@ -54,7 +54,7 @@ export function createPrompt({ labels, attributes }: TaskDefinition): string {
 }
 
 /** Follows the rules that OpenAI and Groq have for "strict": an object around everything. */
-export function createSchema({ labels, attributes }: TaskDefinition): object {
+export function createSchema({ labels, attributes }: DetectDefinition): object {
   return strictObject({
     objects: {
       type: "array",
@@ -72,7 +72,8 @@ const describeAttributes = (attributes: AttributeDefinition[]): Record<string, o
     attributes.map(({ name, allowed_values }) => [name, { type: "string", enum: allowed_values }]),
   );
 
-const strictObject = (properties: Record<string, object>): object => ({
+/** Every field must be there, and no others. */
+export const strictObject = (properties: Record<string, object>): object => ({
   type: "object",
   properties,
   required: Object.keys(properties),

@@ -3,7 +3,14 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { INestApplicationContext } from "@nestjs/common";
-import { INTERNAL_TOKEN_HEADER, type Message, type MessageOf, messageSchema } from "@vie/contracts";
+import {
+  type ExtractDefinition,
+  INTERNAL_TOKEN_HEADER,
+  type Message,
+  type MessageOf,
+  messageSchema,
+  type TaskDefinition,
+} from "@vie/contracts";
 import { RetryLater, saveMessage, verifyInternalToken } from "@vie/infrastructure";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -71,6 +78,23 @@ const localAnswer = (content: string): FakeReply => ({
 const sink = localAnswer(
   '[{"label": "sink", "bbox_2d": [100, 200, 300, 400], "condition": "worn"}]',
 );
+/** A task that a person made, with their own answer. */
+const doorsTask: ExtractDefinition = {
+  type: "extract",
+  instructions: "Count the doors.",
+  answer: {
+    kind: "group",
+    hint: "",
+    fields: [
+      { name: "doorCount", shape: { kind: "number", hint: "" } },
+      { name: "Remarks", shape: { kind: "text", hint: "" } },
+      {
+        name: "places",
+        shape: { kind: "list", hint: "", item: { kind: "box", hint: "" } },
+      },
+    ],
+  },
+};
 const nothingFound: FakeReply = {
   body: {
     candidates: [{ content: { parts: [{ text: "[]" }] }, finishReason: "STOP" }],
@@ -154,17 +178,18 @@ interface Step {
 interface Limits {
   timeLimitSeconds?: number;
   msLeft?: number;
+  task?: TaskDefinition;
 }
 
 const createPayload = (
   stepId: string,
   deployment: string,
-  { timeLimitSeconds = 60, msLeft = 3_600_000 }: Limits = {},
+  { timeLimitSeconds = 60, msLeft = 3_600_000, task = kitchenTask }: Limits = {},
 ): MessageOf<"ai.run-step.v1">["payload"] => ({
   step_id: stepId,
   analysis_id: randomUUID(),
   deployment,
-  task: { ...kitchenTask, image_id: randomUUID() },
+  task: { ...task, image_id: randomUUID() },
   time_limit_seconds: timeLimitSeconds,
   deadline_at: new Date(Date.now() + msLeft).toISOString(),
 });
@@ -268,6 +293,23 @@ describe("a step", () => {
     expect(local.requests[0]?.body).toContain(photo.toString("base64"));
   });
 
+  it("with a person's own answer gives exactly that answer to Core", async () => {
+    local.reply = () =>
+      localAnswer('{"door_count": "2", "places": [[100, 200, 300, 400]], "color": "red"}');
+    const step = await sendStep(saved.local, { task: doorsTask });
+    const report = await waitForReport(step);
+    const output = {
+      type: "extract",
+      data: { doorCount: 2, Remarks: null, places: [{ x: 0.1, y: 0.2, width: 0.2, height: 0.2 }] },
+    };
+    expect(report).toMatchObject({ name: "core.step-completed.v1", request_id: "test-1" });
+    expect(report.payload).toHaveProperty("output", output);
+    const [execution, ...others] = await readExecutions(step);
+    expect(others).toEqual([]);
+    expect(execution).toMatchObject({ status: "completed", output });
+    expect(local.requests[0]?.body).toContain(doorsTask.instructions);
+  });
+
   it("saves what the online AI costs, and the terms of its deployment", async () => {
     const step = await sendStep(saved.gemini);
     const report = await waitForReport(step);
@@ -334,6 +376,25 @@ describe("a failed call", () => {
     ]);
     expect(report).toMatchObject(failedWith("invalid_output"));
     expect(report.payload).toMatchObject({ execution_id: executions[1]?.id });
+  });
+
+  it("is repeated once when the answer has nothing that the person asked for", async () => {
+    const useless = localAnswer('{"color": "red"}');
+    local.reply = inOrder(useless, localAnswer('{"doorCount": 1}'));
+    const repaired = await sendStep(saved.local, { task: doorsTask });
+    expect(await waitForReport(repaired)).toMatchObject({
+      name: "core.step-completed.v1",
+      payload: { output: { type: "extract", data: { doorCount: 1, Remarks: null, places: [] } } },
+    });
+    expect(await readExecutions(repaired)).toMatchObject([
+      { status: "failed", errorType: "invalid_output" },
+      { status: "completed", errorType: null },
+    ]);
+
+    local.reply = () => useless;
+    const step = await sendStep(saved.local, { task: doorsTask });
+    expect(await waitForReport(step)).toMatchObject(failedWith("invalid_output"));
+    expect(await readExecutions(step)).toHaveLength(2);
   });
 
   it("waits as long as the provider asks", async () => {

@@ -1,7 +1,13 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import AxeBuilder from "@axe-core/playwright";
-import type { ActivateAiModelRequest, AiModel, Analysis, AnalysisSummary } from "@vie/contracts";
+import type {
+  ActivateAiModelRequest,
+  AiModel,
+  Analysis,
+  AnalysisSummary,
+  RecognitionProfile,
+} from "@vie/contracts";
 import { expect, type Locator, type Page, type Route, test } from "@playwright/test";
 
 // Core and Image are faked here, so these tests need only the web app.
@@ -41,6 +47,37 @@ const GROQ_NO_KEY: AiModel = {
   unavailable_reason: "no_key",
 };
 
+const RENOVATION: RecognitionProfile = {
+  id: "0199a000-0000-7000-8000-0000000000d1",
+  name: "Renovation",
+  description: "Finds the parts of a room.",
+  is_built_in: true,
+  version: 1,
+  task: { type: "detect", labels: [{ name: "wall", description: "" }], attributes: [] },
+  updated_at: CREATED_AT,
+};
+const VEHICLE = ownTemplate(2, "Vehicle damage");
+
+function ownTemplate(number: number, name: string): RecognitionProfile {
+  return {
+    id: `0199a000-0000-7000-8000-0000000000d${number}`,
+    name,
+    description: "Lists every damaged part, how bad the damage is, and where it is on the photo.",
+    is_built_in: false,
+    version: 1,
+    task: {
+      type: "extract",
+      instructions: "List every damaged part.",
+      answer: {
+        kind: "group",
+        hint: "",
+        fields: [{ name: "summary", shape: { kind: "text", hint: "" } }],
+      },
+    },
+    updated_at: CREATED_AT,
+  };
+}
+
 const image = {
   id: IMAGE_ID,
   status: "processing",
@@ -58,7 +95,7 @@ const analysis = {
   status: "queued",
   ai: "local",
   ai_name: "Local AI",
-  profile: { id: IMAGE_ID, version: 1 },
+  profile: { id: RENOVATION.id, name: "Renovation", version: 1 },
   images: [{ id: IMAGE_ID, classifications: [], objects: [], texts: [] }],
   data: null,
   executions: [],
@@ -87,6 +124,8 @@ function summary(number: number, changes: Partial<AnalysisSummary> = {}): Analys
     error: null,
     image_id: `0199a000-0000-7000-8000-0000000001b${number}`,
     object_count: 0,
+    profile_name: "Renovation",
+    task: "detect",
     ...changes,
   };
 }
@@ -144,10 +183,11 @@ const notFound = {
   request_id: "req-1",
 };
 
-/** Fakes the services. Change `answers` or `ais` during a test to change what they say. */
+/** Fakes the services. Change `answers`, `ais` or `templates` during a test to change what they say. */
 async function fakeServices(page: Page, earlier: AnalysisSummary[] = []) {
   const services = {
     ais: [LOCAL, GROQ_NO_KEY],
+    templates: [RENOVATION, VEHICLE],
     answers: { ...works },
     requests: [] as StepName[],
     sentAnalysis: null as unknown,
@@ -169,6 +209,9 @@ async function fakeServices(page: Page, earlier: AnalysisSummary[] = []) {
     services.ais = services.ais.map((ai) => ({ ...ai, is_active: ai.id === id }));
     return route.fulfill({ json: services.ais.find(({ is_active }) => is_active) });
   });
+  await page.route("**/api/v1/recognition-profiles", (route) =>
+    route.fulfill({ json: { items: services.templates, ready_made: [] } }),
+  );
   await fakeEarlierPhotos(page, earlier);
   await handle("**/api/v1/images", "create");
   await handle("**/files/**", "upload");
@@ -240,6 +283,8 @@ const expectResultPage = (page: Page) =>
 const analyzeButton = (page: Page) => page.getByRole("button", { name: "Analyze" });
 const localAi = (page: Page) => page.getByRole("radio", { name: /^Local AI/ });
 const groq = (page: Page) => page.getByRole("radio", { name: /^Groq/ });
+const renovation = (page: Page) => page.getByRole("radio", { name: /^Renovation/ });
+const vehicle = (page: Page) => page.getByRole("radio", { name: /^Vehicle damage/ });
 
 /** Where an element is after all 3D. */
 const boxOf = (element: Locator) =>
@@ -295,7 +340,11 @@ test("sends a photo to the local AI and opens the result", async ({ page }) => {
   await analyzeButton(page).dblclick();
   await expectResultPage(page);
   expect(services.requests).toEqual(["create", "upload", "complete", "analyze"]);
-  expect(services.sentAnalysis).toEqual({ image_ids: [IMAGE_ID], ai_model_id: LOCAL.id });
+  expect(services.sentAnalysis).toEqual({
+    image_ids: [IMAGE_ID],
+    ai_model_id: LOCAL.id,
+    profile_id: RENOVATION.id,
+  });
 });
 
 test("shows how much of a slow upload is done", async ({ page, browserName }) => {
@@ -372,12 +421,12 @@ test("explains why another AI cannot work, and notices when it can", async ({ pa
   await choosePhoto(page);
   await expect(localAi(page)).toBeChecked();
   await expect(analyzeButton(page)).toHaveAccessibleDescription(
-    "Runs on this computer. The photo is not sent to anyone.",
+    "Template: Renovation Runs on this computer. The photo is not sent to anyone.",
   );
 
   await groq(page).check();
   await expect(analyzeButton(page)).toHaveAccessibleDescription(
-    "Sends the photo to Groq. VIE cannot analyze it yet. See why",
+    "Template: Renovation Sends the photo to Groq. VIE cannot analyze it yet. See why",
   );
   await expect(page.getByText("Groq has no key.")).toBeVisible();
   await expect(analyzeButton(page)).toBeDisabled();
@@ -396,7 +445,11 @@ test("explains why another AI cannot work, and notices when it can", async ({ pa
   await expect(groq(page)).toBeChecked();
   await analyzeButton(page).click();
   await expectResultPage(page);
-  expect(services.sentAnalysis).toEqual({ image_ids: [IMAGE_ID], ai_model_id: GROQ.id });
+  expect(services.sentAnalysis).toEqual({
+    image_ids: [IMAGE_ID],
+    ai_model_id: GROQ.id,
+    profile_id: RENOVATION.id,
+  });
 });
 
 test("remembers the choice, and shows it again", async ({ page }) => {
@@ -407,6 +460,35 @@ test("remembers the choice, and shows it again", async ({ page }) => {
   await saved;
   await page.reload();
   await expect(groq(page)).toBeChecked();
+});
+
+test("starts with the template in the address, and then with the last choice", async ({ page }) => {
+  const services = await fakeServices(page);
+  const withVehicle = `/?template=${VEHICLE.id}`;
+  await page.goto(withVehicle);
+  await expect(vehicle(page)).toBeChecked();
+  await expect(page.getByText(/^The local AI is small\./)).toBeVisible();
+  await choosePhoto(page);
+  await expect(analyzeButton(page)).toHaveAccessibleDescription(/^Template: Vehicle damage/);
+  await analyzeButton(page).click();
+  await expectResultPage(page);
+  expect(services.sentAnalysis).toHaveProperty("profile_id", VEHICLE.id);
+
+  await page.goto("/");
+  await expect(vehicle(page)).toBeChecked();
+
+  // Another choice counts more than the address, also after a reload.
+  await page.goto(withVehicle);
+  await expect(vehicle(page)).toBeChecked();
+  await renovation(page).check();
+  await expect(page).toHaveURL("/");
+  await page.reload();
+  await expect(renovation(page)).toBeChecked();
+
+  await page.goto("/?template=gone");
+  await expect(
+    page.getByText("The template in this link does not exist. VIE chose Renovation."),
+  ).toBeVisible();
 });
 
 test("takes a dropped and a pasted photo, and refuses other files", async ({ page }) => {
@@ -453,6 +535,14 @@ test("works with only the keyboard", async ({ page }) => {
   if (await page.getByRole("button", { name: "Take photo" }).isVisible()) {
     await page.keyboard.press("Tab");
   }
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Make or change templates" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(renovation(page)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(vehicle(page)).toBeChecked();
+  await page.keyboard.press("ArrowUp");
+  await expect(renovation(page)).toBeChecked();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Add or change AI" })).toBeFocused();
   await page.keyboard.press("Tab");
@@ -584,6 +674,8 @@ for (const colorScheme of ["light", "dark"] as const) {
   test(`is accessible and fits a very small screen in ${colorScheme} mode`, async ({ page }) => {
     const services = await fakeServices(page, EARLIER);
     services.answers.create = fails("The photo cannot be saved now. Try again in a minute.");
+    const more = [3, 4, 5, 6, 7, 8].map((number) => ownTemplate(number, `Own template ${number}`));
+    services.templates = [RENOVATION, VEHICLE, ...more];
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.goto("/");
     await expect(localAi(page)).toBeEnabled();
@@ -591,6 +683,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expectAccessible(page);
 
     await page.setViewportSize({ width: 320, height: 640 });
+    await page.getByRole("button", { name: "Show all 8 templates" }).click();
+    await vehicle(page).check();
+    await expect(page.getByText(/^The local AI is small\./)).toBeVisible();
     await expectAccessible(page);
     await expectNoSidewaysScroll(page);
     await setTextSize(page, "200%");

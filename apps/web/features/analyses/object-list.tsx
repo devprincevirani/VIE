@@ -27,8 +27,7 @@ export function ObjectList({
                 onClick={() => {
                   onSelect(selected === item.number ? null : item.number);
                 }}
-                // The margins keep a row that gets the focus out from under the photo and the menu.
-                className={`${ROW} group cursor-pointer text-left -outline-offset-3 hover:bg-idle-band aria-pressed:bg-signal-band aria-pressed:text-signal-ink max-lg:scroll-mb-20 max-lg:[@media(min-height:36rem)]:scroll-mt-[calc(min(50svh,20rem)+4rem)] lg:scroll-mt-12`}
+                className={`${ROW} group cursor-pointer text-left -outline-offset-3 hover:bg-idle-band aria-pressed:bg-signal-band aria-pressed:text-signal-ink ${STAYS_IN_VIEW}`}
               >
                 <Row {...item} />
               </button>
@@ -45,16 +44,26 @@ export function ObjectList({
 }
 
 const ROW = "flex min-h-11 w-full items-center gap-3 px-4 py-1.5";
+/** Margins that keep something that gets the focus out from under the photo and the menu. */
+export const STAYS_IN_VIEW =
+  "max-lg:scroll-mb-20 max-lg:[@media(min-height:36rem)]:scroll-mt-[calc(min(50svh,20rem)+4rem)] lg:scroll-mt-12";
+
+/** Looks like the number on the photo. */
+export function NumberMark({ number, color }: Pick<NumberedObject, "number" | "color">) {
+  return (
+    <span
+      className="inline-block min-w-7 px-1 text-center text-small font-bold text-[#000] tabular-nums outline outline-[#000]"
+      style={{ backgroundColor: color }}
+    >
+      {number}
+    </span>
+  );
+}
 
 function Row({ number, color, object }: NumberedObject) {
   return (
     <>
-      <span
-        className="min-w-7 px-1 text-center text-small font-bold text-[#000] tabular-nums outline outline-[#000]"
-        style={{ backgroundColor: color }}
-      >
-        {number}
-      </span>
+      <NumberMark number={number} color={color} />
       <span className="sr-only">{readable(object.label)}</span>
       <span className="ml-auto flex flex-wrap justify-end gap-x-3">
         {Object.entries(object.attributes).map(([name, value]) => (

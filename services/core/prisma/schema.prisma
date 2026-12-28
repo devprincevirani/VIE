@@ -96,6 +96,8 @@ model Organization {
   @@map("organizations")
 }
 
+/// The migration also has a unique index on the organization and lower(name) of the profiles that
+/// are not deleted. Prisma cannot describe it.
 /// Module: profiles
 model RecognitionProfile {
   id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
@@ -104,6 +106,7 @@ model RecognitionProfile {
   description     String
   /// New analyses use this version.
   activeVersionId String?   @map("active_version_id") @db.Uuid
+  /// When a person deleted it. Old analyses still need the row.
   archivedAt      DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -112,7 +115,6 @@ model RecognitionProfile {
   activeVersion ProfileVersion?  @relation("active_version", fields: [activeVersionId], references: [id], onDelete: Restrict)
   versions      ProfileVersion[] @relation("versions")
 
-  @@unique([organizationId, name])
   @@map("recognition_profiles")
 }
 

@@ -5,7 +5,7 @@ export default definePage({
   path: "/status",
   title: "System status",
   description: "Shows whether each part of VIE is working, and what to do when one is not.",
-  menu: { group: "Set up", icon: "pulse", order: 2, name: "Status" },
+  menu: { group: "Set up", icon: "pulse", order: 3, name: "Status" },
   ownTitle: true,
   blocks: [<SystemStatus />],
 });

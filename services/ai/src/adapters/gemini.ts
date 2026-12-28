@@ -6,8 +6,7 @@ import {
   ThinkingLevel,
 } from "@google/genai";
 import { z } from "zod";
-import { createGeminiPrompt, createGeminiSchema } from "./gemini.prompt.js";
-import { readObjects } from "./read-objects.js";
+import { prepareTask } from "./prepare-task.js";
 import {
   errorTypeOfStatus,
   type ModelAnswer,
@@ -65,6 +64,7 @@ export class GeminiAdapter implements VisionModelAdapter {
 
   async run({ task, image, signal }: ModelRequest): Promise<ModelResult> {
     if (!this.#client) throw new ModelError("invalid_credentials");
+    const { prompt, schema, read } = prepareTask(task, "gemini");
     let response: GenerateContentResponse;
     try {
       response = await this.#client.models.generateContent({
@@ -79,7 +79,7 @@ export class GeminiAdapter implements VisionModelAdapter {
                   data: Buffer.from(image.bytes).toString("base64"),
                 },
               },
-              { text: createGeminiPrompt(task) },
+              { text: prompt },
             ],
           },
         ],
@@ -87,7 +87,7 @@ export class GeminiAdapter implements VisionModelAdapter {
           abortSignal: signal,
           maxOutputTokens: 8_192,
           responseMimeType: "application/json",
-          responseJsonSchema: createGeminiSchema(task),
+          responseJsonSchema: schema,
           thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
         },
       });
@@ -114,9 +114,9 @@ export class GeminiAdapter implements VisionModelAdapter {
     if (promptFeedback?.blockReason || BLOCKED.has(candidates?.[0]?.finishReason)) {
       throw new ModelError("content_blocked", { answer });
     }
-    const objects = readObjects(response.text ?? "", task, "y-first");
-    if (!objects) throw new ModelError("invalid_output", { answer });
-    return { ...answer, output: { type: "detect", objects } };
+    const output = read(response.text ?? "");
+    if (!output) throw new ModelError("invalid_output", { answer });
+    return { ...answer, output };
   }
 
   async listModels(signal: AbortSignal): Promise<string[]> {

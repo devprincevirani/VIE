@@ -3,7 +3,7 @@ import type { Analysis } from "@vie/contracts";
 import type { DatabaseTransaction } from "../../../infrastructure/index.js";
 import { Profiles } from "../../profiles/index.js";
 import { changeStatus, getAnalysis, saveResult } from "../data/analyses.js";
-import { buildAnalysis, type StepOutcome } from "../rules/result.js";
+import { buildAnalysis, describeProfile, type StepOutcome } from "../rules/result.js";
 
 export interface Ending {
   /** null when the analysis succeeded. */
@@ -32,12 +32,8 @@ export class FinishAnalysis {
     if (!changed) return false;
 
     const analysis = await getAnalysis(tx, analysisId);
-    const { profileId, versionNumber } = await this.profiles.getVersion(
-      tx,
-      analysis.profileVersionId,
-    );
-    const profile = { id: profileId, version: versionNumber };
-    const result = buildAnalysis(analysis, profile, outcomes, error);
+    const version = await this.profiles.getVersion(tx, analysis.profileVersionId);
+    const result = buildAnalysis(analysis, describeProfile(version), outcomes, error);
     await saveResult(tx, analysis.organizationId, result);
     return true;
   }

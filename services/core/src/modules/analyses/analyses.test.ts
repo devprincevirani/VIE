@@ -2,19 +2,23 @@ import { randomUUID } from "node:crypto";
 import {
   type AiModel,
   type Analysis,
+  type AnalysisList,
   analysisListSchema,
   analysisSchema,
+  type ExtractDefinition,
   type FoundObject,
   type Image,
   type Message,
   type MessageName,
   type MessageOf,
   problemSchema,
+  type TaskOutput,
 } from "@vie/contracts";
 import { MessageReceiver, saveMessage } from "@vie/infrastructure";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createWorker } from "../../app.js";
 import { type FakeServices, startFakeServices } from "../../fake-services.js";
+import type { Prisma } from "../../generated/prisma/client.js";
 import { Database } from "../../infrastructure/index.js";
 import { TEST_ORGANIZATION_ID } from "../../request-context.js";
 import {
@@ -126,19 +130,99 @@ const found: FoundObject[] = [
   },
 ];
 
-const completed = (stepId: string): Message =>
-  message("core.step-completed.v1", completedPayload(stepId));
+const completed = (stepId: string, output?: TaskOutput): Message =>
+  message("core.step-completed.v1", completedPayload(stepId, output));
 
-function completedPayload(stepId: string): MessageOf<"core.step-completed.v1">["payload"] {
+function completedPayload(
+  stepId: string,
+  output: TaskOutput = { type: "detect", objects: found },
+): MessageOf<"core.step-completed.v1">["payload"] {
   return {
     step_id: stepId,
     execution_id: randomUUID(),
     model: "LFM3-VL-2B",
     revision: null,
-    output: { type: "detect", objects: found },
+    output,
     latency_ms: 1234,
     cost_micros: 5678,
   };
+}
+
+async function list(query: string): Promise<AnalysisList> {
+  const response = await fetch(`${core.url}/api/v1/analyses${query}`);
+  expect(response.status).toBe(200);
+  return analysisListSchema.strict().parse(await response.json());
+}
+
+/** The names are longer and shorter, because PostgreSQL sorts the keys by their length. */
+const carTask: ExtractDefinition = {
+  type: "extract",
+  instructions: "List the damages of the car.",
+  answer: {
+    kind: "group",
+    hint: "",
+    fields: [
+      { name: "Vehicle type", shape: { kind: "text", hint: "such as van" } },
+      {
+        name: "damages",
+        shape: {
+          kind: "list",
+          hint: "",
+          item: {
+            kind: "group",
+            hint: "",
+            fields: [
+              { name: "part", shape: { kind: "text", hint: "" } },
+              { name: "place", shape: { kind: "box", hint: "" } },
+              { name: "bad", shape: { kind: "choice", hint: "", choices: ["a bit", "very"] } },
+            ],
+          },
+        },
+      },
+      { name: "safe", shape: { kind: "yes_no", hint: "" } },
+    ],
+  },
+};
+const place = { x: 0.1, y: 0.2, width: 0.3, height: 0.4 };
+const carData = {
+  "Vehicle type": "Van",
+  damages: [
+    { part: "Left door", place, bad: "very" },
+    { part: "Roof", place: null, bad: null },
+  ],
+  safe: false,
+};
+
+/** A template of a person, with one version. */
+async function addTemplate(
+  organizationId = TEST_ORGANIZATION_ID,
+): Promise<{ id: string; name: string }> {
+  // Creates the organization if this is the first test.
+  await core.app.get(Profiles, { strict: false }).getActiveVersionId(organizationId);
+  const name = `Cars ${randomUUID()}`;
+  const { id } = await owner.client.recognitionProfile.create({
+    data: { organizationId, name, description: "" },
+  });
+  const version = await owner.client.profileVersion.create({
+    data: {
+      organizationId,
+      profileId: id,
+      versionNumber: 1,
+      status: "published",
+      definition: {
+        key: "answer",
+        task: carTask as unknown as Prisma.InputJsonObject,
+        time_limit_seconds: { local: 900, online: 180 },
+      },
+      definitionHash: name,
+      publishedAt: new Date(),
+    },
+  });
+  await owner.client.recognitionProfile.update({
+    where: { id },
+    data: { activeVersionId: version.id },
+  });
+  return { id, name };
 }
 
 /** The messages that ask the AI service to run this analysis. */
@@ -494,6 +578,93 @@ describe("messages", () => {
   });
 });
 
+describe("an analysis with a template of a person", () => {
+  const createWith = async (profileId: string): Promise<Analysis> => {
+    const response = await post({ image_ids: [fake.addImage().id], profile_id: profileId });
+    expect(response.status).toBe(202);
+    return analysisSchema.parse(await response.json());
+  };
+
+  it("gives exactly the answer that the person designed, and its boxes as objects", async () => {
+    const template = await addTemplate();
+    const { id } = await createWith(template.id);
+    const [step] = await runStepMessages(id);
+    expect(step?.task).toEqual({ ...carTask, image_id: expect.any(String) as string });
+    expect(await get(id)).toMatchObject({ status: "running", data: null });
+
+    // The keys come in another order, as from the database of the AI service.
+    const { safe, damages, ...rest } = carData;
+    const data = { safe, damages, ...rest };
+    await receive(completed(step?.step_id ?? "", { type: "extract", data }));
+
+    const result = await get(id);
+    expect(result).toMatchObject({
+      status: "completed",
+      profile: { ...template, version: 1 },
+      executions: [{ task: "extract", status: "completed" }],
+      validation: { schema_valid: true, rule_violations: [] },
+    });
+    expect(result.images[0]?.objects).toMatchObject([
+      { label: "Left door", attributes: { bad: "very" }, box: place, confidence: null },
+    ]);
+    const response = await fetch(`${core.url}/api/v1/analyses/${id}`);
+    expect(await response.text()).toContain(`"data":${JSON.stringify(carData)}`);
+
+    expect((await list("?limit=1")).items).toMatchObject([
+      { id, profile_name: template.name, task: "extract", object_count: 1 },
+    ]);
+  });
+
+  it("says that the task failed when the model failed", async () => {
+    const { id } = await createWith((await addTemplate()).id);
+    const failure = { step_id: await stepIdOf(id), execution_id: randomUUID(), model: "small" };
+    await receive(message("core.step-failed.v1", { ...failure, error_type: "invalid_output" }));
+    expect(await get(id)).toMatchObject({
+      status: "failed",
+      data: null,
+      error: { code: "invalid_output" },
+      executions: [{ task: "extract", status: "failed" }],
+    });
+  });
+
+  it("shows the name of today, also when its result has no name or the template is deleted", async () => {
+    const template = await addTemplate();
+    const { id } = await createWith(template.id);
+    await receive(completed(await stepIdOf(id), { type: "extract", data: carData }));
+    await owner.client.$executeRaw`
+      UPDATE analysis_results SET result = result #- '{profile,name}'
+      WHERE analysis_id = ${id}::uuid`;
+    expect((await get(id)).profile).toEqual({ ...template, version: 1 });
+
+    const name = `Vans ${randomUUID()}`;
+    await owner.client.recognitionProfile.update({
+      where: { id: template.id },
+      data: { name, archivedAt: new Date() },
+    });
+    expect((await get(id)).profile).toEqual({ id: template.id, name, version: 1 });
+    expect((await list("?limit=1")).items).toMatchObject([{ id, profile_name: name }]);
+  });
+
+  it("does not start with a template that is unknown, deleted or of another organization", async () => {
+    const deleted = await addTemplate();
+    await owner.client.recognitionProfile.update({
+      where: { id: deleted.id },
+      data: { archivedAt: new Date() },
+    });
+    const foreign = await addTemplate(randomUUID());
+    const before = await owner.client.analysis.count();
+    for (const profile_id of [randomUUID(), deleted.id, foreign.id]) {
+      const response = await post({ image_ids: [fake.addImage().id], profile_id });
+      expect(response.status).toBe(400);
+      expect(problemSchema.parse(await response.json())).toMatchObject({
+        code: "invalid_request",
+        errors: [{ path: "profile_id", message: "There is no template with this ID." }],
+      });
+    }
+    expect(await owner.client.analysis.count()).toBe(before);
+  });
+});
+
 describe("an analysis from before people could choose an AI", () => {
   it("shows the name of its AI, and its saved result does not change", async () => {
     const { id } = await create(fake.addImage());
@@ -669,12 +840,6 @@ describe("another organization's analysis", () => {
 });
 
 describe("the list", () => {
-  const list = async (query: string) => {
-    const response = await fetch(`${core.url}/api/v1/analyses${query}`);
-    expect(response.status).toBe(200);
-    return analysisListSchema.strict().parse(await response.json());
-  };
-
   it("gives pages from new to old, without gaps or repeats", async () => {
     const images = [fake.addImage(), fake.addImage(), fake.addImage()] as const;
     const oldest = await create(images[0]);
@@ -691,6 +856,8 @@ describe("the list", () => {
       ai_name: "Local AI",
       image_id: images[0].id,
       object_count: 2,
+      profile_name: "Renovation",
+      task: "detect",
       error: null,
     });
 

@@ -1,6 +1,6 @@
-import type { TaskDefinition } from "@vie/contracts";
+import type { DetectDefinition } from "@vie/contracts";
 
-export function createGeminiPrompt({ labels, attributes }: TaskDefinition): string {
+export function createGeminiPrompt({ labels, attributes }: DetectDefinition): string {
   return [
     "Find every object in this photo that matches one of these labels:",
     ...labels.map(({ name, description }) => `- ${name}: ${description}`),
@@ -20,7 +20,7 @@ export function createGeminiPrompt({ labels, attributes }: TaskDefinition): stri
 }
 
 /** The JSON Schema that Gemini must follow. */
-export function createGeminiSchema({ labels, attributes }: TaskDefinition): object {
+export function createGeminiSchema({ labels, attributes }: DetectDefinition): object {
   return {
     type: "array",
     items: {

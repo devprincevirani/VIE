@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { TaskDefinition } from "@vie/contracts";
+import type { DetectDefinition } from "@vie/contracts";
 import { loadSettings } from "@vie/service-kit";
 import { z } from "zod";
 import type { AiOptions } from "./infrastructure/index.js";
@@ -43,7 +43,7 @@ export const createOptions = (options: Partial<AiOptions> = {}): AiOptions => ({
   ...options,
 });
 
-export const kitchenTask: TaskDefinition = {
+export const kitchenTask: DetectDefinition = {
   type: "detect",
   labels: [
     { name: "window", description: "A window with its frame." },

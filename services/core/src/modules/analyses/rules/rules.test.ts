@@ -1,13 +1,22 @@
-import { analysisSchema, type AnalysisStatus, modelErrorTypeSchema } from "@vie/contracts";
+import {
+  analysisSchema,
+  type AnalysisStatus,
+  modelErrorTypeSchema,
+  visionTaskSchema,
+} from "@vie/contracts";
 import { describe, expect, it } from "vitest";
 import { describeModelError, describeRejectedImage } from "./error-detail.js";
-import { buildAnalysis, type StepOutcome } from "./result.js";
+import { buildAnalysis, describeProfile, type StepOutcome } from "./result.js";
 import { statusesBefore } from "./status.js";
 import { buildStep } from "./step.js";
 
 const imageId = "0199a3c1-2222-7aaa-8bbb-000000000002";
 const executionId = "0199a3c3-3333-7aaa-8bbb-000000000003";
-const profile = { id: "0199a3c0-1111-7aaa-8bbb-000000000001", version: 3 };
+const profile = describeProfile({
+  profileId: "0199a3c0-1111-7aaa-8bbb-000000000001",
+  name: "Renovation",
+  versionNumber: 3,
+});
 
 describe("statuses", () => {
   it.each<[AnalysisStatus, AnalysisStatus[]]>([
@@ -48,6 +57,23 @@ describe("a step", () => {
   });
 });
 
+describe("a step of a template", () => {
+  it("sends the instructions and the answer to the AI service", () => {
+    const task = {
+      type: "extract" as const,
+      instructions: "Read the meter.",
+      answer: {
+        kind: "group" as const,
+        hint: "",
+        fields: [{ name: "Meter value", shape: { kind: "number" as const, hint: "" } }],
+      },
+    };
+    const definition = { key: "answer", task, time_limit_seconds: { local: 900, online: 180 } };
+    const step = buildStep(definition, "local", imageId, new Date());
+    expect(visionTaskSchema.parse(step.task)).toEqual({ ...task, image_id: imageId });
+  });
+});
+
 describe("the public answer", () => {
   const facts = {
     id: "0199a3c2-5b1e-7c44-9d0a-3f6e2b7a1c01",
@@ -66,8 +92,9 @@ describe("the public answer", () => {
       status: "queued",
       ai: "local",
       ai_name: "Local AI",
-      profile,
+      profile: { name: "Renovation", version: 3 },
       images: [{ id: imageId, objects: [] }],
+      data: null,
       executions: [],
       error: null,
       started_at: null,
@@ -94,6 +121,7 @@ describe("the public answer", () => {
         latency_ms: 1200,
       },
       objects: [object],
+      data: { fans: 1 },
     };
     const answer = buildAnalysis({ ...facts, status: "completed" }, profile, [outcome]);
     expect(analysisSchema.parse(answer)).toEqual(answer);
@@ -101,6 +129,7 @@ describe("the public answer", () => {
       { ...object, outline: null, execution_id: executionId },
     ]);
     expect(answer.executions).toEqual([outcome.execution]);
+    expect(answer.data).toEqual({ fans: 1 });
   });
 });
 
