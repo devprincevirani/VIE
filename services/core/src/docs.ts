@@ -9,6 +9,9 @@ export function setUpDocs(app: NestExpressApplication): void {
   const problem = z.toJSONSchema(problemSchema, { target: "openapi-3.0" }) as SchemaObject;
   const config = new DocumentBuilder()
     .setTitle("VIE API")
+    .setDescription(
+      "Log in with POST /api/v1/auth/login first. Your browser then sends the cookie by itself. A User gets only their own photos and results, and 403 at an address that is only for an admin.",
+    )
     .setVersion("1")
     .addGlobalResponse({
       status: "default",

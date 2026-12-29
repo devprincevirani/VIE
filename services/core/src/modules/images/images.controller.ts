@@ -14,9 +14,9 @@ import {
   type Image,
   imageSchema,
 } from "@vie/contracts";
-import { RequestId } from "@vie/observability";
+import { CurrentContext } from "../../access.js";
 import { type IdParams, idParamsSchema } from "../../id-params.js";
-import { TEST_ORGANIZATION_ID } from "../../request-context.js";
+import type { UserContext } from "../../request-context.js";
 import { Images } from "./images.js";
 
 @ApiTags("Images")
@@ -35,9 +35,9 @@ export class ImagesController {
   })
   create(
     @Body({ schema: createImageRequestSchema }) body: CreateImageRequest,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<CreateImageResponse> {
-    return this.images.create({ organizationId: TEST_ORGANIZATION_ID, requestId }, body);
+    return this.images.create(context, body);
   }
 
   @Post(":id/complete")
@@ -49,9 +49,9 @@ export class ImagesController {
   @ApiOkResponse({ description: "The photo.", standardSchema: imageSchema })
   complete(
     @Param({ schema: idParamsSchema }) { id }: IdParams,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<Image> {
-    return this.images.complete({ organizationId: TEST_ORGANIZATION_ID, requestId }, id);
+    return this.images.complete(context, id);
   }
 
   @Get(":id")
@@ -60,9 +60,9 @@ export class ImagesController {
   @ApiOkResponse({ description: "The photo.", standardSchema: imageSchema })
   get(
     @Param({ schema: idParamsSchema }) { id }: IdParams,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<Image> {
-    return this.images.get({ organizationId: TEST_ORGANIZATION_ID, requestId }, id);
+    return this.images.get(context, id);
   }
 
   @Delete(":id")
@@ -75,8 +75,8 @@ export class ImagesController {
   @ApiNoContentResponse({ description: "The photo is deleted." })
   delete(
     @Param({ schema: idParamsSchema }) { id }: IdParams,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<void> {
-    return this.images.delete({ organizationId: TEST_ORGANIZATION_ID, requestId }, id);
+    return this.images.delete(context, id);
   }
 }

@@ -2,9 +2,11 @@ import { Controller, Get, Header } from "@nestjs/common";
 import { ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { type StatusResponse, statusResponseSchema } from "@vie/contracts";
 import { RequestId } from "@vie/observability";
+import { Public } from "../../access.js";
 import { DependencyChecks } from "./dependency-checks.js";
 
 @ApiTags("Status")
+@Public()
 @Controller("api/v1/status")
 export class StatusController {
   constructor(private readonly dependencies: DependencyChecks) {}

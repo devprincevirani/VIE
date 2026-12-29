@@ -2,6 +2,7 @@ import { type RecognitionProfile } from "@vie/contracts";
 import { useState } from "react";
 import { Button } from "../../ui/button";
 import { Notice } from "../../ui/notice";
+import { useIsAdmin } from "../accounts/account";
 import { ChoiceCard, ChoiceSection } from "./choice-cards";
 import { type TemplateState } from "./use-chosen-template";
 
@@ -34,6 +35,7 @@ export function TemplatePicker({
   disabled,
   onChoose,
 }: TemplatePickerProps) {
+  const isAdmin = useIsAdmin();
   const [showsAll, setShowsAll] = useState(false);
   // The chosen one is always there, so nobody has to search for it.
   const shown = items?.filter((item, index) => showsAll || index < FEW || item === chosen);
@@ -41,7 +43,10 @@ export function TemplatePicker({
     <ChoiceSection
       id={id}
       title="What should VIE look for?"
-      link={{ href: "/templates", name: "Make or change templates" }}
+      link={{
+        href: "/templates",
+        name: isAdmin ? "Make or change templates" : "See all templates",
+      }}
       disabled={disabled}
       cardsClassName="min-h-20"
       cards={shown?.map((item) => (

@@ -2,14 +2,18 @@ import { randomUUID } from "node:crypto";
 import { createImageResponseSchema, imageSchema, problemSchema } from "@vie/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { type FakeServices, startFakeServices } from "../../fake-services.js";
+import { addPerson } from "../../test-accounts.js";
 import { type RunningCore, startCore, TEST_SECRET } from "../../test-support.js";
 
 let fake: FakeServices;
 let core: RunningCore;
+/** Of an admin. */
+let cookie: string;
 
 beforeAll(async () => {
   fake = await startFakeServices(TEST_SECRET);
   core = await startCore({ IMAGE_URL: fake.url, AI_URL: fake.url });
+  ({ cookie } = await addPerson(core));
 });
 afterEach(() => {
   fake.problem = null;
@@ -22,10 +26,8 @@ afterAll(async () => {
 function send(method: string, path: string, body?: unknown): Promise<Response> {
   return fetch(`${core.url}/api/v1${path}`, {
     method,
-    ...(body !== undefined && {
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+    headers: { cookie, ...(body !== undefined && { "content-type": "application/json" }) },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
   });
 }
 
@@ -94,7 +96,9 @@ describe("photos", () => {
     const broken = await send("GET", `/images/${randomUUID()}`);
     const down = await startCore();
     try {
-      const response = await fetch(`${down.url}/api/v1/images/${randomUUID()}`);
+      const response = await fetch(`${down.url}/api/v1/images/${randomUUID()}`, {
+        headers: { cookie },
+      });
       for (const each of [broken, response]) {
         expect(await problemOf(each)).toEqual({
           code: "service_unavailable",

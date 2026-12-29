@@ -7,6 +7,7 @@ import {
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STALLED_AFTER_MS } from "../../lib/upload-file";
+import { ANNA, AsAdmin, AsUser, BEN } from "../accounts/fake-accounts";
 import { CAREFUL, GROQ, LOCAL, notReady, savedAis } from "../ai-models/fake-ai-models";
 import { REPEAT_AFTER_MS } from "../ai-models/use-ai-models";
 import { Playground } from "./playground";
@@ -43,7 +44,7 @@ let analyses: () => Promise<Response>;
 const AI = "AI for your photos";
 const TEMPLATE = "What should VIE look for?";
 /** Where the page remembers the last template. */
-const KEY = "vie-template";
+const KEY = `vie-template-${ANNA.id}`;
 
 /** Stands in for the browser's own upload, so a test decides what happens to it. */
 class FakeUpload {
@@ -426,6 +427,52 @@ describe("the choice of AI", () => {
     expect(screen.getByRole("link", { name: "Add or change AI" }).getAttribute("href")).toBe(
       "/ai-models",
     );
+  });
+});
+
+describe("for a user", () => {
+  it("uses the chosen AI for the photo, and does not change it for everyone", async () => {
+    await open(AsUser);
+    expectChosen("Local AI – Fast");
+    fireEvent.click(radio("Groq"));
+    await wait(0);
+    expectChosen("Groq");
+    expect(sent()).toEqual([]);
+    expect(screen.queryByText(/did not save/)).toBeNull();
+
+    choose(file("room.jpg", "image/jpeg"));
+    await press();
+    await finishUpload(204);
+    expect(sent().at(-1)?.[1]).toHaveProperty("ai_model_id", GROQ.id);
+  });
+
+  it("sends them to an admin for what they cannot change", async () => {
+    ais = [LOCAL, notReady({ ...GROQ, has_key: false }, "no_key")];
+    await open(AsUser);
+    expect(screen.queryByRole("link", { name: "Add or change AI" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Make or change templates" })).toBeNull();
+    expect(screen.getByRole("link", { name: "See all templates" })).toBeTruthy();
+    fireEvent.click(radio("Groq"));
+    expect(screen.getByText(/Ask an admin to add one, or choose another AI/)).toBeTruthy();
+    cleanup();
+
+    ais = [];
+    await open(AsUser);
+    expect(screen.getByText("VIE has no AI yet. Ask an admin to add one.")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Add AI" })).toBeNull();
+  });
+
+  it("does not start with the template of the last person", async () => {
+    await open();
+    fireEvent.click(radio("Shop shelf"));
+    cleanup();
+    await open(AsUser);
+    expectChosen("Renovation", TEMPLATE);
+    fireEvent.click(radio("Vehicle damage"));
+    expect(localStorage.getItem(`vie-template-${BEN.id}`)).toBe(VEHICLE.id);
+    cleanup();
+    await open();
+    expectChosen("Shop shelf", TEMPLATE);
   });
 });
 
@@ -857,8 +904,8 @@ function file(name: string, type: string, size = 10): File {
   return new File([new Uint8Array(size)], name, { type });
 }
 
-async function open() {
-  const page = render(<Playground />);
+async function open(wrapper = AsAdmin) {
+  const page = render(<Playground />, { wrapper });
   await wait(0);
   return page;
 }

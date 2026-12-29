@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { type AnalysisList, analysisListSchema } from "@vie/contracts";
 import { Database } from "../../../infrastructure/index.js";
-import type { RequestContext } from "../../../request-context.js";
+import type { UserContext } from "../../../request-context.js";
 import { Profiles } from "../../profiles/index.js";
 import { listAnalyses } from "../data/analyses.js";
 
@@ -13,15 +13,18 @@ export class ListAnalyses {
   ) {}
 
   async run(
-    { organizationId }: RequestContext,
+    context: UserContext,
     { cursor, limit }: { cursor?: string | undefined; limit: number },
   ): Promise<AnalysisList> {
-    const { rows, versions } = await this.database.asOrganization(organizationId, async (tx) => {
-      // One extra shows whether there is a next page.
-      const rows = await listAnalyses(tx, cursor, limit + 1);
-      const versionIds = rows.map(({ profileVersionId }) => profileVersionId);
-      return { rows, versions: await this.profiles.getVersions(tx, versionIds) };
-    });
+    const { rows, versions } = await this.database.asOrganization(
+      context.organizationId,
+      async (tx) => {
+        // One extra shows whether there is a next page.
+        const rows = await listAnalyses(tx, context, cursor, limit + 1);
+        const versionIds = rows.map(({ profileVersionId }) => profileVersionId);
+        return { rows, versions: await this.profiles.getVersions(tx, versionIds) };
+      },
+    );
     const page = rows.slice(0, limit);
     return analysisListSchema.parse({
       items: page.map((row) => {

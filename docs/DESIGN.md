@@ -22,7 +22,7 @@ It is made from the page files. Each page is in one of three groups:
 | `Set up` | What people choose before the work, such as an AI or a template | Left side, second | Bar at the bottom |
 | `Help` | Pages that people seldom need, such as Status | Left side, small and at the bottom | Icon next to the light and dark button |
 
-The bar on a phone has space for five pages, and four are there now. Think about `Help` before you add one more.
+The bar on a phone has space for five pages. An admin has five now, and a user three. Think about `Help` before you add one more.
 
 ## A result
 
@@ -37,7 +37,7 @@ People ask four things here, and each has its own place: what is in my photo, wh
 - **Every object in the list has a picture,** cut out of the photo, with its number, its name and the attribute of the bar. A person sees a wrong name without looking for the object.
 - **Objects with the same name are a group,** and groups come first. "Select all" chooses all of them, also for Right, Wrong and Rename. An answer for a group keeps an earlier answer about one object in it. What is there only once is under "One of each".
 - **Right, Wrong and Rename** never change the answer of the AI, and the page shows the two apart. Until Core stores corrections (M6), they are saved only in this browser: other people and other software do not get them, and the page says so.
-- **Data has the full width of the page** and three views: `Table` to read it, `JSON` as other software gets it, and `Use in software` with the address and an example. The exact AI model is there too.
+- **Data has the full width of the page** and three views: `Table` to read it, `JSON` as other software gets it, and `Use in software` with the address for a program and the whole answer. The exact AI model is there too.
 
 **A result of a [template](../VIE-MASTER-SPECIFICATION.md)** looks the same: everything with a place on the photo is an object, with groups, pictures and checks. `features/analyses/read-answer.ts` finds them in an answer of any shape:
 
@@ -57,6 +57,16 @@ People ask four things here, and each has its own place: what is in my photo, wh
 
 - One card stands for one photo on one day, also when several AIs or templates looked at it. The card shows each result, and names the template unless it is Renovation.
 - The page `/compare` puts the results of one photo next to each other, and marks the kinds of objects where the AIs differ. It compares only the numbers of objects, not their places. Only a card opens it, so it is not in the menu. It compares only results of the same template.
+
+## Login and people
+
+- **The first start and the login show no menu and no name,** because nothing behind them can be opened yet. They have one form and one `solid` button.
+- **A wrong password never says which part was wrong.** An error about one field is at that field, and the text that a person typed stays.
+- **After the login a person is where they wanted to be.** The address has it in `next`, and only a path of VIE counts.
+- **The name of the person is a button in the header.** It opens "Change password" and "Log out". The page to change a password is not in the menu.
+- **What a person may not do is not there.** A user sees no "AI models", no "Users" and no buttons to change templates, instead of blocked ones. Someone who types such an address reads "Only an admin can open this page." This only helps people. Core checks every request itself.
+- **Your own line on the page Users has "You" and no buttons,** so nobody locks themselves out. Blocking and another role ask first, like deleting.
+- **`/status` works without a login,** because it helps when nothing else works.
 
 ## Colors, type and corners
 
@@ -84,6 +94,7 @@ They are in `apps/web/ui/`. Use them before you write your own.
 |---|---|
 | `Button`, `ButtonLink` | An action, and a link that looks like one. `tone` is `solid`, `outline`, `quiet` or `danger`. Use one `solid` on a page or card. |
 | `DeleteButton` | Deleting. It asks first. |
+| `ConfirmButton` | Something else that needs a question first, such as blocking a person |
 | `Card`, `PhotoCard` | A white area, and a photo with a title that opens a page |
 | `Notice`, `Badge`, `Band` | A message, the state of one thing, and the answer of a whole page |
 | `Page`, `PageTitle` | The space for a page, and its title with an intro and buttons. A page file has both already. |
@@ -134,6 +145,8 @@ The page now has its address, its place in the menu, the name of its browser tab
 | `menu` | The [group](#the-menu), icon and place in the menu. Leave it out for a page that only other pages open. |
 | `actions` | Buttons next to the title |
 | `ownTitle: true` | A block shows the title itself, for example because it changes |
+| `forAdmins: true` | Only an admin sees it in the menu and can open it. Core must refuse the requests of a user too. |
+| `withoutLogin: true` | It also opens when nobody is logged in. Only Status has this. |
 | `onlyInDevelopment: true` | The page does not exist in the version that people use |
 
 A page with a changing part in its address, such as `/analyses/<id>`, is not a page file. It is a normal Next.js page in `apps/web/app/`, and it uses `Page` itself.

@@ -6,6 +6,7 @@ import type {
   StatusResponse,
 } from "@vie/contracts";
 import { expect, type Page, test } from "@playwright/test";
+import { ADMIN, logIn } from "./log-in.js";
 
 const ID = "0199a3c2-5b1e-7c44-9d0a-3f6e2b7a1c01";
 const TIME = "2026-12-26T10:00:00.000Z";
@@ -65,6 +66,8 @@ test.beforeEach(async ({ page }) => {
     route.fulfill({ json: { items: [], platforms: [] } }),
   );
   await page.route("**/api/v1/recognition-profiles", (route) => route.fulfill({ json: templates }));
+  await page.route("**/api/v1/users", (route) => route.fulfill({ json: { items: [ADMIN] } }));
+  await logIn(page);
 });
 
 const menu = (page: Page) => page.getByRole("navigation", { name: "Pages" });
@@ -87,6 +90,8 @@ async function expectNoSidewaysScroll(page: Page) {
 /** Opens every page from the menu. The first one is not open yet, so each press changes the page. */
 async function openEveryPage(page: Page) {
   await page.goto("/ai-models");
+  // The menu comes when VIE knows who is logged in.
+  await expect(menu(page)).toBeVisible();
   const links = await everyLink(page);
   expect(links.length).toBeGreaterThanOrEqual(5);
   for (const link of links) {

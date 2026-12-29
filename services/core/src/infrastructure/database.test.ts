@@ -109,7 +109,10 @@ describe("tables with an organization_id", () => {
       WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace
         AND a.attname = 'organization_id'`;
     expect(tables.length).toBeGreaterThanOrEqual(7);
-    expect(tables.filter((table) => !table.protected)).toEqual([]);
+    // VIE looks for a session before it knows the organization. Only the accounts module may read it.
+    expect(tables.filter((table) => !table.protected)).toEqual([
+      { name: "sessions", protected: false },
+    ]);
   });
 });
 

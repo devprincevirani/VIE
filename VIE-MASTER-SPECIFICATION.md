@@ -11,7 +11,7 @@ VIE turns photos into structured data that other software can use.
 | Architecture | Four services: Core, Image, AI and Vision |
 | First AI | A model on the user's own computer. Others, such as Groq, Google Gemini and OpenAI, are added on a page. |
 | Development | On a Mac first, and in Docker for other test users. Hosted online before the first company gets access. |
-| Status | M1, M2, the new interface and templates are built. Templates are the first part of M5. Everything else is still design. |
+| Status | M1, M2, the new interface, templates and the login are built. Templates are the first part of M5, and the login is the first part of M4. Everything else is still design. |
 
 Version 1 is kept in [docs/archive](docs/archive/VIE-MASTER-SPECIFICATION-v1.md). [Section 24](#24-changes-from-version-1) lists what changed and why.
 
@@ -161,6 +161,7 @@ Core is one service with separate modules:
 | Module | Owns |
 |---|---|
 | `accounts` | Users, sessions, organizations, members, API keys, audit log |
+| `images` | Whose photo it is. The photos themselves belong to the Image service. |
 | `profiles` | Recognition profiles and versions |
 | `analyses` | Analyses, steps, results |
 | `reviews` | Reviews and corrections |
@@ -359,7 +360,7 @@ This replaces the earlier rule that keys stay only in a secret store. With that 
 
 **Changing and deleting.** The model and the key of a saved AI can change, but not its address, so a key never goes elsewhere. Deleting an AI erases its key and keeps the row, because old results point to it. The active AI cannot be deleted.
 
-**Who can do this.** Until sign-in exists (M4), everyone who can open this VIE. That is only a person at this computer. From M4, only VIE administrators.
+**Who can do this.** Only an admin can add, change, activate and delete an AI. Everyone who is logged in can choose one of the saved AIs for a photo.
 
 ## 5.4 Models to use
 
@@ -457,7 +458,7 @@ An organization can have 200 templates, not counting Renovation.
 
 Still to come in M5: drafts, testing before publishing, several steps, conditions, rules, and choosing an AI for each task.
 
-**Who can do this.** Until sign-in exists (M4), everyone who can open this VIE. From M4, the roles in section 11.1 decide.
+**Who can do this.** Everyone who is logged in can use a template. Only an admin can make, change and delete one, or go back to an older version. When there are several companies, the roles in section 11.1 decide.
 
 ## 6.4 Subjects that suit VIE
 
@@ -756,6 +757,21 @@ Corrections do not train Gemini or any other provider's model.
 
 ## 11.1 Roles
 
+**Built:** one organization with two roles.
+
+| Action | Admin | User |
+|---|---|---|
+| Analyze photos, choose the AI for a photo, use templates | Yes | Yes |
+| See photos, results and the history | All | Only their own |
+| Delete a photo | All | Only their own |
+| Make, change and delete templates | Yes | |
+| Add, change, activate and delete AI models | Yes | |
+| Add people, give a new password, change a role, block | Yes | |
+
+Photos and results from before the login have no owner, so only an admin sees them.
+
+**Still to come,** together with several companies:
+
 | Action | Owner | Admin | Developer | Reviewer | Viewer |
 |---|---|---|---|---|---|
 | Delete the organization | Yes | | | | |
@@ -774,11 +790,11 @@ Roles are a fixed list in code. Custom roles can come later if customers ask.
 ## 11.2 Keeping companies apart
 
 1. Every customer record has an `organization_id`.
-2. The organization comes from the session or API key, never from the request body.
+2. The organization comes from the session or API key, never from the request body. The session part is built. There is one organization until M4 is complete.
 3. Database code cannot run a customer query without an organization.
 4. PostgreSQL Row-Level Security blocks the query again if the code is wrong. It is part of the migration that creates each table.
 5. Automatic tests try to read, change and delete another company's data through every endpoint.
-6. A request for another company's record gets `404`, so it does not reveal that the record exists.
+6. A request for another company's record gets `404`, so it does not reveal that the record exists. The same is true for the photo or result of another person in the same organization.
 
 ---
 
@@ -791,12 +807,15 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 | Table | Org | Main columns | Unique or indexed | Added in |
 |---|---|---|---|---|
 | `organizations` | Is the org | name, kind (internal, customer), status, plan_id, photo_retention_days | | M1 |
-| `users` | | email, password_hash, name, platform_role, email_verified_at, mfa_secret_encrypted, disabled_at | Unique email | M4 |
-| `sessions` | | user_id, token_hash, expires_at, revoked_at | Unique token_hash | M4 |
-| `memberships` | Yes | user_id, role | Unique organization and user | M4 |
-| `invitations` | Yes | email, role, token_hash, expires_at, accepted_at | Unique token_hash | M4 |
-| `api_keys` | Yes | name, prefix, key_hash, scopes, expires_at, revoked_at, last_used_at | Unique prefix | M4 |
-| `audit_logs` | Optional | actor_type, actor_id, action, resource_type, resource_id, details, ip_address | Organization and time | M4 |
+| `users` | | email, password_hash, name, disabled_at. Not built yet: platform_role, email_verified_at, mfa_secret_encrypted | Unique email | M4, built |
+| `sessions` | Yes | user_id, token_hash, expires_at, revoked_at | Unique token_hash, user | M4, built |
+| `memberships` | Yes | user_id, role (admin, user) | Unique organization and user | M4, built |
+| `photo_owners` | Yes | image_id, user_id | Unique image | M4, built |
+| `invitations` | Yes | email, role, token_hash, expires_at, accepted_at | Unique token_hash | M4, not built |
+| `api_keys` | Yes | name, prefix, key_hash, scopes, expires_at, revoked_at, last_used_at | Unique prefix | M4, not built |
+| `audit_logs` | Optional | actor_type, actor_id, action, resource_type, resource_id, details, ip_address | Organization and time | M4, not built |
+
+`users` and `sessions` have no Row-Level Security, because VIE looks there before it knows the organization. A blocked person has a `disabled_at` and keeps their row, because photos and results point to it.
 
 ## 12.2 Core: recognition
 
@@ -804,13 +823,13 @@ Each service has its own database and migrations. IDs are UUIDv7. Every table ha
 |---|---|---|---|---|
 | `recognition_profiles` | Yes | name, description, active_version_id, archived_at | Unique organization and name, without the deleted ones | M2 |
 | `profile_versions` | Yes | profile_id, version_number, status, definition, definition_hash, published_by, published_at | Unique profile and number | M2 |
-| `analyses` | Yes | profile_version_id, status, ai (local, online), ai_model_id, ai_name, source, customer_reference, review_status, error_code, provider_cost_micros, started_at, finished_at | Organization and time, organization and status | M2 |
+| `analyses` | Yes | profile_version_id, status, ai (local, online), ai_model_id, ai_name, created_by, source, customer_reference, review_status, error_code, provider_cost_micros, started_at, finished_at | Organization and time, organization and status, organization and person | M2, created_by in M4 |
 | `analysis_images` | Yes | analysis_id, image_id, position | Unique analysis and image | M2 |
 | `analysis_steps` | Yes | analysis_id, step_key, image_id, attempt, status, execution_id, used_fallback, started_at, finished_at | Unique analysis, step, image and attempt | M2 |
 | `analysis_results` | Yes | analysis_id, contract_version, result, schema_valid, rule_violations | Unique analysis | M2 |
 | `detected_objects` | Yes | analysis_id, image_id, label, attributes, box_x, box_y, box_width, box_height, outline, confidence, execution_id | Analysis, organization and label | M2 |
 
-`analyses.ai_model_id` is the ID of a saved AI in the AI service. `ai_name` is its platform, as it was when the analysis was made.
+`analyses.ai_model_id` is the ID of a saved AI in the AI service. `ai_name` is its platform, as it was when the analysis was made. `created_by` is the person who started it, and is empty for an analysis from before the login.
 
 `analysis_results.result` is the exact response customers receive. `detected_objects` holds the same objects as rows for searching and counting. Both are written together.
 
@@ -878,7 +897,8 @@ A row in `model_deployments` is one saved AI (5.3). `encrypted_key` is empty whe
 ## 13.1 Rules
 
 - The base path is `/api/v1`.
-- Companies use an API key. The web app uses a session cookie.
+- Companies use an API key, which is not built yet. The web app uses a session cookie.
+- Every address needs a login, except `GET /status`, `GET /auth/me`, `POST /auth/setup` and `POST /auth/login`.
 - Slow work answers `202` with an ID.
 - Lists use a cursor, not page numbers.
 - `POST` requests that create or charge for something accept an `Idempotency-Key` header, so a repeat within 24 hours does not run twice. Added in M5, together with API keys.
@@ -910,14 +930,17 @@ A row in `model_deployments` is one saved AI (5.3). `encrypted_key` is empty whe
 | `POST /datasets/:id/versions/:number/items`, `GET /datasets/:id/versions/:number/items` | M3 |
 | `PUT /dataset-items/:id/annotations`, `DELETE /dataset-items/:id` | M3 |
 | `POST /evaluations`, `GET /evaluations`, `GET /evaluations/:id` | M3 |
-| `POST /auth/sign-up`, by invitation until M9 | M4 |
-| `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | M4 |
-| `POST /auth/password-reset`, `POST /auth/password-reset/confirm` | M4 |
-| `GET /organization`, `PATCH /organization` | M4 |
-| `GET /members`, `PATCH /members/:id`, `DELETE /members/:id` | M4 |
-| `POST /invitations`, `GET /invitations`, `DELETE /invitations/:id` | M4 |
-| `GET /api-keys`, `POST /api-keys`, `DELETE /api-keys/:id` | M4 |
-| `GET /audit-logs` | M4 |
+| `GET /auth/me`, who is logged in, or whether VIE has no account yet | M4, built |
+| `POST /auth/setup`, makes the first admin. Works only while nobody has an account | M4, built |
+| `POST /auth/login`, `POST /auth/logout` | M4, built |
+| `POST /auth/password`, changes the own password | M4, built |
+| `GET /users`, `POST /users`, `PATCH /users/:id`, only for an admin | M4, built |
+| `POST /auth/sign-up`, by invitation until M9 | M4, not built |
+| `POST /auth/password-reset`, `POST /auth/password-reset/confirm`, by email | M4, not built |
+| `GET /organization`, `PATCH /organization` | M4, not built |
+| `POST /invitations`, `GET /invitations`, `DELETE /invitations/:id` | M4, not built |
+| `GET /api-keys`, `POST /api-keys`, `DELETE /api-keys/:id` | M4, not built |
+| `GET /audit-logs` | M4, not built |
 | `GET /models`, `GET /models/:id` | M5 |
 | `POST /recognition-profiles/:id/versions`, adds a draft | M5 |
 | `PATCH /recognition-profiles/:id/versions/:number`, edits a draft or changes a version's state | M5 |
@@ -937,6 +960,8 @@ A row in `model_deployments` is one saved AI (5.3). `encrypted_key` is empty whe
 | `GET /admin/usage` | M7 |
 
 `/ai-models` replaces `/ai-options`. It also does most of what was planned as admin routes: adding, changing and deleting a deployment, and testing its key. An answer says whether an AI has a key, never the key.
+
+`/users` replaces the planned `/members`. It has no `DELETE`: an admin blocks a person, and their photos and results stay.
 
 `POST /analyses` takes a photo and, if wanted, `ai_model_id` and `profile_id`. Without them it uses the active AI and Renovation.
 
@@ -963,11 +988,12 @@ Events: `analysis.completed`, `analysis.failed` and, from M6, `review.completed`
 | Analyze: choose a photo, a template and the AI | Customer | M2, template after M2 |
 | Result: the photo with its objects, flat or in 3D, and the same as a list. For a template, the answer in words and as JSON. | Customer | M2, 3D and templates after M2 |
 | History: every analyzed photo | Customer | M2 |
-| AI models: add an AI and choose the one VIE uses | VIE admin. Until M4, the person at this computer. | M2 |
-| Templates: add a ready-made one, make or change your own, go back to an older version | Customer. Until M4, the person at this computer. | After M2 |
+| AI models: add an AI and choose the one VIE uses | Admin | M2 |
+| Templates: add a ready-made one, make or change your own, go back to an older version | Customer. A user sees and uses them, and only an admin changes them. | After M2 |
 | Correct answers and accuracy report | VIE team | M3 |
-| Team: members, roles, organization settings | Customer | M4 |
-| API keys | Customer | M4 |
+| Users: add people, roles, new passwords, block | Admin | M4, built |
+| Users, more: invitations, organization settings | Customer | M4, not built |
+| API keys | Customer | M4, not built |
 | Templates, more: drafts, testing, publishing, several steps and rules | Customer | M5 |
 | Webhooks | Customer | M5 |
 | Usage | Customer | M5 |
@@ -976,7 +1002,7 @@ Events: `analysis.completed`, `analysis.failed` and, from M6, `review.completed`
 | AI models, more: health, prices, limits, customer photos allowed | VIE admin | M7 |
 | Usage and cost for all customers | VIE admin | M7 |
 
-That is nine customer screens and three admin screens, plus two that only the VIE team uses. Sign-in pages are extra.
+That is nine customer screens and three admin screens, plus two that only the VIE team uses. The pages for the login are extra: the first start, the login and changing the password. They are built.
 
 A full comparison lab, billing screens and other admin tools wait until M9. Until then, the M3 report covers model comparison.
 
@@ -1003,7 +1029,7 @@ The colors, parts and blocks, and how to add a screen, are in [Design](docs/DESI
 | Area | Rule |
 |---|---|
 | Passwords | Argon2id |
-| Web sessions | Random token in a Secure, HttpOnly, SameSite cookie. The database stores only its hash. |
+| Web sessions | Random token in an HttpOnly, SameSite cookie, which is also Secure when VIE has a public address. The database stores only its hash. |
 | Two-step sign-in | Required for VIE staff and organization owners before M7 |
 | API keys | Shown once, stored as a hash, limited by scope, and can be revoked |
 | Uploads | Checked by content, limited in size, and processed away from the public service |
@@ -1013,7 +1039,7 @@ The colors, parts and blocks, and how to add a screen, are in [Design](docs/DESI
 | Webhooks and custom addresses | HTTPS only, with private networks blocked on every request |
 | Instructions in a template | Treated as data. They go only to the AI, their size is limited, and the result has only the fields of the template. |
 | Text in photos | Treated as untrusted. Models get no tools or secrets, and their output is checked as data. |
-| Audit log | Records sign-ins, permission changes, publishing, keys, deletion and support access |
+| Audit log | Not built yet. Records sign-ins, permission changes, publishing, keys, deletion and support access |
 | Logs | Never contain passwords, keys, file links, photos or full prompts |
 
 ## 15.2 Privacy
@@ -1166,9 +1192,9 @@ Every module has the shape in [Code structure](docs/architecture/CODE-STRUCTURE.
 | `IMAGE_STORAGE_DIR` | Folder for photos, only for `disk` |
 | `INTERNAL_AUTH_SECRET`, `IMAGE_LINK_SECRET` | Random values that sign internal calls and file links |
 | `LOCAL_AI_URL` | The server of the two local AIs. Without it, VIE has no local AI |
-| `CORE_PUBLIC_HOST` | The name of a VIE that people open through the internet, only behind a password |
+| `CORE_PUBLIC_HOST` | The name of a VIE that people open through the internet, only behind `VIE_PASSWORD` |
 | `TIME_LIMIT_FACTOR` | From 1 to 10. How much longer the services wait for each other on a slow processor. Normally 1 |
-| `VIE_PASSWORD` | The password that the web app then asks for |
+| `VIE_PASSWORD` | The password that the web app then asks for, before the login |
 | `OLLAMA_URL` | Ollama on this computer |
 | `AI_KEYS_SECRET` | Random value that encrypts the saved keys of AI platforms. Only for the AI service. Never change it, because the saved keys could not be opened. |
 
@@ -1223,7 +1249,7 @@ Each milestone ends with something a person can see and test. Do not start the n
 - An AI can be added and chosen without a code change or a restart, and its key cannot be read in the database, an answer or a log.
 - VIE starts from the shared file on an empty computer, and the file holds no keys, settings or photos.
 
-M2 and M3 accept connections only from the computer they run on, and use one test organization. There is no sign-in yet. The one exception is a free [test version on Render](docs/deployment/RENDER.md), for showing VIE with test photos. It asks for one password before anything else, has no local AI, and keeps its photos in PostgreSQL. It does not replace M7.
+VIE accepts connections only from the computer it runs on, and has one organization. M2 had no login. It came later, as the first part of [M4](#m4-accounts). The one exception is a free [test version on Render](docs/deployment/RENDER.md), for showing VIE with test photos. It asks for one password before the login, has no local AI, and keeps its photos in PostgreSQL. It does not replace M7.
 
 ## New interface, between M2 and M3
 
@@ -1285,11 +1311,24 @@ The owner approved this on December 28, 2026, so that people can use VIE for any
 
 **Result:** several companies can use the same system without seeing each other's data.
 
-- Sign-up by invitation, sign-in, password reset, members and roles.
+**Built before M3, on December 29, 2026:**
+
+- The account of the admin at the first start, login, logout, and changing the own password.
+- The roles admin and user, which decide who sees which photos and who changes templates and AI models.
+- The page Users: an admin adds people, gives a new password, changes a role, and blocks or unblocks.
+- Only an admin can add, change and activate an AI.
+- Every address of Core needs a login, unless the code says that it is public.
+
+**Not built yet:**
+
+- Several organizations, with their own roles from section 11.1 and their own settings.
+- Invitations and sign-up. Now an admin types the first password of a new person.
+- Password reset by email. Now an admin gives a new password.
 - API keys with scopes.
-- Only VIE administrators can add, change and choose the AI.
 - Audit log.
 - Tests that try to cross between companies on every endpoint.
+
+Two-step sign-in stays in M7.
 
 **Done when:** every cross-company test is blocked by the code, and separately by the database.
 

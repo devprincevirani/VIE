@@ -9,10 +9,10 @@ import {
   type CreateAnalysisRequest,
   createAnalysisRequestSchema,
 } from "@vie/contracts";
-import { RequestId } from "@vie/observability";
 import { z } from "zod";
+import { CurrentContext } from "../../../access.js";
 import { type IdParams, idParamsSchema } from "../../../id-params.js";
-import { TEST_ORGANIZATION_ID } from "../../../request-context.js";
+import type { UserContext } from "../../../request-context.js";
 import { CreateAnalysis } from "../use-cases/create-analysis.js";
 import { GetAnalysis } from "../use-cases/get-analysis.js";
 import { ListAnalyses } from "../use-cases/list-analyses.js";
@@ -45,13 +45,10 @@ export class AnalysesController {
   })
   async create(
     @Body({ schema: createAnalysisRequestSchema }) body: CreateAnalysisRequest,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
     @Res({ passthrough: true }) response: ServerResponse,
   ): Promise<Analysis> {
-    const analysis = await this.createAnalysis.run(
-      { organizationId: TEST_ORGANIZATION_ID, requestId },
-      body,
-    );
+    const analysis = await this.createAnalysis.run(context, body);
     response.setHeader("Location", `/api/v1/analyses/${analysis.id}`);
     return analysis;
   }
@@ -62,9 +59,9 @@ export class AnalysesController {
   @ApiOkResponse({ description: "One page.", standardSchema: analysisListSchema })
   list(
     @Query({ schema: listQuerySchema }) query: ListQuery,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<AnalysisList> {
-    return this.listAnalyses.run({ organizationId: TEST_ORGANIZATION_ID, requestId }, query);
+    return this.listAnalyses.run(context, query);
   }
 
   @Get(":id")
@@ -73,8 +70,8 @@ export class AnalysesController {
   @ApiOkResponse({ description: "The analysis.", standardSchema: analysisSchema })
   get(
     @Param({ schema: idParamsSchema }) { id }: IdParams,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<Analysis> {
-    return this.getAnalysis.run({ organizationId: TEST_ORGANIZATION_ID, requestId }, id);
+    return this.getAnalysis.run(context, id);
   }
 }

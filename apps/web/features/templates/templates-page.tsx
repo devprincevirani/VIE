@@ -16,6 +16,7 @@ import { Card } from "../../ui/card";
 import { DeleteButton } from "../../ui/delete-button";
 import { Badge, Notice } from "../../ui/notice";
 import { Loading } from "../../ui/page";
+import { useIsAdmin } from "../accounts/account";
 import { describeTask } from "./describe-template";
 import { useTemplates } from "./use-templates";
 
@@ -23,6 +24,7 @@ const GRID = "grid grid-cols-1 gap-4 md:grid-cols-2";
 
 export function TemplatesPage() {
   const { answer, problem, askAgain } = useTemplates();
+  const isAdmin = useIsAdmin();
   const [message, setMessage] = useState<React.ReactNode>(null);
   const messageBox = useRef<HTMLDivElement>(null);
 
@@ -72,14 +74,14 @@ export function TemplatesPage() {
                 </li>
               ))}
             </ul>
-            {answer.items.every(({ is_built_in }) => is_built_in) && (
+            {isAdmin && answer.items.every(({ is_built_in }) => is_built_in) && (
               <p className="pt-4 text-ink-soft">
                 You have no template of your own yet. Add a ready-made one, or make a new one.
               </p>
             )}
           </section>
 
-          {answer.ready_made.length > 0 && (
+          {isAdmin && answer.ready_made.length > 0 && (
             <section aria-labelledby="ready-made">
               <h2 id="ready-made" className="text-title font-bold">
                 Ready-made
@@ -121,17 +123,19 @@ function SavedCard({
   onDeleted: () => void;
 }) {
   const { id, name, is_built_in } = template;
+  const isAdmin = useIsAdmin();
   const label = <span className="sr-only">: {name}</span>;
   return (
     <TemplateCard template={template} badge={is_built_in && <Badge>From VIE</Badge>}>
       <ButtonLink href={`/?template=${id}`} icon="photo">
         Use on a photo{label}
       </ButtonLink>
-      {is_built_in ? (
+      {isAdmin && is_built_in && (
         <ButtonLink href={`/templates/new?copy=${id}`} tone="quiet">
           Make a copy{label}
         </ButtonLink>
-      ) : (
+      )}
+      {isAdmin && !is_built_in && (
         <>
           <ButtonLink href={`/templates/${id}`} tone="quiet">
             Change{label}

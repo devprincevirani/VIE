@@ -4,7 +4,7 @@ VIE turns photos into structured data that other software can use.
 
 A company sends a photo and says what it wants to know. VIE asks one or more AI models, checks the answer, and returns it in one standard format. People can correct the results, and those corrections show how accurate VIE really is.
 
-> **Status:** M2, the first analysis, is done. You can upload a photo and see what the AI found, on your own computer. You can also make templates, which say what to look for and which JSON you get back. There is no sign-in yet, so VIE answers only on the computer where it runs. Only the test version on Render can be opened online, with one password for everyone.
+> **Status:** M2, the first analysis, is done. You can upload a photo and see what the AI found, on your own computer. You can also make templates, which say what to look for and which JSON you get back. Everyone logs in with their own account, and sees only their own photos. VIE answers only on the computer where it runs. Only the test version on Render can be opened online, and asks for one more password first.
 
 ## Example
 
@@ -72,7 +72,7 @@ Main technology: Next.js, NestJS, TypeScript, PostgreSQL, Redis, and Python for 
 | | New interface: results in 3D, and new pages from one file. Added before M3. | Built |
 | | Templates: your own instructions and your own JSON. The first part of M5, added before M3. | Built |
 | M3 | Accuracy test on real photos, then decide whether to continue | Planned |
-| M4 | Accounts, roles and API keys | Planned |
+| M4 | Accounts, roles and API keys | The login with an admin and users is built. The rest is planned |
 | M5 | The rest of recognition profiles, and the public API | Planned |
 | M6 | Human review and quality checks | Planned |
 | M7 | Online hosting and private beta | Planned |
@@ -88,6 +88,31 @@ docker compose -f docker-compose.app.yml up --build --detach --wait
 ```
 
 Then open http://localhost:3001. The first start takes several minutes, because it also downloads the AI models (3.1 GB). How to stop, update and make a backup is in [Run VIE in Docker](docs/deployment/DOCKER.md).
+
+### The first start and the login
+
+The first person who opens VIE makes the account of the admin: a name, an email address and a password of at least 10 characters. The page **Users** then adds other people. VIE sends no email, so tell them their first password yourself. They can change it under their name, with **Change password**.
+
+| | Admin | User |
+|---|---|---|
+| Analyze photos, choose the AI for a photo, use templates | Yes | Yes |
+| See photos, results and the history | All | Only their own |
+| Delete a photo | All | Only their own |
+| Make, change and delete templates | Yes | No |
+| Add, change and delete AI models | Yes | No |
+| Add people, give a new password, block | Yes | No |
+
+After an update from a version without a login, the photos and results that you already have belong to nobody. Only an admin sees them.
+
+Someone who forgets their password asks an admin for a new one. When the only admin forgets it, run this in the project folder, while VIE runs. It asks for the email address and a new password, and does not show the password.
+
+| How you run VIE | Command |
+|---|---|
+| With `pnpm dev` | `pnpm --filter @vie/core reset-password` |
+| In Docker | See [Run VIE in Docker](docs/deployment/DOCKER.md#if-the-only-admin-forgets-the-password) |
+| On Render | See [VIE on Render](docs/deployment/RENDER.md#if-the-only-admin-forgets-the-password) |
+
+What the login protects, and what it does not, is in [Security](docs/security/SECURITY.md#login).
 
 To give VIE to another person, run `pnpm docker:share`. It makes one file, and the other person needs only Docker Desktop. See [Give VIE to another person](docs/deployment/DOCKER.md#give-vie-to-another-person).
 
@@ -162,7 +187,8 @@ The first start also downloads the AI models (3.1 GB). Then open http://localhos
 | http://localhost:3001 | Analyze a photo |
 | http://localhost:3001/analyses | History: every analyzed photo |
 | http://localhost:3001/templates | Templates: what VIE looks for, and the JSON you get back |
-| http://localhost:3001/ai-models | The AI that VIE uses |
+| http://localhost:3001/ai-models | The AI that VIE uses. Only for an admin. |
+| http://localhost:3001/users | Users: who can log in, and their roles. Only for an admin. |
 | http://localhost:3001/status | Whether every part of VIE works |
 | http://localhost:3001/components | Every part of the interface. Only with `pnpm dev`. |
 | http://localhost:4000/api/docs | API documentation |

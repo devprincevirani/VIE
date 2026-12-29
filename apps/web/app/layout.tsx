@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
+import { AccountProvider } from "../features/accounts/account-provider";
+import { PageGate } from "../features/accounts/page-gate";
 import { SiteHeader } from "../features/navigation/site-header";
 import { THEME_SCRIPT } from "../features/navigation/theme-script";
-import { makeMenu } from "../kit/screens";
+import { makeMenu, makePageRules } from "../kit/screens";
 import "./globals.css";
 
 const atkinson = localFont({
@@ -31,8 +33,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="pb-18 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:pb-0">
-        <SiteHeader menu={makeMenu()} />
-        {children}
+        <AccountProvider>
+          <SiteHeader menu={makeMenu()} />
+          <PageGate rules={makePageRules()}>{children}</PageGate>
+        </AccountProvider>
       </body>
     </html>
   );

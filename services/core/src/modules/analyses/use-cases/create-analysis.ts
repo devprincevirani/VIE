@@ -2,7 +2,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import type { Analysis, CreateAnalysisRequest } from "@vie/contracts";
 import { ProblemException } from "@vie/service-kit";
 import { Database } from "../../../infrastructure/index.js";
-import type { RequestContext } from "../../../request-context.js";
+import type { RequestContext, UserContext } from "../../../request-context.js";
 import { AiModels } from "../../ai-models/index.js";
 import { Images } from "../../images/index.js";
 import { Profiles } from "../../profiles/index.js";
@@ -27,7 +27,7 @@ export class CreateAnalysis {
     private readonly getAnalysis: GetAnalysis,
   ) {}
 
-  async run(context: RequestContext, request: CreateAnalysisRequest): Promise<Analysis> {
+  async run(context: UserContext, request: CreateAnalysisRequest): Promise<Analysis> {
     const { organizationId } = context;
     const aiModel = await this.aiModels.find(context, request.ai_model_id);
     if (!aiModel) {
@@ -52,6 +52,7 @@ export class CreateAnalysis {
         aiModelId: aiModel.id,
         ai: aiModel.ai,
         aiName: aiModel.platform_name,
+        createdBy: context.user.id,
         imageId,
       });
       await this.continueWithImage.run(tx, context, imageId, image);
@@ -63,11 +64,12 @@ export class CreateAnalysis {
 
   /**
    * The message that the photo is ready can arrive after the first question and before the
-   * analysis is saved. Then no other message comes.
+   * analysis is saved. Then no other message comes. The answer counts for every analysis that waits
+   * for this photo, so it must not depend on the person.
    */
   async #askAgain(context: RequestContext, imageId: string): Promise<void> {
     try {
-      const image = await this.images.find(context, imageId);
+      const image = await this.images.findOfAnyone(context, imageId);
       await this.database.asOrganization(context.organizationId, (tx) =>
         this.continueWithImage.run(tx, context, imageId, image),
       );

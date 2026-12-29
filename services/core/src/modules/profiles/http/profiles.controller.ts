@@ -30,9 +30,9 @@ import {
   type RollbackRequest,
   rollbackRequestSchema,
 } from "@vie/contracts";
-import { RequestId } from "@vie/observability";
+import { AdminOnly, CurrentContext } from "../../../access.js";
 import { type IdParams, idParamsSchema } from "../../../id-params.js";
-import { TEST_ORGANIZATION_ID } from "../../../request-context.js";
+import type { UserContext } from "../../../request-context.js";
 import { ChangeProfiles } from "../use-cases/change-profiles.js";
 import { ReadProfiles } from "../use-cases/read-profiles.js";
 
@@ -55,10 +55,11 @@ export class ProfilesController {
     description: "The saved profiles, with the built-in one first, and ready-made ones to copy.",
     standardSchema: recognitionProfilesResponseSchema,
   })
-  list(@RequestId() requestId: string): Promise<RecognitionProfilesResponse> {
-    return this.readProfiles.list({ organizationId: TEST_ORGANIZATION_ID, requestId });
+  list(@CurrentContext() context: UserContext): Promise<RecognitionProfilesResponse> {
+    return this.readProfiles.list(context);
   }
 
+  @AdminOnly()
   @Post()
   @ApiOperation({
     summary: "Add a recognition profile",
@@ -70,9 +71,9 @@ export class ProfilesController {
   })
   create(
     @Body({ schema: createRecognitionProfileRequestSchema }) body: CreateRecognitionProfileRequest,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<RecognitionProfile> {
-    return this.changeProfiles.create({ organizationId: TEST_ORGANIZATION_ID, requestId }, body);
+    return this.changeProfiles.create(context, body);
   }
 
   @Get(":id")
@@ -84,11 +85,12 @@ export class ProfilesController {
   })
   get(
     @Param({ schema: idParamsSchema }) { id }: IdParams,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<RecognitionProfileDetail> {
-    return this.readProfiles.get({ organizationId: TEST_ORGANIZATION_ID, requestId }, id);
+    return this.readProfiles.get(context, id);
   }
 
+  @AdminOnly()
   @Patch(":id")
   @ApiOperation({
     summary: "Change a recognition profile",
@@ -99,15 +101,12 @@ export class ProfilesController {
   change(
     @Param({ schema: idParamsSchema }) { id }: IdParams,
     @Body({ schema: changeRecognitionProfileRequestSchema }) body: ChangeRecognitionProfileRequest,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<RecognitionProfile> {
-    return this.changeProfiles.change(
-      { organizationId: TEST_ORGANIZATION_ID, requestId },
-      id,
-      body,
-    );
+    return this.changeProfiles.change(context, id, body);
   }
 
+  @AdminOnly()
   @Post(":id/rollback")
   @HttpCode(200)
   @ApiOperation({
@@ -118,15 +117,12 @@ export class ProfilesController {
   rollback(
     @Param({ schema: idParamsSchema }) { id }: IdParams,
     @Body({ schema: rollbackRequestSchema }) body: RollbackRequest,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<RecognitionProfile> {
-    return this.changeProfiles.rollback(
-      { organizationId: TEST_ORGANIZATION_ID, requestId },
-      id,
-      body,
-    );
+    return this.changeProfiles.rollback(context, id, body);
   }
 
+  @AdminOnly()
   @Delete(":id")
   @HttpCode(204)
   @ApiOperation({
@@ -137,8 +133,8 @@ export class ProfilesController {
   @ApiNoContentResponse({ description: "The profile is deleted." })
   delete(
     @Param({ schema: idParamsSchema }) { id }: IdParams,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<void> {
-    return this.changeProfiles.delete({ organizationId: TEST_ORGANIZATION_ID, requestId }, id);
+    return this.changeProfiles.delete(context, id);
   }
 }

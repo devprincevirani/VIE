@@ -15,7 +15,7 @@ import { InternalCallError } from "@vie/infrastructure";
 import { ProblemException } from "@vie/service-kit";
 import { z } from "zod";
 import { AiService } from "../../infrastructure/index.js";
-import type { RequestContext } from "../../request-context.js";
+import type { RequestContext, UserContext } from "../../request-context.js";
 
 /** Problems that the AI service explains to the person. The others are ours. */
 const EXPLAINED_PROBLEMS = [400, 404, 409, 503];
@@ -35,6 +35,13 @@ export class AiModels {
 
   list(context: RequestContext): Promise<AiModelsResponse> {
     return this.#answer(this.aiService.request(aiModelsResponseSchema, "/ai-models", context));
+  }
+
+  /** A User chooses an AI by its name. Where a server of the company is, only an admin needs. */
+  async listFor(context: UserContext): Promise<AiModelsResponse> {
+    const { items, ...rest } = await this.list(context);
+    if (context.user.role === "admin") return { items, ...rest };
+    return { items: items.map((each) => ({ ...each, address: null })), ...rest };
   }
 
   create(context: RequestContext, body: CreateAiModelRequest): Promise<AiModel> {
@@ -106,8 +113,8 @@ export class AiModels {
     throw new ProblemException(
       "conflict",
       items.length === 0
-        ? "VIE has no AI yet. Add one on the page AI models."
-        : "No AI is in use. Choose one on the page AI models.",
+        ? "VIE has no AI yet. An admin can add one on the page AI models."
+        : "No AI is in use. An admin can choose one on the page AI models.",
     );
   }
 

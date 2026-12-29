@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AdminNotice, OnlyForAdmins } from "../../../features/accounts/only-for-admins";
 import { ChangeTemplate } from "../../../features/templates/change-template";
 import { ScreenAt } from "../../../kit/screen-view";
 import { findScreen } from "../../../kit/screens";
@@ -22,8 +23,10 @@ export default async function TemplatePage({ params }: PageProps<"/templates/[id
   const { id } = await params;
   if (id === NEW) return <ScreenAt path={NEW_PATH} />;
   return (
-    <Page>
-      <ChangeTemplate key={id} id={id} />
-    </Page>
+    <OnlyForAdmins otherwise={<AdminNotice />}>
+      <Page>
+        <ChangeTemplate key={id} id={id} />
+      </Page>
+    </OnlyForAdmins>
   );
 }

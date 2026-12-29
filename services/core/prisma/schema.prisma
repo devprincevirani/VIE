@@ -73,6 +73,13 @@ enum StepStatus {
   @@map("step_status")
 }
 
+enum MembershipRole {
+  admin
+  user
+
+  @@map("membership_role")
+}
+
 /// Only the test organization until M4 adds a module for organizations.
 /// Module: profiles
 model Organization {
@@ -92,8 +99,86 @@ model Organization {
   analysisSteps       AnalysisStep[]
   analysisResults     AnalysisResult[]
   detectedObjects     DetectedObject[]
+  memberships         Membership[]
+  sessions            Session[]
+  photoOwners         PhotoOwner[]
 
   @@map("organizations")
+}
+
+/// A person who can log in. The same person could belong to several organizations, so this table has
+/// no organization, and no Row-Level Security.
+/// Module: accounts
+model User {
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// Always in small letters. The migration checks it.
+  email        String    @unique
+  name         String
+  passwordHash String    @map("password_hash")
+  /// When an admin blocked this person.
+  disabledAt   DateTime? @map("disabled_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships Membership[]
+  sessions    Session[]
+  photos      PhotoOwner[]
+  analyses    Analysis[]
+
+  @@map("users")
+}
+
+/// What a person may do in an organization.
+/// Module: accounts
+model Membership {
+  id             String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  role           MembershipRole
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, userId])
+  @@map("memberships")
+}
+
+/// One browser in which a person is logged in. VIE looks here before it knows the organization, so
+/// this table has no Row-Level Security.
+/// Module: accounts
+model Session {
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  /// Never the value in the cookie, so nobody can log in with a copy of the database.
+  tokenHash      String    @unique @map("token_hash")
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+/// Who added a photo. A photo from before the login has no row, so only an admin sees it.
+/// Module: images
+model PhotoOwner {
+  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// Belongs to the Image service, so there is no foreign key.
+  imageId        String   @unique @map("image_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@map("photo_owners")
 }
 
 /// The migration also has a unique index on the organization and lower(name) of the profiles that
@@ -155,6 +240,8 @@ model Analysis {
   /// For people, such as "Groq". Stays the same when someone deletes the AI.
   aiName             String         @map("ai_name")
   source             AnalysisSource
+  /// null for an analysis from before the login. Only an admin sees that one.
+  createdBy          String?        @map("created_by") @db.Uuid
   customerReference  String?        @map("customer_reference")
   reviewStatus       ReviewStatus   @default(not_required) @map("review_status")
   errorCode          String?        @map("error_code")
@@ -168,6 +255,7 @@ model Analysis {
 
   organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   profileVersion ProfileVersion   @relation(fields: [profileVersionId], references: [id], onDelete: Restrict)
+  creator        User?            @relation(fields: [createdBy], references: [id], onDelete: Restrict)
   images         AnalysisImage[]
   steps          AnalysisStep[]
   result         AnalysisResult?
@@ -175,6 +263,8 @@ model Analysis {
 
   /// An ID holds its time, so this also gives the newest first.
   @@index([organizationId, id])
+  /// The same for the analyses of one person.
+  @@index([organizationId, createdBy, id])
   @@index([organizationId, status])
   @@map("analyses")
 }

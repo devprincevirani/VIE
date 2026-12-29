@@ -1,4 +1,5 @@
-# VIE on the free plan of Render: a test version for showing VIE, with one password for everyone.
+# VIE on the free plan of Render: a test version for showing VIE. It asks for one password before
+# the login.
 # How to use it: docs/deployment/RENDER.md
 services:
   - type: web

@@ -91,7 +91,7 @@ export async function startFakeServices(secret: string): Promise<FakeServices> {
       }
       const image = fake.images.get(id);
       if (!image) {
-        const detail = "There is no photo with this ID.";
+        const detail = "There is no such photo.";
         answerProblem({ status: 404, code: "not_found", detail });
         return;
       }

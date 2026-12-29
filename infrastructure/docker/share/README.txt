@@ -18,6 +18,8 @@ START
    and press Enter.
    Windows: double-click start.cmd. If Windows shows a warning, choose "More info" and "Run anyway".
 3. VIE opens in your browser: http://localhost:3001
+4. Make your account: a name, an email address and a password. VIE sends no email. This account is
+   the admin. It can add other people on the page "Users".
 
 The first start downloads the AI models (3.1 GB). If it stops, start again and it continues.
 After that, VIE starts together with Docker Desktop.
@@ -60,6 +62,9 @@ IF IT DOES NOT WORK
 - "port is already allocated" or "address already in use": change VIE_PORT in settings.txt.
 - It stops or is very slow: give Docker more memory and close other programs.
 - To see what happened: docker compose logs
+- You forgot your password: ask an admin for a new one. If you are the only admin, open a terminal in
+  this folder and run:
+  docker compose exec core node --env-file=/settings/service.env services/core/dist/modules/accounts/reset-password-command.js
 
 
 LICENSES

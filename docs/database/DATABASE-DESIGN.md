@@ -2,13 +2,13 @@
 
 How VIE's databases work. The full list of tables, columns and indexes is in [section 12 of the specification](../../VIE-MASTER-SPECIFICATION.md#12-database).
 
-**Status:** the M1 part is built. The rest is design.
+**Status:** the tables of M1, M2, templates and the login are built. The rest is design.
 
 ## Databases
 
 | Database | Tables | Starts in |
 |---|---|---|
-| `vie_core` | 26 | M1 |
+| `vie_core` | 27 | M1 |
 | `vie_image` | 4 | M2 |
 | `vie_ai` | 3 | M2 |
 
@@ -51,6 +51,8 @@ erDiagram
   organizations ||--o{ memberships : has
   users ||--o{ memberships : joins
   users ||--o{ sessions : opens
+  users ||--o{ photo_owners : adds
+  users ||--o{ analyses : starts
   organizations ||--o{ invitations : sends
   organizations ||--o{ api_keys : owns
   organizations ||--o{ audit_logs : records
@@ -90,6 +92,7 @@ CREATE POLICY organization_only ON analyses
 - The service sets `app.organization_id` inside each transaction, so the value cannot remain on a shared connection.
 - If it is missing, no rows are returned.
 - Child tables also have `organization_id`, and their foreign keys include it. A record cannot be attached to another company's parent.
+- `users` and `sessions` have no such policy, because VIE looks there before it knows the organization.
 - Work across all organizations, such as sending messages, uses a small set of separate, reviewed functions.
 
 ## Rules the database enforces

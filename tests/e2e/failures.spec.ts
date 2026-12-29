@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
 
+// Nobody logs in here, and nothing is faked. The page "Status" must also help when Core cannot look
+// up who is logged in, because PostgreSQL stopped.
 // Works only on VIE's own containers from docker-compose.yml.
 const compose = (...args: string[]) =>
   execFileSync("docker", ["compose", ...args], { stdio: "pipe" });

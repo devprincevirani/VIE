@@ -33,9 +33,9 @@ import {
   type FindModelsRequest,
   findModelsRequestSchema,
 } from "@vie/contracts";
-import { RequestId } from "@vie/observability";
+import { AdminOnly, CurrentContext } from "../../access.js";
 import { type IdParams, idParamsSchema } from "../../id-params.js";
-import { TEST_ORGANIZATION_ID } from "../../request-context.js";
+import type { UserContext } from "../../request-context.js";
 import { AiModels } from "./ai-models.js";
 
 @ApiTags("AI models")
@@ -53,10 +53,11 @@ export class AiModelsController {
     description: "The saved AIs, with the local ones first, and the platforms.",
     standardSchema: aiModelsResponseSchema,
   })
-  list(@RequestId() requestId: string): Promise<AiModelsResponse> {
-    return this.aiModels.list({ organizationId: TEST_ORGANIZATION_ID, requestId });
+  list(@CurrentContext() context: UserContext): Promise<AiModelsResponse> {
+    return this.aiModels.listFor(context);
   }
 
+  @AdminOnly()
   @Post()
   @ApiOperation({
     summary: "Add an AI",
@@ -66,11 +67,12 @@ export class AiModelsController {
   @ApiCreatedResponse({ description: "The saved AI.", standardSchema: aiModelSchema })
   create(
     @Body({ schema: createAiModelRequestSchema }) body: CreateAiModelRequest,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<AiModel> {
-    return this.aiModels.create({ organizationId: TEST_ORGANIZATION_ID, requestId }, body);
+    return this.aiModels.create(context, body);
   }
 
+  @AdminOnly()
   @Post("available")
   @HttpCode(200)
   @ApiOperation({
@@ -83,11 +85,12 @@ export class AiModelsController {
   })
   findModels(
     @Body({ schema: findModelsRequestSchema }) body: FindModelsRequest,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<AvailableModels> {
-    return this.aiModels.findModels({ organizationId: TEST_ORGANIZATION_ID, requestId }, body);
+    return this.aiModels.findModels(context, body);
   }
 
+  @AdminOnly()
   @Put("active")
   @ApiOperation({
     summary: "Choose the AI for new analyses",
@@ -96,11 +99,12 @@ export class AiModelsController {
   @ApiOkResponse({ description: "The AI that is now active.", standardSchema: aiModelSchema })
   activate(
     @Body({ schema: activateAiModelRequestSchema }) body: ActivateAiModelRequest,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<AiModel> {
-    return this.aiModels.activate({ organizationId: TEST_ORGANIZATION_ID, requestId }, body);
+    return this.aiModels.activate(context, body);
   }
 
+  @AdminOnly()
   @Get(":id/available")
   @Header("Cache-Control", "no-store")
   @ApiOperation({
@@ -113,11 +117,12 @@ export class AiModelsController {
   })
   findModelsOf(
     @Param({ schema: idParamsSchema }) { id }: IdParams,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<AvailableModels> {
-    return this.aiModels.findModelsOf({ organizationId: TEST_ORGANIZATION_ID, requestId }, id);
+    return this.aiModels.findModelsOf(context, id);
   }
 
+  @AdminOnly()
   @Patch(":id")
   @ApiOperation({
     summary: "Change the model or the key of an AI",
@@ -127,11 +132,12 @@ export class AiModelsController {
   change(
     @Param({ schema: idParamsSchema }) { id }: IdParams,
     @Body({ schema: changeAiModelRequestSchema }) body: ChangeAiModelRequest,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<AiModel> {
-    return this.aiModels.change({ organizationId: TEST_ORGANIZATION_ID, requestId }, id, body);
+    return this.aiModels.change(context, id, body);
   }
 
+  @AdminOnly()
   @Delete(":id")
   @HttpCode(204)
   @ApiOperation({
@@ -142,8 +148,8 @@ export class AiModelsController {
   @ApiNoContentResponse({ description: "The AI is deleted." })
   delete(
     @Param({ schema: idParamsSchema }) { id }: IdParams,
-    @RequestId() requestId: string,
+    @CurrentContext() context: UserContext,
   ): Promise<void> {
-    return this.aiModels.delete({ organizationId: TEST_ORGANIZATION_ID, requestId }, id);
+    return this.aiModels.delete(context, id);
   }
 }

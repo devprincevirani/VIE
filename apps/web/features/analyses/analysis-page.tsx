@@ -7,6 +7,7 @@ import { ApiError } from "../../lib/api";
 import { Button, ButtonLink } from "../../ui/button";
 import { Notice } from "../../ui/notice";
 import { Facts, PageTitle } from "../../ui/page";
+import { useIsAdmin } from "../accounts/account";
 import { isBuiltIn } from "../ai-models/describe-ai";
 import { useAiModels, useRepeat } from "../ai-models/use-ai-models";
 import { AnnotatedPhoto } from "./annotated-photo";
@@ -51,7 +52,7 @@ export function AnalysisPage({ id }: { id: string }) {
   }, [id]);
 
   const { analysis, image, photoDeleted, problem, notFound } = view;
-  const heading = headingOf(view);
+  const heading = headingOf(view, useIsAdmin());
   const objects = analysis ? numberObjects(analysis) : [];
   const hasObjects = objects.length > 0;
   const isWaiting = analysis !== null && !isFinished(analysis);
@@ -125,7 +126,7 @@ export function AnalysisPage({ id }: { id: string }) {
                 objects={objects}
                 checks={checks}
                 fileName={`vie-${id}`}
-                analysisId={id}
+                analysis={analysis}
                 answerJson={data && JSON.stringify(data, null, 2)}
               />
             ) : (
@@ -213,7 +214,10 @@ function ShortFacts({
   );
 }
 
-function headingOf({ analysis, image, problem, notFound }: AnalysisView): Heading {
+function headingOf(
+  { analysis, image, problem, notFound }: AnalysisView,
+  isAdmin: boolean,
+): Heading {
   if (notFound) {
     return {
       tone: "bad",
@@ -221,7 +225,7 @@ function headingOf({ analysis, image, problem, notFound }: AnalysisView): Headin
       detail: "It does not exist. Check the address, or analyze a photo again.",
     };
   }
-  if (analysis) return describeAnalysis(analysis, image);
+  if (analysis) return describeAnalysis(analysis, image, isAdmin);
   if (problem !== null) {
     return { tone: "bad", title: "Cannot load the result", detail: `${problem} Trying again.` };
   }

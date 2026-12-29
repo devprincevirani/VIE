@@ -6,6 +6,8 @@ import { useEffect, useRef } from "react";
 import { HELP_GROUP } from "../../kit/define-page";
 import type { MenuGroup, MenuItem } from "../../kit/screens";
 import { Icon } from "../../ui/icon";
+import { useUser } from "../accounts/account";
+import { AccountMenu } from "../accounts/account-menu";
 import { ThemeButton } from "./theme-button";
 
 /**
@@ -14,8 +16,9 @@ import { ThemeButton } from "./theme-button";
  */
 export function SiteHeader({ menu }: { menu: MenuGroup[] }) {
   const current = usePathname();
-  const pages = menu.filter(({ name }) => name !== HELP_GROUP);
-  const help = menu.find(({ name }) => name === HELP_GROUP)?.items ?? [];
+  const allowed = useAllowed(menu);
+  const pages = allowed.filter(({ name }) => name !== HELP_GROUP);
+  const help = allowed.find(({ name }) => name === HELP_GROUP)?.items ?? [];
   const last = useRef(current);
   // The button or link that opened a page is gone or behind. The keyboard goes on in the new page.
   useEffect(() => {
@@ -45,43 +48,66 @@ export function SiteHeader({ menu }: { menu: MenuGroup[] }) {
           </svg>
           <span className="text-title font-bold">VIE</span>
         </Link>
-        <div className="flex items-center">
+        <div className="flex min-w-0 flex-wrap items-center justify-end">
           <HelpOnPhone items={help} current={current} />
           <ThemeButton />
+          {/* As wide as the space next to the others, but never too small for a short name. */}
+          <AccountMenu
+            align="right"
+            className="max-w-[clamp(7.5rem,100vw-12.5rem,14rem)] min-w-0 lg:hidden"
+          />
         </div>
       </div>
-      <nav
-        aria-label="Pages"
-        className="fixed inset-x-0 bottom-0 z-10 flex border-t border-line bg-card pb-[env(safe-area-inset-bottom)] lg:static lg:block lg:border-0 lg:bg-transparent lg:pb-0"
-      >
-        {pages.map((group) => (
-          <div key={group.name} className="contents lg:block">
-            <p
-              id={`menu-${group.name}`}
-              className="hidden px-2.5 pt-4 pb-1 text-small text-ink-soft lg:block"
-            >
-              {group.name}
-            </p>
-            <ul role="list" aria-labelledby={`menu-${group.name}`} className="contents lg:block">
-              {group.items.map(({ path, name, icon }) => (
-                <li key={path} className="min-w-0 flex-1">
-                  <Link
-                    href={path}
-                    aria-current={isAt(path, current) ? "page" : undefined}
-                    className="group flex min-h-15 flex-col items-center justify-center gap-0.5 text-center text-[min(0.9375rem,3.9vw)] text-ink-soft -outline-offset-3 hover:text-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink lg:min-h-11 lg:flex-row lg:justify-start lg:gap-3 lg:rounded-control lg:px-2.5 lg:text-left lg:text-base lg:hover:bg-idle-band lg:aria-[current=page]:bg-card"
-                  >
-                    <Icon name={icon} className="size-5.5 group-aria-[current=page]:text-signal" />
-                    {name}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </nav>
+      {pages.length > 0 && (
+        <nav
+          aria-label="Pages"
+          className="fixed inset-x-0 bottom-0 z-10 flex border-t border-line bg-card pb-[env(safe-area-inset-bottom)] lg:static lg:block lg:border-0 lg:bg-transparent lg:pb-0"
+        >
+          {pages.map((group) => (
+            <div key={group.name} className="contents lg:block">
+              <p
+                id={`menu-${group.name}`}
+                className="hidden px-2.5 pt-4 pb-1 text-small text-ink-soft lg:block"
+              >
+                {group.name}
+              </p>
+              <ul role="list" aria-labelledby={`menu-${group.name}`} className="contents lg:block">
+                {group.items.map(({ path, name, icon }) => (
+                  <li key={path} className="min-w-0 flex-1">
+                    <Link
+                      href={path}
+                      aria-current={isAt(path, current) ? "page" : undefined}
+                      className="group flex min-h-15 flex-col items-center justify-center gap-0.5 text-center text-[min(0.9375rem,3.9vw)] text-ink-soft -outline-offset-3 hover:text-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink lg:min-h-11 lg:flex-row lg:justify-start lg:gap-3 lg:rounded-control lg:px-2.5 lg:text-left lg:text-base lg:hover:bg-idle-band lg:aria-[current=page]:bg-card"
+                    >
+                      <Icon
+                        name={icon}
+                        className="size-5.5 group-aria-[current=page]:text-signal"
+                      />
+                      {name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
+      )}
       <HelpOnComputer items={help} current={current} />
+      <AccountMenu align="left" className="pt-1 max-lg:hidden" />
     </header>
   );
+}
+
+/** Only the pages that this person can open. Before the login there are none. */
+function useAllowed(menu: MenuGroup[]): MenuGroup[] {
+  const user = useUser();
+  if (user === null) return [];
+  return menu
+    .map(({ name, items }) => ({
+      name,
+      items: items.filter(({ forAdmins }) => !forAdmins || user.role === "admin"),
+    }))
+    .filter(({ items }) => items.length > 0);
 }
 
 interface HelpProps {

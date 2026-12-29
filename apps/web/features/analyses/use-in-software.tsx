@@ -1,44 +1,50 @@
-import { IS_HOSTED } from "../../lib/where-vie-runs";
-import { CopyBar } from "./copy-and-save";
+import type { Analysis } from "@vie/contracts";
+import { CopyBar, SaveJson } from "./copy-and-save";
 import { useCopy } from "./use-copy";
 
-const CODE = "rounded-code bg-idle-band p-3 text-small wrap-anywhere whitespace-pre-wrap";
-
-/** How other software gets this result. It opens after a press, so there is always a browser. */
+/** What other software will get for this result. It opens after a press, so there is always a browser. */
 export function UseInSoftware({
-  analysisId,
+  analysis,
+  fileName,
   hasChecks,
 }: {
-  analysisId: string;
+  analysis: Analysis;
+  /** For the file, without its ending. */
+  fileName: string;
   hasChecks: boolean;
 }) {
-  const address = `${window.location.origin}/api/v1/analyses/${analysisId}`;
-  // curl then asks for the password. Any user name is fine.
-  const example = IS_HOSTED ? `curl --user vie ${address}` : `curl ${address}`;
-  const { element, ...copying } = useCopy<HTMLElement>(example);
+  const json = JSON.stringify(analysis, null, 2);
+  const { element, ...copying } = useCopy<HTMLPreElement>(json);
   return (
     <>
       <div
         role="region"
         aria-label="Use in software"
         tabIndex={0}
-        className="grid min-h-0 flex-1 content-start gap-3 overflow-auto p-4 -outline-offset-3"
+        className="grid min-h-0 flex-1 content-start gap-3 overflow-auto p-4 -outline-offset-3 max-lg:max-h-[60svh]"
       >
-        <p>Your software can get this result from VIE as JSON. This is its address:</p>
-        <code className={CODE}>{address}</code>
-        <p>Try it in Terminal:</p>
-        <code ref={element} className={CODE}>
-          {example}
-        </code>
-        <p className="text-small text-ink-soft">
-          {IS_HOSTED
-            ? "It asks for the password of this VIE."
-            : "For now, VIE answers only on this computer."}{" "}
-          Keys for other companies come later.
-          {hasChecks && " Your own checks are not in this answer yet. Save CSV has them."}
+        <p className="max-w-[62ch]">
+          VIE asks for a login, so a program needs its own key to get this result. Keys for programs
+          come later. Until then, copy or save the JSON here.
         </p>
+        <p>This will be the address:</p>
+        <code className="rounded-code bg-idle-band p-3 text-small wrap-anywhere">
+          {`${window.location.origin}/api/v1/analyses/${analysis.id}`}
+        </code>
+        <p>
+          And this will be the answer:
+          {hasChecks && " Your own checks are not in it yet. Save CSV has them."}
+        </p>
+        <pre
+          ref={element}
+          className="rounded-code bg-idle-band p-3 text-small whitespace-pre-wrap wrap-anywhere"
+        >
+          {json}
+        </pre>
       </div>
-      <CopyBar {...copying} />
+      <CopyBar {...copying}>
+        <SaveJson json={json} fileName={fileName} />
+      </CopyBar>
     </>
   );
 }

@@ -1,4 +1,4 @@
-import type { AnalysisObject } from "@vie/contracts";
+import type { Analysis, AnalysisObject } from "@vie/contracts";
 import { useState } from "react";
 import { Card } from "../../ui/card";
 import { Choice } from "../../ui/choice";
@@ -20,13 +20,13 @@ interface ObjectDataProps {
   checks: Checks;
   /** For the file, without its ending. */
   fileName: string;
-  analysisId: string;
+  analysis: Analysis;
   /** The answer to a template, exactly as the person designed it. null shows the objects. */
   answerJson: string | null;
 }
 
 /** The objects for a person, for a file, and for other software. It needs the width of the page. */
-export function ObjectData({ objects, checks, fileName, analysisId, answerJson }: ObjectDataProps) {
+export function ObjectData({ objects, checks, fileName, analysis, answerJson }: ObjectDataProps) {
   const [form, setForm] = useState<(typeof FORMS)[number][0]>("table");
   const saveCsv = <SaveCsv objects={objects} checks={checks} fileName={fileName} />;
   return (
@@ -59,7 +59,8 @@ export function ObjectData({ objects, checks, fileName, analysisId, answerJson }
       )}
       {form === "software" && (
         <UseInSoftware
-          analysisId={analysisId}
+          analysis={analysis}
+          fileName={fileName}
           hasChecks={objects.some(({ object }) => checks.has(object.id))}
         />
       )}

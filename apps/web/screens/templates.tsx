@@ -1,3 +1,4 @@
+import { OnlyForAdmins } from "../features/accounts/only-for-admins";
 import { TemplatesPage } from "../features/templates/templates-page";
 import { definePage } from "../kit";
 import { ButtonLink } from "../ui/button";
@@ -11,9 +12,11 @@ export default definePage({
   menu: { group: "Set up", icon: "form", order: 2 },
   intro: description,
   actions: (
-    <ButtonLink tone="solid" icon="plus" href="/templates/new">
-      New template
-    </ButtonLink>
+    <OnlyForAdmins>
+      <ButtonLink tone="solid" icon="plus" href="/templates/new">
+        New template
+      </ButtonLink>
+    </OnlyForAdmins>
   ),
   blocks: [<TemplatesPage />],
 });

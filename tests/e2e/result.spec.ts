@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import type { Analysis, AnalysisList, Image, Problem } from "@vie/contracts";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { logIn } from "./log-in.js";
+
+test.beforeEach(({ page }) => logIn(page));
 
 const ID = "0199a3c2-5b1e-7c44-9d0a-3f6e2b7a1c01";
 const IMAGE_ID = "0199a3c1-2222-7aaa-8bbb-000000000002";

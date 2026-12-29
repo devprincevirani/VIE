@@ -2,8 +2,9 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
 
 /**
- * Asks for one password, for a VIE that people open through the internet. There is no sign-in until
- * M4. Without VIE_PASSWORD, as on a person's own computer, this does nothing.
+ * Asks for one password before the login, for a VIE that people open through the internet. So a
+ * stranger never sees the login, and cannot make the first account of a new VIE. Without
+ * VIE_PASSWORD, as on a person's own computer, this does nothing.
  */
 export function proxy(request: NextRequest): NextResponse {
   const password = process.env.VIE_PASSWORD;

@@ -177,7 +177,7 @@ function describeLoss(
     headline: "The local AI is not ready",
     // Also when only one of its models could not load. The answer does not say which.
     detail:
-      "It is not running, or a model could not load. You can choose another AI on the page AI models.",
+      "It is not running, or a model could not load. You can choose another AI on the page Analyze.",
     steps: [
       { text: "If VIE has just started, wait a minute. This page keeps checking." },
       ...START_DATABASES,

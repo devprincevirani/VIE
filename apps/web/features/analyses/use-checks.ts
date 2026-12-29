@@ -1,4 +1,6 @@
+import type { User } from "@vie/contracts";
 import { useSyncExternalStore } from "react";
+import { ownKey, useUser } from "../accounts/account";
 
 /** What a person says about one object that the AI found. */
 export interface Check {
@@ -17,18 +19,24 @@ const isCheck = (value: unknown): value is Check =>
   (!("label" in value) || typeof value.label === "string");
 
 const NONE: Checks = new Map();
-const keyOf = (analysisId: string) => `vie-checks-${analysisId}`;
+/** Without a person it is where VIE kept the checks before it had a login. */
+const keyOf = (analysisId: string, user: User | null) =>
+  `${ownKey("vie-checks", user)}-${analysisId}`;
 
-/** The same Map until something changes, because React compares it. */
+/** By the key. The same Map until something changes, because React compares it. */
 const known = new Map<string, Checks>();
 const listeners = new Set<() => void>();
 
-function read(analysisId: string): Checks {
-  const before = known.get(analysisId);
+function read(analysisId: string, user: User | null): Checks {
+  const key = keyOf(analysisId, user);
+  const before = known.get(key);
   if (before) return before;
   let checks = NONE;
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(keyOf(analysisId)) ?? "{}");
+    const saved: unknown = JSON.parse(
+      // Only an admin can open a result from before the login, so nobody else gets its checks.
+      localStorage.getItem(key) ?? localStorage.getItem(keyOf(analysisId, null)) ?? "{}",
+    );
     if (typeof saved === "object" && saved !== null) {
       checks = new Map(
         Object.entries(saved).filter((entry): entry is [string, Check] => isCheck(entry[1])),
@@ -37,15 +45,17 @@ function read(analysisId: string): Checks {
   } catch {
     // Blocked storage, or text that is not from VIE. Nothing is checked then.
   }
-  known.set(analysisId, checks);
+  known.set(key, checks);
   return checks;
 }
 
-function write(analysisId: string, checks: Checks) {
-  known.set(analysisId, checks);
+function write(analysisId: string, user: User | null, checks: Checks) {
+  const key = keyOf(analysisId, user);
+  known.set(key, checks);
   try {
-    if (checks.size === 0) localStorage.removeItem(keyOf(analysisId));
-    else localStorage.setItem(keyOf(analysisId), JSON.stringify(Object.fromEntries(checks)));
+    localStorage.removeItem(keyOf(analysisId, null));
+    if (checks.size === 0) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(Object.fromEntries(checks)));
   } catch {
     // Some browsers block the storage. The checks then last until the page is closed.
   }
@@ -70,18 +80,19 @@ function listen(onChange: () => void): () => void {
 export function useChecks(
   analysisId: string,
 ): [checks: Checks, setCheck: (objectId: string, check: Check | null) => void] {
+  const user = useUser();
   const checks = useSyncExternalStore(
     listen,
-    () => read(analysisId),
+    () => read(analysisId, user),
     () => NONE,
   );
   return [
     checks,
     (objectId, check) => {
-      const next = new Map(read(analysisId));
+      const next = new Map(read(analysisId, user));
       if (check) next.set(objectId, check);
       else next.delete(objectId);
-      write(analysisId, next);
+      write(analysisId, user, next);
     },
   ];
 }

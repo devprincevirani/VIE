@@ -16,6 +16,10 @@ export interface DropdownGroup {
   options: DropdownOption[];
 }
 
+/** What a button opens: next to it, where there is more room. An old browser shows it in the middle. */
+export const popupStyle = (align: "left" | "right"): string =>
+  `${align === "left" ? "supports-[position-area:bottom]:[position-area:bottom_span-right]" : "supports-[position-area:bottom]:[position-area:bottom_span-left]"} m-auto max-h-[min(38rem,calc(100%-1.5rem))] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-panel border border-line bg-card p-1.5 text-ink shadow-lift supports-[position-area:bottom]:inset-auto supports-[position-area:bottom]:w-[anchor-size(width)] supports-[position-area:bottom]:min-w-60 supports-[position-area:bottom]:my-1.5 supports-[position-area:bottom]:mr-0 supports-[position-area:bottom]:ml-0 supports-[position-area:bottom]:[position-try:most-height_flip-block]`;
+
 /**
  * A button that opens a list of options, for choices that would fill the page as buttons. The browser
  * itself closes it with Escape, with a press next to it and after a choice, and shows it above
@@ -51,12 +55,7 @@ export function Dropdown({
         <span className="min-w-0 flex-1 wrap-anywhere">{children}</span>
         <Icon name="chevron" className="size-4.5" />
       </button>
-      <div
-        id={id}
-        popover="auto"
-        // Next to its button, where there is more room. An old browser shows it in the middle.
-        className={`${align === "left" ? "supports-[position-area:bottom]:[position-area:bottom_span-right]" : "supports-[position-area:bottom]:[position-area:bottom_span-left]"} m-auto max-h-[min(38rem,calc(100%-1.5rem))] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-panel border border-line bg-card p-1.5 text-ink shadow-lift supports-[position-area:bottom]:inset-auto supports-[position-area:bottom]:w-[anchor-size(width)] supports-[position-area:bottom]:min-w-60 supports-[position-area:bottom]:my-1.5 supports-[position-area:bottom]:mr-0 supports-[position-area:bottom]:ml-0 supports-[position-area:bottom]:[position-try:most-height_flip-block]`}
-      >
+      <div id={id} popover="auto" className={popupStyle(align)}>
         {groups.map((group) => (
           <Options key={group.title} menuId={id} {...group} />
         ))}

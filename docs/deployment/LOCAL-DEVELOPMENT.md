@@ -64,6 +64,7 @@ PostgreSQL, Redis and the local AIs run in Docker. The web app and services run 
 | `pnpm infra:up` | Starts only PostgreSQL, Redis and the local AIs |
 | `pnpm infra:down` | Stops them, and keeps their data |
 | `pnpm db:migrate` | Updates the databases |
+| `pnpm --filter @vie/core reset-password` | Gives a person a new password, when no admin can do it on the page **Users** |
 
 The first time you run the browser tests, run `pnpm exec playwright install chromium`.
 

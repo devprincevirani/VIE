@@ -150,7 +150,7 @@ describe("error texts", () => {
       "Groq has reached its limit. Try again later or choose another AI.",
     );
     expect(describeModelError("invalid_credentials", "online", "Groq")).toBe(
-      "The key for Groq is missing or wrong. Change it on the page AI models.",
+      "The key for Groq is missing or wrong. An admin can change it on the page AI models.",
     );
     expect(describeModelError("unsupported_task", "online", "Groq")).toMatch(
       /cannot read photos .* Choose another model\.$/,

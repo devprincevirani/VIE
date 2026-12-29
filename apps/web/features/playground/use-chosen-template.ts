@@ -1,9 +1,10 @@
 import { type RecognitionProfile } from "@vie/contracts";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { ownKey, useUser } from "../accounts/account";
 import { useRepeat } from "../ai-models/use-ai-models";
 import { type SavedTemplates, useTemplates } from "../templates/use-templates";
 
-const KEY = "vie-template";
+const NAME = "vie-template";
 /** In the address of the page Analyze, such as "/?template=<id>". */
 const IN_ADDRESS = "template";
 
@@ -18,9 +19,14 @@ export type TemplateState =
 export function useChosenTemplate() {
   const { askAgain, ...saved } = useTemplates();
   const [chosenId, setChosenId] = useState<string | null>(null);
+  const key = ownKey(NAME, useUser());
   // The server knows neither, so the browser also starts without them.
   const linked = useSyncExternalStore(neverTells, readAddress, () => null);
-  const remembered = useSyncExternalStore(neverTells, readRemembered, () => null);
+  const remembered = useSyncExternalStore(
+    neverTells,
+    () => readRemembered(key),
+    () => null,
+  );
 
   const items = saved.answer?.items ?? null;
   const find = (id: string | null) => items?.find((item) => item.id === id);
@@ -36,12 +42,12 @@ export function useChosenTemplate() {
   // Who comes with a link chose the template on another page. The next photo starts with it too.
   const isFromLink = chosen !== null && chosen.id === linked;
   useEffect(() => {
-    if (isFromLink) remember(linked);
-  }, [isFromLink, linked]);
+    if (isFromLink) remember(key, linked);
+  }, [isFromLink, key, linked]);
 
   const choose = (id: string) => {
     setChosenId(id);
-    remember(id);
+    remember(key, id);
     cleanAddress();
   };
 
@@ -82,18 +88,18 @@ function cleanAddress() {
   history.replaceState(null, "", address);
 }
 
-function readRemembered(): string | null {
+function readRemembered(key: string): string | null {
   try {
-    return localStorage.getItem(KEY);
+    return localStorage.getItem(key);
   } catch {
     // Some browsers block the storage. The choice then lasts until the page is closed.
     return null;
   }
 }
 
-function remember(id: string) {
+function remember(key: string, id: string) {
   try {
-    localStorage.setItem(KEY, id);
+    localStorage.setItem(key, id);
   } catch {
     // The same as above.
   }

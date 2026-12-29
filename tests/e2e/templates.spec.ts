@@ -7,6 +7,7 @@ import type {
   RecognitionProfileDetail,
 } from "@vie/contracts";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { logIn } from "./log-in.js";
 
 // Core is faked here, so nothing is saved and no AI is asked.
 const TIME = "2026-12-26T10:00:00.000Z";
@@ -158,6 +159,7 @@ async function fakeCore(page: Page, ...own: RecognitionProfile[]) {
     core.items = [...core.items, saved];
     return route.fulfill({ status: 201, json: saved });
   });
+  await logIn(page);
   return core;
 }
 

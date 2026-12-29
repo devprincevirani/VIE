@@ -21,6 +21,7 @@ import { type FakeServices, startFakeServices } from "../../fake-services.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { Database } from "../../infrastructure/index.js";
 import { TEST_ORGANIZATION_ID } from "../../request-context.js";
+import { addPerson } from "../../test-accounts.js";
 import {
   createProxy,
   deleteKeys,
@@ -39,12 +40,15 @@ const owner = new Database(testSettings.CORE_TEST_MIGRATION_DATABASE_URL);
 let fake: FakeServices;
 let core: RunningCore;
 let database: Database;
+/** Of an admin. */
+let cookie: string;
 /** Handles a message as the worker does, but without waiting for Redis. */
 let receive: (message: Message) => Promise<void>;
 
 beforeAll(async () => {
   fake = await startFakeServices(TEST_SECRET);
   core = await startCore({ IMAGE_URL: fake.url, AI_URL: fake.url });
+  ({ cookie } = await addPerson(core));
   database = core.app.get(Database);
   const receiver = new MessageReceiver({
     service: "core",
@@ -78,9 +82,13 @@ function activate(chosen: AiModel): void {
 const post = (body: unknown, url = core.url): Promise<Response> =>
   fetch(`${url}/api/v1/analyses`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { cookie, "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+
+/** path is what comes after /analyses. */
+const read = (path: string): Promise<Response> =>
+  fetch(`${core.url}/api/v1/analyses${path}`, { headers: { cookie } });
 
 /** Without an AI, VIE uses the active one. */
 async function create(image: Image, ai?: AiModel): Promise<Analysis> {
@@ -92,7 +100,7 @@ async function create(image: Image, ai?: AiModel): Promise<Analysis> {
 }
 
 async function get(id: string): Promise<Analysis> {
-  const response = await fetch(`${core.url}/api/v1/analyses/${id}`);
+  const response = await read(`/${id}`);
   expect(response.status).toBe(200);
   return analysisSchema.strict().parse(await response.json());
 }
@@ -149,7 +157,7 @@ function completedPayload(
 }
 
 async function list(query: string): Promise<AnalysisList> {
-  const response = await fetch(`${core.url}/api/v1/analyses${query}`);
+  const response = await read(query);
   expect(response.status).toBe(200);
   return analysisListSchema.strict().parse(await response.json());
 }
@@ -240,6 +248,10 @@ async function stepIdOf(analysisId: string): Promise<string> {
   expect(others).toEqual([]);
   return step?.step_id ?? "";
 }
+
+/** Other test files add analyses to other organizations at the same time. */
+const countAnalyses = (): Promise<number> =>
+  owner.client.analysis.count({ where: { organizationId: TEST_ORGANIZATION_ID } });
 
 /** Makes an analysis as old as the check needs. */
 const makeOld = (id: string, seconds = 31) =>
@@ -447,7 +459,7 @@ describe("creating an analysis", () => {
   });
 
   it("refuses an unknown photo, an unknown AI and a wrong request", async () => {
-    const before = await owner.client.analysis.count();
+    const before = await countAnalyses();
     for (const [body, path] of [
       [{ image_ids: [randomUUID()] }, "image_ids.0"],
       [{ image_ids: [] }, "image_ids"],
@@ -461,11 +473,11 @@ describe("creating an analysis", () => {
         errors: [{ path }],
       });
     }
-    expect(await owner.client.analysis.count()).toBe(before);
+    expect(await countAnalyses()).toBe(before);
   });
 
   it("says what to do when there is no AI, or none in use", async () => {
-    const before = await owner.client.analysis.count();
+    const before = await countAnalyses();
     const saved = fake.aiModels.splice(0);
     const refused = async () => {
       const response = await post({ image_ids: [fake.addImage().id] });
@@ -475,25 +487,25 @@ describe("creating an analysis", () => {
       expect(await refused()).toMatchObject({
         status: 409,
         code: "conflict",
-        detail: "VIE has no AI yet. Add one on the page AI models.",
+        detail: "VIE has no AI yet. An admin can add one on the page AI models.",
       });
       fake.addAiModel();
       expect(await refused()).toMatchObject({
         status: 409,
         code: "conflict",
-        detail: "No AI is in use. Choose one on the page AI models.",
+        detail: "No AI is in use. An admin can choose one on the page AI models.",
       });
     } finally {
       fake.aiModels.splice(0, Infinity, ...saved);
     }
-    expect(await owner.client.analysis.count()).toBe(before);
+    expect(await countAnalyses()).toBe(before);
   });
 
   it.each([
     ["Image", "AI_URL", "Photos are not available right now. Try again later."],
     ["AI", "IMAGE_URL", "VIE's AI service is not running. Try again in a moment."],
   ])("answers 503 when the %s service is down, and saves nothing", async (_name, up, detail) => {
-    const before = await owner.client.analysis.count();
+    const before = await countAnalyses();
     const down = await startCore({ [up]: fake.url });
     try {
       const response = await post({ image_ids: [fake.addImage().id] }, down.url);
@@ -502,7 +514,7 @@ describe("creating an analysis", () => {
         code: "service_unavailable",
         detail,
       });
-      expect(await owner.client.analysis.count()).toBe(before);
+      expect(await countAnalyses()).toBe(before);
     } finally {
       await down.app.close();
     }
@@ -634,7 +646,7 @@ describe("an analysis with a template of a person", () => {
     expect(result.images[0]?.objects).toMatchObject([
       { label: "Left door", attributes: { bad: "very" }, box: place, confidence: null },
     ]);
-    const response = await fetch(`${core.url}/api/v1/analyses/${id}`);
+    const response = await read(`/${id}`);
     expect(await response.text()).toContain(`"data":${JSON.stringify(carData)}`);
 
     expect((await list("?limit=1")).items).toMatchObject([
@@ -679,7 +691,7 @@ describe("an analysis with a template of a person", () => {
       data: { archivedAt: new Date() },
     });
     const foreign = await addTemplate(randomUUID());
-    const before = await owner.client.analysis.count();
+    const before = await countAnalyses();
     for (const profile_id of [randomUUID(), deleted.id, foreign.id]) {
       const response = await post({ image_ids: [fake.addImage().id], profile_id });
       expect(response.status).toBe(400);
@@ -688,7 +700,7 @@ describe("an analysis with a template of a person", () => {
         errors: [{ path: "profile_id", message: "There is no template with this ID." }],
       });
     }
-    expect(await owner.client.analysis.count()).toBe(before);
+    expect(await countAnalyses()).toBe(before);
   });
 });
 
@@ -839,16 +851,17 @@ describe("another organization's analysis", () => {
         aiModelId: localAi().id,
         ai: "local",
         aiName: "Local AI – Fast",
+        createdBy: null,
         imageId: image.id,
       }),
     );
 
-    const response = await fetch(`${core.url}/api/v1/analyses/${id}`);
+    const response = await read(`/${id}`);
     expect(problemSchema.parse(await response.json())).toMatchObject({
       status: 404,
       code: "not_found",
     });
-    const list = await fetch(`${core.url}/api/v1/analyses?limit=100`);
+    const list = await read("?limit=100");
     expect(await list.text()).not.toContain(id);
 
     await receive(ready(image));
@@ -896,16 +909,14 @@ describe("the list", () => {
       cursor = page.next_cursor;
     } while (cursor);
     expect(new Set(seen).size).toBe(seen.length);
-    expect(seen).toHaveLength(
-      await owner.client.analysis.count({ where: { organizationId: TEST_ORGANIZATION_ID } }),
-    );
+    expect(seen).toHaveLength(await countAnalyses());
   });
 
   it("has 20 on a page unless the request asks for 1 to 100", async () => {
     await Promise.all(Array.from({ length: 21 }, () => create(fake.addImage())));
     expect((await list("")).items).toHaveLength(20);
     for (const query of ["limit=0", "limit=101", "limit=x", "cursor=x"]) {
-      expect((await fetch(`${core.url}/api/v1/analyses?${query}`)).status).toBe(400);
+      expect((await read(`?${query}`)).status).toBe(400);
     }
   });
 });

@@ -85,7 +85,7 @@ The worker of each service deletes old rows every hour, so these tables stay sma
 
 ## Internal tokens
 
-Each call has a signed token that lasts 60 seconds. It names the calling service, the target service, the organization, the user or API key, and the request ID.
+Each call has a signed token that lasts 60 seconds. It names the calling service, the target service and the organization. Only Core knows which person asks, and checks what they may do before it calls another service.
 
 M2 uses one shared secret. Before hosting in M7, each service gets its own key pair, so one compromised service cannot pretend to be another.
 

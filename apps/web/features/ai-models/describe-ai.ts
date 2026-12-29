@@ -25,8 +25,11 @@ export interface AiProblem {
   advice: string;
 }
 
-/** Why an AI cannot work now and what to do, or null when it can. Every page can show these words. */
-export function describeAiProblem(ai: AiModel): AiProblem | null {
+/**
+ * Why an AI cannot work now and what to do, or null when it can. Every page can show these words.
+ * Only an admin can change an AI.
+ */
+export function describeAiProblem(ai: AiModel, isAdmin = true): AiProblem | null {
   if (ai.available) return null;
   // They run in one program, so they stop together.
   const name = isBuiltIn(ai) ? "The local AI" : ai.platform_name;
@@ -39,7 +42,9 @@ export function describeAiProblem(ai: AiModel): AiProblem | null {
     case "no_key":
       return {
         title: `${name} has no key.`,
-        advice: "Add one with Change on the page AI models.",
+        advice: isAdmin
+          ? "Add one with Change on the page AI models."
+          : "Ask an admin to add one, or choose another AI.",
       };
     default:
       return {

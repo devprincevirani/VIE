@@ -167,7 +167,9 @@ describe("other websites", () => {
 describe("with a dependency down", () => {
   it("asks to try again later when a request needs the database", async () => {
     const { url } = await start(closedDatabase);
-    const response = await fetch(`${url}/api/v1/analyses`);
+    // Only a request with a cookie needs the database. Without one, the answer is always "log in".
+    const headers = { cookie: "vie_session=anything" };
+    const response = await fetch(`${url}/api/v1/analyses`, { headers });
     expect(problemSchema.parse(await response.json())).toMatchObject({
       status: 503,
       code: "service_unavailable",
@@ -431,7 +433,7 @@ describe("documentation", () => {
     );
   });
 
-  it("lists every public address", async () => {
+  it("lists every address", async () => {
     const { url } = await start();
     const document = z
       .object({ paths: z.record(z.string(), z.record(z.string(), z.unknown())) })
@@ -447,19 +449,27 @@ describe("documentation", () => {
       "get /ai-models/{id}/available",
       "get /analyses",
       "get /analyses/{id}",
+      "get /auth/me",
       "get /images/{id}",
       "get /recognition-profiles",
       "get /recognition-profiles/{id}",
       "get /status",
+      "get /users",
       "patch /ai-models/{id}",
       "patch /recognition-profiles/{id}",
+      "patch /users/{id}",
       "post /ai-models",
       "post /ai-models/available",
       "post /analyses",
+      "post /auth/login",
+      "post /auth/logout",
+      "post /auth/password",
+      "post /auth/setup",
       "post /images",
       "post /images/{id}/complete",
       "post /recognition-profiles",
       "post /recognition-profiles/{id}/rollback",
+      "post /users",
       "put /ai-models/active",
     ]);
   });

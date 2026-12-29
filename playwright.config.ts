@@ -9,6 +9,7 @@ const baseURL = `http://127.0.0.1:${port}`;
 
 /** No test calls an AI. The upload and result pages get made-up answers. */
 const pages = [
+  "accounts.spec.ts",
   "status.spec.ts",
   "ai-models.spec.ts",
   "playground.spec.ts",

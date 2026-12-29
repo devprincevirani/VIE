@@ -15,7 +15,8 @@ export function ChoiceSection({
   /** For a link that brings a person here. */
   id: string;
   title: string;
-  link: { href: string; name: string };
+  /** null when this person can change nothing there. */
+  link: { href: string; name: string } | null;
   disabled: boolean;
   /** Use a "min-h" of about one card, so what is below hardly moves when the list arrives. */
   cardsClassName: string;
@@ -30,9 +31,11 @@ export function ChoiceSection({
         <h2 id={titleId} className="text-title font-bold">
           {title}
         </h2>
-        <ButtonLink tone="quiet" href={link.href} className="-mx-4">
-          {link.name}
-        </ButtonLink>
+        {link && (
+          <ButtonLink tone="quiet" href={link.href} className="-mx-4">
+            {link.name}
+          </ButtonLink>
+        )}
       </div>
       <fieldset
         disabled={disabled}

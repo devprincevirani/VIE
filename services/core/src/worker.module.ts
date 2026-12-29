@@ -8,10 +8,7 @@ import { TEST_ORGANIZATION_ID } from "./request-context.js";
 
 const CHECK_INTERVAL_MS = 10_000;
 
-export interface WorkerOptions extends AppOptions {
-  /** Start of every key in Redis. Tests use their own, so they never touch the running app. */
-  prefix?: string;
-}
+export type WorkerOptions = AppOptions;
 
 /** Work that no request waits for. Several copies can run at once. */
 @Module({})

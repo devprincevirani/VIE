@@ -24,7 +24,7 @@ export async function lockProfile(
   organizationId: string,
   { name, description }: BuiltInProfile,
 ): Promise<string> {
-  // Until M4 adds accounts, nothing else creates an organization.
+  // Until M4 adds more organizations, whatever needs this one first creates it.
   await tx.organization.createMany({
     data: { id: organizationId, name: "Test organization", kind: "internal" },
     skipDuplicates: true,

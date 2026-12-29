@@ -1,12 +1,17 @@
 import type { AiChoice, Analysis, AnalysisStatus } from "@vie/contracts";
 import type { Prisma } from "../../../generated/prisma/client.js";
 import type { DatabaseTransaction } from "../../../infrastructure/index.js";
+import type { UserContext } from "../../../request-context.js";
 import { statusesBefore } from "../rules/status.js";
 
 const withImages = {
   images: { select: { imageId: true }, orderBy: { position: "asc" } },
 } satisfies Prisma.AnalysisInclude;
 export type AnalysisRow = Prisma.AnalysisGetPayload<{ include: typeof withImages }>;
+
+/** Everyone sees their own analyses. An admin sees all, also those from before the login. */
+const visibleTo = ({ user }: UserContext): Prisma.AnalysisWhereInput =>
+  user.role === "admin" ? {} : { createdBy: user.id };
 
 export async function createAnalysis(
   tx: DatabaseTransaction,
@@ -16,6 +21,8 @@ export async function createAnalysis(
     aiModelId: string;
     ai: AiChoice;
     aiName: string;
+    /** null only for an analysis from before the login. */
+    createdBy: string | null;
     imageId: string;
   },
 ): Promise<string> {
@@ -30,18 +37,32 @@ export async function createAnalysis(
   return id;
 }
 
-export function findAnalysis(tx: DatabaseTransaction, id: string): Promise<AnalysisRow | null> {
-  return tx.analysis.findUnique({ where: { id }, include: withImages });
+/** null when this person has no such analysis. */
+export function findAnalysis(
+  tx: DatabaseTransaction,
+  context: UserContext,
+  id: string,
+): Promise<AnalysisRow | null> {
+  return tx.analysis.findFirst({
+    where: { ...visibleTo(context), id },
+    include: withImages,
+  });
 }
 
+/** For work that no person waits for. */
 export function getAnalysis(tx: DatabaseTransaction, id: string): Promise<AnalysisRow> {
   return tx.analysis.findUniqueOrThrow({ where: { id }, include: withImages });
 }
 
 /** Newest first, because an ID holds its time. */
-export function listAnalyses(tx: DatabaseTransaction, before: string | undefined, count: number) {
+export function listAnalyses(
+  tx: DatabaseTransaction,
+  context: UserContext,
+  before: string | undefined,
+  count: number,
+) {
   return tx.analysis.findMany({
-    ...(before && { where: { id: { lt: before } } }),
+    where: { ...visibleTo(context), ...(before && { id: { lt: before } }) },
     orderBy: { id: "desc" },
     take: count,
     include: { ...withImages, _count: { select: { objects: true } } },

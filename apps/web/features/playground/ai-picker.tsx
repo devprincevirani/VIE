@@ -2,6 +2,7 @@ import { type AiModel } from "@vie/contracts";
 import { ButtonLink } from "../../ui/button";
 import { Notice } from "../../ui/notice";
 import { EmptyState } from "../../ui/page";
+import { useIsAdmin } from "../accounts/account";
 import { describeLoading, whereThePhotoGoes } from "../ai-models/describe-ai";
 import { ChoiceCard, ChoiceSection } from "./choice-cards";
 import { type AiState } from "./use-chosen-ai";
@@ -19,12 +20,13 @@ interface AiPickerProps {
 
 /** Says which AI looks at the photo, where the photo goes, and why that AI cannot work. */
 export function AiPicker({ id, items, chosen, state, disabled, onChoose }: AiPickerProps) {
+  const isAdmin = useIsAdmin();
   const loading = chosen && describeLoading(chosen);
   return (
     <ChoiceSection
       id={id}
       title="AI for your photos"
-      link={{ href: "/ai-models", name: "Add or change AI" }}
+      link={isAdmin ? { href: "/ai-models", name: "Add or change AI" } : null}
       disabled={disabled}
       cardsClassName={state.name === "empty" ? "" : "min-h-34"}
       cards={items?.map(({ id, ai, platform_name, model_name, note }) => (
@@ -45,13 +47,16 @@ export function AiPicker({ id, items, chosen, state, disabled, onChoose }: AiPic
       ))}
     >
       <div role="status">
-        {state.name === "empty" && (
-          <EmptyState text="VIE has no AI yet. Add one, and it can look at your photos.">
-            <ButtonLink href="/ai-models" icon="plus">
-              Add AI
-            </ButtonLink>
-          </EmptyState>
-        )}
+        {state.name === "empty" &&
+          (isAdmin ? (
+            <EmptyState text="VIE has no AI yet. Add one, and it can look at your photos.">
+              <ButtonLink href="/ai-models" icon="plus">
+                Add AI
+              </ButtonLink>
+            </EmptyState>
+          ) : (
+            <EmptyState text="VIE has no AI yet. Ask an admin to add one." />
+          ))}
         {state.name === "checking" && <p className="pt-3 text-ink-soft">Looking for your AIs…</p>}
         {state.name === "ready" && loading !== null && (
           <p className="pt-3 text-ink-soft">{loading}</p>

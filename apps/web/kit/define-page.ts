@@ -29,6 +29,10 @@ export interface Screen {
   actions?: React.ReactNode;
   /** True when a block shows its own title, for example because it changes. */
   ownTitle?: boolean;
+  /** A user does not see it in the menu, and opening it says that only an admin can. */
+  forAdmins?: boolean;
+  /** Also opens when nobody is logged in, or when VIE cannot say who is. */
+  withoutLogin?: boolean;
   /** Not in the version that people use. */
   onlyInDevelopment?: boolean;
   /** Ready blocks from "kit", or any element for something special. */

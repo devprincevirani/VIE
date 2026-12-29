@@ -26,6 +26,22 @@ export class ApiError extends Error {
   }
 }
 
+/** For an address that answers with only a status. */
+export const NO_ANSWER: Schema<undefined> = {
+  safeParse: () => ({ success: true, data: undefined }),
+};
+
+const refusals = new EventTarget();
+const REFUSED = "refused";
+
+/** Runs when Core wants a login first, on any page. Returns how to stop listening. */
+export function onLoginNeeded(listener: () => void): () => void {
+  refusals.addEventListener(REFUSED, listener);
+  return () => {
+    refusals.removeEventListener(REFUSED, listener);
+  };
+}
+
 /** Throws ApiError when it fails, or the signal's reason when the signal stopped it. */
 export function getJson<T>(
   path: string,
@@ -53,11 +69,8 @@ export function sendJson<T>(
 
 /** Deletes what is at this address. Something that is already gone counts as deleted. */
 export async function deleteAt(path: string): Promise<void> {
-  const noAnswerNeeded: Schema<undefined> = {
-    safeParse: () => ({ success: true, data: undefined }),
-  };
   try {
-    await request(noAnswerNeeded, undefined, () =>
+    await request(NO_ANSWER, undefined, () =>
       askForJson(path, { timeLimitMs: TIME_LIMIT_MS, method: "DELETE" }),
     );
   } catch (error) {
@@ -89,6 +102,7 @@ async function request<T>(
   // Without a problem report, the error comes from the web app, which could not reach Core.
   if (!problem.success) throw unreachable();
   const { detail, code, request_id, errors } = problem.data;
+  if (code === "unauthorized") refusals.dispatchEvent(new Event(REFUSED));
   // Core's text for this sends people to support, for example when PostgreSQL is down.
   const text =
     code === "internal_error"

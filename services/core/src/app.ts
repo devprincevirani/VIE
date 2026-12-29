@@ -7,6 +7,7 @@ import { createValidationPipe, ProblemFilter } from "@vie/service-kit";
 import { AppModule, type AppOptions } from "./app.module.js";
 import { setUpDocs } from "./docs.js";
 import { KnownAddressGuard } from "./known-address.guard.js";
+import { SignInGuard } from "./modules/accounts/index.js";
 import { WorkerModule, type WorkerOptions } from "./worker.module.js";
 
 export async function createApp(options: AppOptions): Promise<NestExpressApplication> {
@@ -25,7 +26,8 @@ export async function createApp(options: AppOptions): Promise<NestExpressApplica
   });
   app.useGlobalFilters(new ProblemFilter());
   app.useGlobalPipes(createValidationPipe());
-  app.useGlobalGuards(new KnownAddressGuard(options.CORE_PUBLIC_HOST));
+  // Together they guard every address, in this order.
+  app.useGlobalGuards(new KnownAddressGuard(options.CORE_PUBLIC_HOST), app.get(SignInGuard));
   setUpDocs(app);
   return app;
 }

@@ -62,7 +62,7 @@ export class CheckAnalyses {
     const errors: unknown[] = [];
     for (const imageId of imageIds) {
       try {
-        const image = await this.images.find(context, imageId);
+        const image = await this.images.findOfAnyone(context, imageId);
         await this.database.asOrganization(context.organizationId, (tx) =>
           this.continueWithImage.run(tx, context, imageId, image),
         );

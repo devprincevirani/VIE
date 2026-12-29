@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button, ButtonLink, TEXT_LINK } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Choice } from "../../ui/choice";
+import { ConfirmButton } from "../../ui/confirm-button";
 import { Dropdown } from "../../ui/dropdown";
 import { FormField, INPUT } from "../../ui/form-field";
 import { Meter } from "../../ui/meter";
@@ -59,6 +60,22 @@ export function PartExamples() {
           <Button size="icon" icon="copy" aria-label="Only an icon" />
           <Button blocked>blocked</Button>
           <span role="status">Pressed: {pressed}</span>
+        </Card>
+      </Example>
+      <Example
+        name="Confirm button"
+        use="Asks before it does something that a person may not expect. DeleteButton is made of it."
+      >
+        <Card className="p-5">
+          <ConfirmButton
+            action="Press it"
+            question="Press this button?"
+            busy="Pressing…"
+            onConfirm={() => Promise.resolve(pressed + 1)}
+            onDone={setPressed}
+          >
+            The number next to the other buttons becomes one higher.
+          </ConfirmButton>
         </Card>
       </Example>
       <Example name="ButtonLink and TEXT_LINK" use="Opens another page.">

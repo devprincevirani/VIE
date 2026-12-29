@@ -8,6 +8,7 @@ import {
 } from "@vie/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { type FakeServices, startFakeServices } from "../../fake-services.js";
+import { addPerson } from "../../test-accounts.js";
 import { logLines, type RunningCore, startCore, TEST_SECRET } from "../../test-support.js";
 
 /** Must never be in an answer or a log line. */
@@ -15,10 +16,13 @@ const KEY = "sk-very-private-0123456789";
 
 let fake: FakeServices;
 let core: RunningCore;
+/** Of an admin. */
+let cookie: string;
 
 beforeAll(async () => {
   fake = await startFakeServices(TEST_SECRET);
   core = await startCore({ IMAGE_URL: fake.url, AI_URL: fake.url });
+  ({ cookie } = await addPerson(core));
 });
 afterEach(() => {
   fake.problem = null;
@@ -32,10 +36,8 @@ afterAll(async () => {
 function send(method: string, path = "", body?: unknown, url = core.url): Promise<Response> {
   return fetch(`${url}/api/v1/ai-models${path}`, {
     method,
-    ...(body !== undefined && {
-      headers: { "content-type": "application/json" },
-      body: typeof body === "string" ? body : JSON.stringify(body),
-    }),
+    headers: { cookie, ...(body !== undefined && { "content-type": "application/json" }) },
+    ...(body !== undefined && { body: typeof body === "string" ? body : JSON.stringify(body) }),
   });
 }
 
@@ -76,6 +78,19 @@ describe("saved AIs", () => {
       { platform_name: "Google Gemini", ai: "online", unavailable_reason: "no_key" },
     ]);
     expect(platforms).toMatchObject([{ id: "groq", needs_key: true }]);
+  });
+
+  it("show only an admin where the server of a company is", async () => {
+    const own = fake.addAiModel({ platform_name: "ai.example", address: "https://ai.example/v1" });
+    const user = await addPerson(core, "user");
+    const addressFor = async (headers: { cookie: string }) => {
+      const response = await fetch(`${core.url}/api/v1/ai-models`, { headers });
+      const { items } = aiModelsResponseSchema.parse(await response.json());
+      return items.find(({ id }) => id === own.id)?.address;
+    };
+    expect(await addressFor({ cookie })).toBe("https://ai.example/v1");
+    expect(await addressFor({ cookie: user.cookie })).toBeNull();
+    fake.aiModels.splice(fake.aiModels.indexOf(own), 1);
   });
 
   it("are added, changed, made active and deleted", async () => {

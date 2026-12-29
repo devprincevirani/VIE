@@ -20,6 +20,11 @@ export const PROBLEM_TEXTS: Record<ProblemCode, ProblemText> = {
     title: "Not allowed",
     detail: "The request has no valid key or link.",
   },
+  forbidden: {
+    status: 403,
+    title: "Only for an admin",
+    detail: "Only an admin can do this.",
+  },
   not_found: {
     status: 404,
     title: "Not found",
@@ -39,6 +44,11 @@ export const PROBLEM_TEXTS: Record<ProblemCode, ProblemText> = {
     status: 415,
     title: "Unsupported media type",
     detail: "The request body is in a format that is not supported.",
+  },
+  too_many_requests: {
+    status: 429,
+    title: "Too many attempts",
+    detail: "There were too many attempts. Wait 15 minutes and try again.",
   },
   service_unavailable: {
     status: 503,

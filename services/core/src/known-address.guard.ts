@@ -6,17 +6,17 @@ import { ProblemException } from "@vie/service-kit";
 const LOCAL_NAMES = ["localhost", "127.0.0.1", "[::1]", "core"];
 
 /**
- * There is no sign-in until M4, so any website that a person opens could use VIE through their
- * browser. This refuses those requests in two ways. The browser itself says when a request comes
- * from another website, and an old browser at least names that website. And a website that points
- * its own name at this computer is known by that name. The web app passes on the name that the
- * browser used in x-forwarded-host.
+ * Protects the login. The browser of a person who is logged in can add their cookie to requests that
+ * another website makes, so that website could use VIE in their name. This refuses those requests in
+ * two ways. The browser itself says when a request comes from another website, and an old browser at
+ * least names that website. And a website that points its own name at this computer is known by that
+ * name. The web app passes on the name that the browser used in x-forwarded-host.
  */
 export class KnownAddressGuard implements CanActivate {
   readonly #names: Set<string>;
   readonly #advice: string;
 
-  /** The public host is only for a VIE that asks for a password first. */
+  /** The public host is the name under which people open VIE through the internet, if they can. */
   constructor(publicHost?: string) {
     this.#names = new Set(publicHost ? [...LOCAL_NAMES, publicHost] : LOCAL_NAMES);
     this.#advice = publicHost

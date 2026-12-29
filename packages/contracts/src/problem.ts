@@ -4,10 +4,12 @@ import { z } from "zod";
 export const problemCodeSchema = z.enum([
   "invalid_request",
   "unauthorized",
+  "forbidden",
   "not_found",
   "conflict",
   "payload_too_large",
   "unsupported_media_type",
+  "too_many_requests",
   "service_unavailable",
   "internal_error",
 ]);

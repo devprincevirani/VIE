@@ -14,6 +14,8 @@ Then open <http://localhost:3001>.
 
 The first start takes several minutes. It builds the images, creates random passwords, prepares the databases and downloads the local AI models (3.1 GB). If the download stops, run the same command again and it continues.
 
+VIE first asks you to make the account of the admin. Then add other people on the page **Users**. More is in the [README](../../README.md#the-first-start-and-the-login).
+
 Later, leave out `--build` to start faster and without internet. VIE also starts by itself together with Docker Desktop, until you stop it.
 
 Port 3001 must be free, so stop `pnpm dev` first. To use another port, put `VIE_PORT=3002` before the command or in a file named `.env` next to `docker-compose.app.yml`.
@@ -50,6 +52,14 @@ With an AI of a company, photos are sent to that company. With a local AI, they 
 
 `pnpm dev` uses the same models, in the volume `vie-models`. After the last command, both download them again.
 
+## If the only admin forgets the password
+
+```bash
+docker compose -f docker-compose.app.yml exec core node --env-file=/settings/service.env services/core/dist/modules/accounts/reset-password-command.js
+```
+
+VIE must run. The command asks for the email address and a new password, and does not show the password. In the version for another person, leave out `-f docker-compose.app.yml` and run it in the folder of that version.
+
 ## Backup
 
 Stop VIE, then copy these volumes together: `vie-app_admin`, `vie-app_settings`, `vie-app_postgres-data`, `vie-app_redis-data` and `vie-app_photos`.
@@ -67,7 +77,7 @@ pnpm docker:share --platform linux/arm64  # for newer Macs (M1 and later)
 This makes one file, `share/vie-amd64.tar.gz` or `share/vie-arm64.tar.gz`. The other person needs only Docker Desktop: they unpack the file and run `start.sh` (Mac, Linux) or `start.cmd` (Windows). `README.txt` inside explains it. Building for the other kind of computer is slow, because Docker imitates that computer.
 
 - All images are in the file. Only the AI models are downloaded, at the first start.
-- No key, password or photo of yours is in it. Each computer makes its own passwords.
+- No key, password, account or photo of yours is in it. Each computer makes its own passwords, and the other person makes their own admin account.
 - Do not share the `vie-app` images themselves. Docker adds a description with the address of the repository to them.
 - The licenses of the programs of others are in the file. The local AI models may be used commercially only by companies with a yearly revenue below 10 million US dollars.
 - The shared version has its own data (project `vie-shared`), so you can try it next to `vie-app` with another `VIE_PORT`.

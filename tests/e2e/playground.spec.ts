@@ -9,6 +9,9 @@ import type {
   RecognitionProfile,
 } from "@vie/contracts";
 import { expect, type Locator, type Page, type Route, test } from "@playwright/test";
+import { logIn } from "./log-in.js";
+
+test.beforeEach(({ page }) => logIn(page));
 
 // Core and Image are faked here, so these tests need only the web app.
 const IMAGE_ID = "0199a000-0000-7000-8000-0000000000a1";

@@ -1,3 +1,4 @@
+import type { Analysis } from "@vie/contracts";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { NumberedObject } from "./describe-analysis";
@@ -19,13 +20,33 @@ const objects = ["ceiling_light", "door", "wall"].map((label, index): NumberedOb
   },
 }));
 
+const analysis: Analysis = {
+  contract_version: "1.0",
+  id: ID,
+  status: "completed",
+  ai: "local",
+  ai_name: "Local AI – Fast",
+  profile: { id: ID, name: "Renovation", version: 1 },
+  images: [
+    { id: ID, classifications: [], objects: objects.map(({ object }) => object), texts: [] },
+  ],
+  data: null,
+  executions: [],
+  validation: { schema_valid: true, rule_violations: [] },
+  review: { status: "not_required", reasons: [] },
+  error: null,
+  created_at: "2026-12-26T10:00:00.000Z",
+  started_at: null,
+  finished_at: null,
+};
+
 const open = (checks: Checks = new Map(), answerJson: string | null = null) =>
   render(
     <ObjectData
       objects={objects}
       checks={checks}
       fileName="vie-1"
-      analysisId={ID}
+      analysis={analysis}
       answerJson={answerJson}
     />,
   );
@@ -73,18 +94,20 @@ it("shows what a person checked next to the answer of the AI", () => {
   expect(screen.getByRole("button", { name: "Save CSV" })).toBeTruthy();
 });
 
-it("shows how other software gets the result, and copies the example", async () => {
+it("says that a program needs a key, and gives the JSON until then", async () => {
   const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   open();
   press("Use in software");
-  const address = `${window.location.origin}/api/v1/analyses/${ID}`;
-  expect(screen.getByText(address)).toBeTruthy();
-  expect(screen.getByText(/only on this computer/)).toBeTruthy();
+  const text = screen.getByRole("region", { name: "Use in software" }).textContent;
+  expect(text).toContain("Keys for programs come later.");
+  expect(text).toContain(`${window.location.origin}/api/v1/analyses/${ID}`);
+  expect(text).not.toContain("curl");
   press("Copy");
   await act(() => Promise.resolve());
-  expect(writeText).toHaveBeenCalledWith(`curl ${address}`);
+  expect(writeText).toHaveBeenCalledWith(JSON.stringify(analysis, null, 2));
   expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Save JSON" })).toBeTruthy();
 });
 
 it("gives the JSON that a person designed for a template", () => {

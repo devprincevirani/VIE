@@ -1,6 +1,7 @@
 import { type AiModel, aiModelSchema } from "@vie/contracts";
 import { useRef, useState } from "react";
 import { ApiError, sendJson } from "../../lib/api";
+import { useIsAdmin } from "../accounts/account";
 import { type AiProblem, describeAiProblem } from "../ai-models/describe-ai";
 import { type SavedAis, useAiModels, useRepeat } from "../ai-models/use-ai-models";
 
@@ -14,9 +15,10 @@ export type AiState =
 /**
  * The AI for the next photo: the active one, until the person chooses another. A change in another
  * tab never moves the choice here, because the photo could then go to another company than the
- * person expects.
+ * person expects. The active AI is the same for everyone, so only an admin changes it with a choice.
  */
 export function useChosenAi() {
+  const isAdmin = useIsAdmin();
   const { askAgain, ...saved } = useAiModels();
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [saveProblem, setSaveProblem] = useState<string | null>(null);
@@ -28,7 +30,7 @@ export function useChosenAi() {
   if (chosenId === null && active) setChosenId(active.id);
 
   const chosen = items?.find(({ id }) => id === chosenId) ?? null;
-  const state = describeState(saved, chosenId, chosen);
+  const state = describeState(saved, chosenId, chosen, isAdmin);
   useRepeat(state.name === "problem", askAgain);
 
   /** One at a time, so the last choice always wins. */
@@ -50,6 +52,7 @@ export function useChosenAi() {
   const choose = (id: string) => {
     setChosenId(id);
     setSaveProblem(null);
+    if (!isAdmin) return;
     wanted.current = id;
     void save();
   };
@@ -71,6 +74,7 @@ function describeState(
   { answer, problem }: SavedAis,
   chosenId: string | null,
   chosen: AiModel | null,
+  isAdmin: boolean,
 ): AiState {
   if (problem !== null) return { name: "problem", title: "VIE is not ready.", advice: problem };
   if (answer === null) return { name: "checking" };
@@ -81,6 +85,6 @@ function describeState(
   if (chosen === null) {
     return { name: "problem", title: "This AI was deleted.", advice: "Choose another one." };
   }
-  const aiProblem = describeAiProblem(chosen);
+  const aiProblem = describeAiProblem(chosen, isAdmin);
   return aiProblem ? { name: "problem", ...aiProblem } : { name: "ready" };
 }

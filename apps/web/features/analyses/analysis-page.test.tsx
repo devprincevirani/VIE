@@ -1,6 +1,7 @@
 import type { AiModel, Analysis, Image } from "@vie/contracts";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ANNA, AsAdmin, AsUser } from "../accounts/fake-accounts";
 import { CAREFUL, GROQ, LOCAL, savedAis } from "../ai-models/fake-ai-models";
 import { AnalysisPage } from "./analysis-page";
 import { forgetChecks } from "./use-checks";
@@ -141,8 +142,8 @@ afterEach(() => {
 
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
-async function open() {
-  render(<AnalysisPage id={ID} />);
+async function open(wrapper = AsAdmin) {
+  render(<AnalysisPage id={ID} />, { wrapper });
   await wait(0);
 }
 
@@ -655,8 +656,35 @@ describe("checking the result", () => {
     expect(progress()).toBe("Door, all 2 0 of 3 checked");
   });
 
+  it("does not show them to the next person at this browser", async () => {
+    await open();
+    press("Check the objects");
+    press("Right");
+    expect(progress()).toContain("1 of 3 checked");
+    cleanup();
+    await open(AsUser);
+    expect(progress()).toBe("Is the AI right? 0 of 3 checked");
+    cleanup();
+    await open();
+    expect(progress()).toBe("Is the AI right? 1 of 3 checked");
+  });
+
+  it("keeps the ones from before VIE had a login, until they change", async () => {
+    const checks = { [objects[0]?.id ?? ""]: { verdict: "right" } };
+    localStorage.setItem(`vie-checks-${ID}`, JSON.stringify(checks));
+    await open();
+    expect(progress()).toBe("Is the AI right? 1 of 3 checked");
+    press("Continue");
+    press("Right");
+    expect(localStorage.getItem(`vie-checks-${ID}`)).toBeNull();
+    cleanup();
+    forgetChecks();
+    await open();
+    expect(progress()).toBe("Is the AI right? 2 of 3 checked");
+  });
+
   it("ignores saved text that is not from VIE", async () => {
-    localStorage.setItem(`vie-checks-${ID}`, '{"a":{"verdict":"maybe"},"b":3}');
+    localStorage.setItem(`vie-checks-${ANNA.id}-${ID}`, '{"a":{"verdict":"maybe"},"b":3}');
     await open();
     expect(progress()).toBe("Is the AI right? 0 of 3 checked");
   });
@@ -773,6 +801,17 @@ describe("a failed analysis", () => {
       },
     ]);
     expect(push).toHaveBeenCalledWith(`/analyses/${IMAGE_ID}`);
+  });
+
+  it("sends a user to an admin, because the page AI models is not for them", async () => {
+    answers.analysis = failed("provider_unavailable", "The local AI is not running.");
+    await open(AsUser);
+    expect(
+      screen.getByText(
+        "The local AI is not running. Ask an admin what to do, or choose another AI.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Open AI models/)).toBeNull();
   });
 
   it("says so when the template was deleted", async () => {

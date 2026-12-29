@@ -84,7 +84,12 @@ export interface Heading {
   tone: "idle" | "ok" | "bad";
 }
 
-export function describeAnalysis(analysis: Analysis, image: Image | null): Heading {
+export function describeAnalysis(
+  analysis: Analysis,
+  image: Image | null,
+  /** Only an admin can open the page AI models. */
+  isAdmin: boolean,
+): Heading {
   switch (analysis.status) {
     case "queued":
       return image?.status === "ready"
@@ -130,17 +135,17 @@ export function describeAnalysis(analysis: Analysis, image: Image | null): Headi
       return {
         tone: "bad",
         title: "The analysis failed",
-        detail: describeError(analysis),
+        detail: describeError(analysis, isAdmin),
       };
     case "cancelled":
       return { tone: "idle", title: "Cancelled", detail: "This analysis was stopped." };
   }
 }
 
-function describeError({ ai, error }: Analysis): string {
+function describeError({ ai, error }: Analysis, isAdmin: boolean): string {
   if (!error) return "Something went wrong.";
   return ai === "local" && error.code === "provider_unavailable"
-    ? `${error.detail} Open AI models to see what to do.`
+    ? `${error.detail} ${isAdmin ? "Open AI models to see what to do." : "Ask an admin what to do, or choose another AI."}`
     : error.detail;
 }
 

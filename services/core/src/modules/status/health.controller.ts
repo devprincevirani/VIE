@@ -1,10 +1,12 @@
 import { Controller, Get } from "@nestjs/common";
 import { ApiExcludeController } from "@nestjs/swagger";
 import { ProblemException } from "@vie/service-kit";
+import { Public } from "../../access.js";
 import { DependencyChecks } from "./dependency-checks.js";
 
 /** For the system that runs Core, not for customers. */
 @ApiExcludeController()
+@Public()
 @Controller("health")
 export class HealthController {
   constructor(private readonly dependencies: DependencyChecks) {}

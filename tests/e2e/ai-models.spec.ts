@@ -1,6 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { ActivateAiModelRequest, AiModel, AiModelsResponse, Problem } from "@vie/contracts";
 import { expect, type Page, test } from "@playwright/test";
+import { logIn } from "./log-in.js";
+
+test.beforeEach(({ page }) => logIn(page));
 
 // Core is faked here. No test sends a key to a company.
 const KEY = "gsk_not_a_real_key";

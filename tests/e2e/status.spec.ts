@@ -1,5 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { ADMIN, logIn } from "./log-in.js";
+
+// The answers about the parts of VIE are real.
+test.beforeEach(({ page }) => logIn(page));
 
 const isStatusAnswer = (response: { url: () => string }) =>
   response.url().endsWith("/api/v1/status");
@@ -74,6 +78,7 @@ test("can check now with only the keyboard", async ({ page }) => {
   // The header comes first. Its order is not the same on a phone and on a computer.
   const header = page.getByRole("banner");
   await expect(header.getByRole("link", { name: "Status" })).toBeVisible();
+  await expect(header.getByRole("button", { name: ADMIN.name })).toBeVisible();
   for (const stop of await header.locator("a:visible, button:visible").all()) {
     await page.keyboard.press("Tab");
     await expect(stop).toBeFocused();

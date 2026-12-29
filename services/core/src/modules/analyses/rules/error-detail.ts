@@ -34,7 +34,7 @@ export function describeModelError(type: ModelErrorType, ai: AiChoice, aiName: s
     // An AI on this computer has no key that a person can change.
     invalid_credentials: isLocal
       ? `${aiName} does not let VIE in. Choose another AI.`
-      : `The key for ${aiName} is missing or wrong. Change it on the page AI models.`,
+      : `The key for ${aiName} is missing or wrong. An admin can change it on the page AI models.`,
     // Platforms say this when the model is for text only, or cannot answer in the format VIE needs.
     unsupported_task: `The model on ${aiName} cannot read photos or cannot give the kind of answer that VIE needs. Choose another model.`,
     content_blocked: `${aiName} refused to look at this photo. Choose another AI.`,

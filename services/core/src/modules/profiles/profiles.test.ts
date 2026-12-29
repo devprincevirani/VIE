@@ -11,6 +11,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Database } from "../../infrastructure/index.js";
 import { TEST_ORGANIZATION_ID } from "../../request-context.js";
+import { addPerson } from "../../test-accounts.js";
 import { type RunningCore, startCore, testSettings } from "../../test-support.js";
 import { Profiles } from "./index.js";
 import { readyMadeProfiles } from "./ready-made/index.js";
@@ -28,8 +29,11 @@ const reading = new ReadProfiles(first, profiles);
 const changing = new ChangeProfiles(first, profiles);
 
 let core: RunningCore;
+/** Of an admin. */
+let cookie: string;
 beforeAll(async () => {
   core = await startCore();
+  ({ cookie } = await addPerson(core));
 });
 afterAll(() =>
   Promise.all([core.app.close(), first.onApplicationShutdown(), second.onApplicationShutdown()]),
@@ -145,10 +149,8 @@ const template = (name = uniqueName()): CreateRecognitionProfileRequest => ({
 function send(method: string, path = "", body?: unknown): Promise<Response> {
   return fetch(`${core.url}/api/v1/recognition-profiles${path}`, {
     method,
-    ...(body !== undefined && {
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+    headers: { cookie, ...(body !== undefined && { "content-type": "application/json" }) },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
   });
 }
 

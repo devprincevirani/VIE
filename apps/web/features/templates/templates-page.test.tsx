@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ScreenView } from "../../kit/screen-view";
 import templates from "../../screens/templates";
+import { AsAdmin, AsUser } from "../accounts/fake-accounts";
 import { BUILT_IN, CAR, READY_MADE, savedTemplates } from "./fake-templates";
 
 let saved: RecognitionProfile[];
@@ -70,6 +71,20 @@ it("shows the saved templates with what a person can do with them", async () => 
   );
 });
 
+it("shows a user only what they can use", async () => {
+  saved = [CAR];
+  await open(AsUser);
+  expect(linksOf(card("Your templates", "Car damage"))).toEqual({
+    "Use on a photo: Car damage": `/?template=${CAR.id}`,
+  });
+  expect(linksOf(card("Your templates", "Home"))).toEqual({
+    "Use on a photo: Home": `/?template=${BUILT_IN.id}`,
+  });
+  expect(screen.queryByRole("region", { name: "Ready-made" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "New template" })).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
 it("adds a ready-made one at once", async () => {
   await open();
   expect(screen.getByText(/^You have no template of your own yet/)).toBeTruthy();
@@ -122,8 +137,8 @@ it("says when the templates do not load, and tries again", async () => {
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
-async function open() {
-  render(<ScreenView screen={templates} />);
+async function open(wrapper = AsAdmin) {
+  render(<ScreenView screen={templates} />, { wrapper });
   await settle();
 }
 
