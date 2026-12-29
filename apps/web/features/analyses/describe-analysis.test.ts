@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { readable } from "./describe-analysis";
+import { fieldInWords, readable, sameNameKey, valueInWords } from "./describe-analysis";
 
 it.each([
   ["ceiling_light", "Ceiling light"],
@@ -13,4 +13,16 @@ it.each([
   ["", ""],
 ])("makes the name %o readable", (name, words) => {
   expect(readable(name)).toBe(words);
+});
+
+it("writes the fields and values of a template in words", () => {
+  expect(["true", "false", "very_worn", "dark blue", ""].map(valueInWords)).toEqual([
+    "Yes",
+    "No",
+    "Very worn",
+    "Dark blue",
+    "",
+  ]);
+  expect(fieldInWords("paint.main_color")).toBe("Paint, main color");
+  expect(sameNameKey("Coffee table")).toBe(sameNameKey("coffee_table"));
 });

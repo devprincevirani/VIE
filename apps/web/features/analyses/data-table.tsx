@@ -1,4 +1,4 @@
-import { type NumberedObject, readable } from "./describe-analysis";
+import { fieldInWords, type NumberedObject, readable, valueInWords } from "./describe-analysis";
 import type { Check, Checks } from "./use-checks";
 
 const CELL = "px-2.5 py-2 align-top first:pl-4 last:pr-4";
@@ -10,7 +10,7 @@ export function DataTable({ objects, checks }: { objects: NumberedObject[]; chec
   const columns = [
     "No.",
     "Name",
-    ...attributes.map(readable),
+    ...attributes.map(fieldInWords),
     ...(hasChecks ? ["Your check"] : []),
   ];
   return (
@@ -45,7 +45,7 @@ export function DataTable({ objects, checks }: { objects: NumberedObject[]; chec
               </th>
               {attributes.map((name) => (
                 <td key={name} className={CELL}>
-                  {readable(object.attributes[name] ?? "")}
+                  {valueInWords(object.attributes[name] ?? "")}
                 </td>
               ))}
               {hasChecks && <td className={CELL}>{describeCheck(checks.get(object.id))}</td>}

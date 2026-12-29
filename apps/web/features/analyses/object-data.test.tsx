@@ -19,8 +19,16 @@ const objects = ["ceiling_light", "door", "wall"].map((label, index): NumberedOb
   },
 }));
 
-const open = (checks: Checks = new Map()) =>
-  render(<ObjectData objects={objects} checks={checks} fileName="vie-1" analysisId={ID} />);
+const open = (checks: Checks = new Map(), answerJson: string | null = null) =>
+  render(
+    <ObjectData
+      objects={objects}
+      checks={checks}
+      fileName="vie-1"
+      analysisId={ID}
+      answerJson={answerJson}
+    />,
+  );
 const press = (name: string) => {
   fireEvent.click(screen.getByRole("button", { name }));
 };
@@ -77,4 +85,13 @@ it("shows how other software gets the result, and copies the example", async () 
   await act(() => Promise.resolve());
   expect(writeText).toHaveBeenCalledWith(`curl ${address}`);
   expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+});
+
+it("gives the JSON that a person designed for a template", () => {
+  open(new Map(), '{ "room": "kitchen" }');
+  press("JSON");
+  expect(screen.getByRole("region", { name: "Answer as JSON" }).textContent).toBe(
+    '{ "room": "kitchen" }',
+  );
+  expect(screen.queryByRole("region", { name: "Objects as JSON" })).toBeNull();
 });

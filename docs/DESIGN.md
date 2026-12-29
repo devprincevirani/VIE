@@ -36,7 +36,11 @@ People come to this page to check what the AI found, so everything on it helps t
 - **Right, Wrong and Rename** are what a person says about one object. They never change the answer of the AI, and the page shows the two apart. Until Core stores corrections (M6), they are saved only in this browser: other people and other software do not get them, and the page says so.
 - **Data has three views:** `Table` to read it, `JSON` as other software gets it, and `Use in software` with the address and an example.
 
-**A result of a [template](../VIE-MASTER-SPECIFICATION.md)** has the same page, with one difference: the list shows the answer in the fields of the template, in place of the objects. `Answer` is for people, and `JSON` is exactly what other software gets. A field that marks a place has a button that shows it on the photo. There can be an answer without any object, and then the photo has no boxes.
+**A result of a [template](../VIE-MASTER-SPECIFICATION.md)** looks the same: everything with a place on the photo is an object in the list, with groups, pictures and checks. `features/analyses/read-answer.ts` finds them in an answer of any shape:
+
+- A thing in a list has the name in its first text, such as "window". A group in a field has the name of the field, so `walls` are "Walls" and not "Plaster". When the place comes first and no field is a name, the list gives the name, such as "People".
+- Fields about the whole photo, such as the kind of room, are not in the list. They are in "About the photo", under the picture. Nothing is left out, and `Data` has the JSON exactly as other software gets it.
+- An answer without any place, such as a receipt, has no list of objects. It shows its fields in words, next to the plain photo.
 
 ## History
 

@@ -1,7 +1,7 @@
 import type { AnalysisObject } from "@vie/contracts";
 import { useState } from "react";
 import { Choice } from "../../ui/choice";
-import { CopyAndSave, SaveCsv } from "./copy-and-save";
+import { CopyAndSave, SaveCsv, SaveJson } from "./copy-and-save";
 import { DataTable } from "./data-table";
 import type { NumberedObject } from "./describe-analysis";
 import type { Checks } from "./use-checks";
@@ -20,10 +20,12 @@ interface ObjectDataProps {
   /** For the file, without its ending. */
   fileName: string;
   analysisId: string;
+  /** The answer to a template, exactly as the person designed it. null shows the objects. */
+  answerJson: string | null;
 }
 
 /** The objects for a person, for a file, and for other software. */
-export function ObjectData({ objects, checks, fileName, analysisId }: ObjectDataProps) {
+export function ObjectData({ objects, checks, fileName, analysisId, answerJson }: ObjectDataProps) {
   const [form, setForm] = useState<(typeof FORMS)[number][0]>("table");
   const saveCsv = <SaveCsv objects={objects} checks={checks} fileName={fileName} />;
   return (
@@ -40,13 +42,17 @@ export function ObjectData({ objects, checks, fileName, analysisId }: ObjectData
       {form === "json" && (
         // The answer of the AI itself. What a person checked is not in it.
         <CopyAndSave
-          label="Objects as JSON"
-          json={JSON.stringify(
-            objects.map(({ object }): AnalysisObject => object),
-            null,
-            2,
-          )}
+          label={answerJson === null ? "Objects as JSON" : "Answer as JSON"}
+          json={
+            answerJson ??
+            JSON.stringify(
+              objects.map(({ object }): AnalysisObject => object),
+              null,
+              2,
+            )
+          }
         >
+          {answerJson !== null && <SaveJson json={answerJson} fileName={fileName} />}
           {saveCsv}
         </CopyAndSave>
       )}

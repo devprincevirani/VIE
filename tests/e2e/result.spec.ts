@@ -435,15 +435,16 @@ for (const colorScheme of ["light", "dark"] as const) {
       data: answer,
     });
     await page.goto(`/analyses/${ID}`);
-    await expect(page.getByRole("heading", { name: "The answer is ready" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "2 objects found" })).toBeVisible();
     await expect(page.getByText("Vehicle damage, version 2")).toBeVisible();
 
-    const inWords = page.getByRole("region", { name: "Answer in words" });
+    // What is about the whole photo is under it. The objects look like in every other result.
+    const about = page.getByRole("region", { name: "About the photo" });
     for (const words of ["Vehicle typeCar", "Is drivableNo", "PlateNot visible", "NotesNone"]) {
-      await expect(inWords).toContainText(words);
+      await expect(about).toContainText(words);
     }
     // The numbers follow the answer. For Renovation they follow the names.
-    const door = page.getByRole("button", { name: "1 Show on photo" });
+    const door = page.getByRole("button", { name: /^1\s*Door/ });
     await door.click();
     await expect(door).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('[data-tag="1"]')).toHaveText("1 Door");
@@ -454,6 +455,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expectGoodPage(page);
 
     // The photo stays at the top and the menu at the bottom. Neither covers a button with the focus.
+    await page.getByRole("button", { name: "Data", exact: true }).click();
     const jsonButton = page.getByRole("button", { name: "JSON", exact: true });
     for (const from of [0, 10_000]) {
       await jsonButton.blur();

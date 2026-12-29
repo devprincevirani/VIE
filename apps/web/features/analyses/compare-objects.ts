@@ -1,4 +1,5 @@
 import type { Analysis } from "@vie/contracts";
+import { numberObjects } from "./describe-analysis";
 
 export interface ComparedKind {
   label: string;
@@ -8,9 +9,9 @@ export interface ComparedKind {
 }
 
 /** Every kind of object that one of the results has. The kinds with a difference come first. */
-export function compareObjects(analyses: Pick<Analysis, "images">[]): ComparedKind[] {
-  const found = analyses.map(({ images }) =>
-    images.flatMap(({ objects }) => objects.map(({ label }) => label)),
+export function compareObjects(analyses: Analysis[]): ComparedKind[] {
+  const found = analyses.map((analysis) =>
+    numberObjects(analysis).map(({ object }) => object.label),
   );
   return [...new Set(found.flat())]
     .map((label) => {
