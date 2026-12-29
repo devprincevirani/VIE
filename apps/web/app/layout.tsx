@@ -16,6 +16,8 @@ const atkinson = localFont({
 export const metadata: Metadata = {
   title: "VIE",
   description: "VIE turns photos into structured data that other software can use.",
+  // A VIE on the internet is only for the people who have an account.
+  robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = {

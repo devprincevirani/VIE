@@ -60,14 +60,14 @@ Core checks this for every request, whatever the web app shows. A photo or resul
 ### What the login does not do
 
 - **The link of a photo works without a login.** Core gives it only to people who may see the photo, but whoever has the link can open the photo until it ends. That takes between 60 and 70 minutes. The link for an upload works for 10 minutes.
-- **The description of the API** at `/api/docs` is open to everyone who can reach VIE. It has no photos, results or names in it.
+- **The description of the API** at `/api/docs` opens without a login on your own computer. It has no photos, results or names in it. A VIE with a public address does not have this page.
 - **No keys for other software.** Until API keys are built, other software logs in like a person, with `POST /api/v1/auth/login`, and gets a cookie for 14 days. Give it its own account with the role User.
 - **Someone can lock out another person for 15 minutes,** with 10 wrong passwords for their email address. People who are logged in already do not notice it.
 - **No second step,** such as a code on a phone. A stolen password is enough. This comes in M7.
 - **No list of who did what.** VIE saves who added a photo and who started an analysis, but not who changed a template, an AI or a person. The audit log is not built yet.
 - **An admin knows the first password** that they give to a person, until that person changes it. VIE does not ask for a change.
 - **Browsers share cookies between all ports of `localhost`.** Another program on this computer that shows a page at `localhost` receives the cookie of VIE too. So open only programs that you trust there.
-- **The first start is open.** Until someone makes the account of the admin, everyone who can reach VIE can do it. Make it right after the installation.
+- **The first start is open on your own computer.** Until someone makes the account of the admin, everyone who can open VIE there can do it. Make it right after the installation. A VIE with a public address asks for `CORE_SETUP_PASSWORD` first.
 
 ## Keys of AI platforms
 
@@ -111,11 +111,13 @@ The login does not make VIE ready for customers. Until it is hosted:
 
 [This version](../deployment/RENDER.md) can be opened through the internet, so more applies to it:
 
-- The web app asks for one password, `VIE_PASSWORD`, before every page and every request, also before the login. VIE does not start without a password of at least 16 characters. So a stranger cannot make the first account, and cannot try the passwords of people.
-- Only the signed links of photos work without that password. They end after about an hour and cannot be guessed.
+- Everyone can open the login page and try passwords there. The limits above stop them after 10 wrong ones.
+- A stranger cannot make the first account. It needs `VIE_PASSWORD`, which Core gets as `CORE_SETUP_PASSWORD`. Core does not start with a public address and without a password of at least 16 characters. After the first start it opens nothing.
+- Without a login, only three things work: the status of VIE, the login itself, and the signed links of photos. Those end after about an hour and cannot be guessed.
+- Search engines are asked not to show VIE.
 - Core also answers under the name of that site (`CORE_PUBLIC_HOST`), and under no other one. Other websites are still refused.
 - Only the web app can be reached from outside. The services, PostgreSQL and Redis cannot.
-- Behind it, everyone needs their own account. It is still only for test photos, because the free plan has no backups and online AIs get the photos.
+- It is still only for test photos, because the free plan has no backups and online AIs get the photos.
 
 ## When each protection is built
 

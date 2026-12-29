@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import type {
   ChangePasswordRequest,
@@ -39,6 +40,7 @@ export interface NewLogin {
 export class Accounts {
   readonly #logger = new Logger(Accounts.name);
   readonly #organizationId: string;
+  readonly #setupPassword: string | undefined;
 
   constructor(
     private readonly database: Database,
@@ -46,21 +48,34 @@ export class Accounts {
     private readonly passwords: Passwords,
     private readonly attempts: PasswordAttempts,
     private readonly profiles: Profiles,
-    @Inject(ACCOUNTS_OPTIONS) { organizationId }: AccountsOptions,
+    @Inject(ACCOUNTS_OPTIONS) { organizationId, setupPassword }: AccountsOptions,
   ) {
     this.#organizationId = organizationId;
+    this.#setupPassword = setupPassword;
   }
 
   async whoIs(token: string | undefined): Promise<MeResponse> {
     const signedIn = token ? await this.sessions.find(token) : null;
     if (signedIn) return { state: "logged_in", user: signedIn.user };
-    return { state: (await this.#isSetUp()) ? "logged_out" : "setup_needed" };
+    if (await this.#isSetUp()) return { state: "logged_out" };
+    return { state: "setup_needed", needs_vie_password: this.#setupPassword !== undefined };
   }
 
-  async setUp({ name, email, password }: SetupRequest): Promise<NewLogin> {
+  async setUp(
+    { vie_password, name, email, password }: SetupRequest,
+    { internetAddress }: Browser,
+  ): Promise<NewLogin> {
     const organizationId = this.#organizationId;
     // First, so nobody can keep a VIE busy that has its admin already.
     if (await this.#isSetUp()) throw alreadySetUp();
+    if (this.#setupPassword !== undefined) {
+      const isRight = isSame(vie_password ?? "", this.#setupPassword);
+      // No email address, or a stranger could keep the owner waiting here.
+      const allowed = await this.attempts.check({ email: null, internetAddress }, () =>
+        Promise.resolve(isRight || null),
+      );
+      if (!allowed) throw wrongField("vie_password", "This is not the VIE password.");
+    }
     // On a new VIE this also creates the organization.
     await this.profiles.getActiveVersionId(organizationId);
     const passwordHash = await this.passwords.hash(password);
@@ -116,9 +131,7 @@ export class Accounts {
       this.#findByPassword(email, current_password),
     );
     if (!person) {
-      throw new ProblemException("invalid_request", "Some fields are not valid.", [
-        { path: "current_password", message: "This is not your current password." },
-      ]);
+      throw wrongField("current_password", "This is not your current password.");
     }
     const passwordHash = await this.passwords.hash(new_password);
     return this.database.asOrganization(organizationId, async (tx) => {
@@ -155,6 +168,15 @@ export class Accounts {
 
 const wrongLogin = () =>
   new ProblemException("unauthorized", "The email address or the password is wrong.");
+
+const wrongField = (path: string, message: string) =>
+  new ProblemException("invalid_request", "Some fields are not valid.", [{ path, message }]);
+
+/** Two hashes have the same length, and comparing them always takes the same time. */
+const isSame = (given: string, right: string): boolean => {
+  const [one, other] = [given, right].map((text) => createHash("sha256").update(text).digest());
+  return one !== undefined && other !== undefined && timingSafeEqual(one, other);
+};
 
 const alreadySetUp = () =>
   new ProblemException("conflict", "VIE already has an admin account. Log in instead.");

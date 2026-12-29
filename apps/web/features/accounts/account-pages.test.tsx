@@ -146,6 +146,24 @@ describe("the setup", () => {
     expect(field("Password").autocomplete).toBe("new-password");
   });
 
+  it("asks for the VIE password on the internet, and shows when it is wrong", async () => {
+    core.me = { state: "setup_needed", needs_vie_password: true };
+    const errors = [{ path: "vie_password", message: "This is not the VIE password." }];
+    const detail = "Some fields are not valid.";
+    core.answers["POST /auth/setup"] = refuse(400, "invalid_request", detail, errors);
+    open(<SetupPage />);
+    fillSetup();
+    fill({ "VIE password": "a wrong one" });
+    press("Make the account");
+    await settle();
+    expect(core.bodies).toMatchObject([{ vie_password: "a wrong one", password: PASSWORD }]);
+    expect(errorAt("VIE password")).toBe("This is not the VIE password.");
+    expect(document.activeElement).toBe(field("VIE password"));
+    // The browser must not save it as the password of the new account.
+    expect(field("VIE password")).toMatchObject({ type: "password", autocomplete: "off" });
+    expect(enter).not.toHaveBeenCalled();
+  });
+
   it("asks again who is there when someone else was faster", async () => {
     core.answers["POST /auth/setup"] = refuse(409, "conflict", "There is already an account.");
     open(<SetupPage />);

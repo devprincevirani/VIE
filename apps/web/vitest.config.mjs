@@ -6,6 +6,6 @@ export default defineConfig({
   test: {
     name: "web",
     environment: "jsdom",
-    include: ["{app,features,kit,lib,ui}/**/*.test.{ts,tsx}", "proxy.test.ts"],
+    include: ["{app,features,kit,lib,ui}/**/*.test.{ts,tsx}"],
   },
 });

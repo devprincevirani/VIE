@@ -26,7 +26,9 @@ const password = read("VIE_PASSWORD");
 const publicHost = read("RENDER_EXTERNAL_HOSTNAME");
 const port = process.env.PORT ?? "10000";
 if (password.length < 16) {
-  console.error("VIE_PASSWORD needs 16 characters or more, because everyone can try to guess it.");
+  console.error(
+    "VIE_PASSWORD needs 16 characters or more, because a stranger can try to guess it.",
+  );
   process.exit(1);
 }
 
@@ -119,6 +121,8 @@ const settings = {
     CORE_DATABASE_URL: urlFor("core", "app"),
     CORE_DATABASE_POOL_SIZE: CONNECTIONS_PER_POOL,
     CORE_PUBLIC_HOST: publicHost,
+    // Only for making the account of the admin. After that, everyone has their own password.
+    CORE_SETUP_PASSWORD: password,
     IMAGE_URL: imageUrl,
     AI_URL: aiUrl,
   },
@@ -126,7 +130,9 @@ const settings = {
 // A tenth of a processor core is slow. The web app waits 15 seconds for an answer.
 process.env.TIME_LIMIT_FACTOR = "4";
 // Nothing below needs them, and the web app gets a copy of the rest.
-for (const name of ["VIE_DATABASE_URL", "VIE_SECRET", "REDIS_URL"]) delete process.env[name];
+for (const name of ["VIE_DATABASE_URL", "VIE_SECRET", "REDIS_URL", "VIE_PASSWORD"]) {
+  delete process.env[name];
+}
 
 const { loadSettingsOrExit } = await import("../../packages/service-kit/dist/index.js");
 // Together, all programs would write the name of the first one in every line.
@@ -169,7 +175,7 @@ await warmUp();
 const web = spawn(process.execPath, ["apps/web/server.js"], {
   cwd: `${root}web`,
   stdio: "inherit",
-  env: { ...process.env, PORT: port, HOSTNAME: "0.0.0.0", VIE_PASSWORD: password },
+  env: { ...process.env, PORT: port, HOSTNAME: "0.0.0.0" },
 });
 console.log(`Opening VIE at https://${publicHost}`);
 

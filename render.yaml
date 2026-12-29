@@ -1,5 +1,4 @@
-# VIE on the free plan of Render: a test version for showing VIE. It asks for one password before
-# the login.
+# VIE on the free plan of Render: a test version for showing VIE.
 # How to use it: docs/deployment/RENDER.md
 services:
   - type: web
@@ -14,6 +13,7 @@ services:
     # A change goes live only when a person starts it on render.com.
     autoDeployTrigger: "off"
     envVars:
+      # Whoever makes the account of the admin must know it. VIE asks for it only that once.
       - key: VIE_PASSWORD
         generateValue: true
       # Passwords, photo links and the saved keys of AI platforms depend on it, so never change it.

@@ -42,14 +42,26 @@ export type User = z.infer<typeof userSchema>;
 /** Answer of GET /api/v1/auth/me. Everybody may ask, so the web app knows which page to open. */
 export const meResponseSchema = z.discriminatedUnion("state", [
   /** Nobody has an account yet. The first person makes the account of the admin. */
-  z.object({ state: z.literal("setup_needed") }),
+  z.object({
+    state: z.literal("setup_needed"),
+    /** True for a VIE on the internet, so a stranger cannot make that account first. */
+    needs_vie_password: z.boolean(),
+  }),
   z.object({ state: z.literal("logged_out") }),
   z.object({ state: z.literal("logged_in"), user: userSchema }),
 ]);
 export type MeResponse = z.infer<typeof meResponseSchema>;
 
-/** Body of POST /api/v1/auth/setup. Works only while nobody has an account. Also logs in. */
-export const setupRequestSchema = z.object({ name: personName, email, password: newPassword });
+/**
+ * Body of POST /api/v1/auth/setup. Works only while nobody has an account. Also logs in. When
+ * "needs_vie_password" is true, a wrong or missing one gives an error at "vie_password".
+ */
+export const setupRequestSchema = z.object({
+  vie_password: z.string().max(200, "This is too long.").optional(),
+  name: personName,
+  email,
+  password: newPassword,
+});
 export type SetupRequest = z.infer<typeof setupRequestSchema>;
 
 /** Body of POST /api/v1/auth/login. The answer is the person, and a cookie. */

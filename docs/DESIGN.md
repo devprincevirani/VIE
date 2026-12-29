@@ -60,7 +60,7 @@ People ask four things here, and each has its own place: what is in my photo, wh
 
 ## Login and people
 
-- **The first start and the login show no menu and no name,** because nothing behind them can be opened yet. They have one form and one `solid` button.
+- **The first start and the login show no menu and no name,** because nothing behind them can be opened yet. They have one form and one `solid` button. On the internet, the first start also has the field **VIE password**, above the others.
 - **A wrong password never says which part was wrong.** An error about one field is at that field, and the text that a person typed stays.
 - **After the login a person is where they wanted to be.** The address has it in `next`, and only a path of VIE counts.
 - **The name of the person is a button in the header.** It opens "Change password" and "Log out". The page to change a password is not in the menu.

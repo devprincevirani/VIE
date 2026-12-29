@@ -37,7 +37,8 @@ return 1`;
 
 interface Attempt {
   id: string;
-  emailKey: string;
+  /** null when the password belongs to no person. */
+  emailKey: string | null;
   addressKey: string;
 }
 
@@ -56,12 +57,12 @@ export class PasswordAttempts {
    * check, so many at the same moment cannot pass the limit, and a right one is taken back.
    */
   async check<T>(
-    { email, internetAddress }: { email: string; internetAddress: string | null },
+    { email, internetAddress }: { email: string | null; internetAddress: string | null },
     check: () => Promise<T | null>,
   ): Promise<T | null> {
     const attempt: Attempt = {
       id: randomUUID(),
-      emailKey: this.#emailKey(email),
+      emailKey: email === null ? null : this.#emailKey(email),
       addressKey: this.#key(internetAddress === null ? "everyone" : `address:${internetAddress}`),
     };
     await this.#count(attempt, internetAddress === null ? MAX_SHARED_ATTEMPTS : MAX_ATTEMPTS);
@@ -76,7 +77,7 @@ export class PasswordAttempts {
     if (result !== null) {
       await this.#change(() =>
         Promise.all([
-          this.redis.client.del(attempt.emailKey),
+          attempt.emailKey === null ? null : this.redis.client.del(attempt.emailKey),
           // Only this attempt. With one own account, a person could else guess for ever.
           this.redis.client.zrem(attempt.addressKey, attempt.id),
         ]),
@@ -92,18 +93,12 @@ export class PasswordAttempts {
 
   /** Without Redis nobody can log in, because then nothing would stop a person who guesses. */
   async #count({ id, emailKey, addressKey }: Attempt, addressLimit: number): Promise<void> {
+    const keys = emailKey === null ? [addressKey] : [emailKey, addressKey];
+    // In the order of the keys.
+    const limits = emailKey === null ? [addressLimit] : [MAX_ATTEMPTS, addressLimit];
     let isAllowed: unknown;
     try {
-      isAllowed = await this.redis.client.eval(
-        COUNT,
-        2,
-        emailKey,
-        addressKey,
-        id,
-        WAIT_MS,
-        MAX_ATTEMPTS,
-        addressLimit,
-      );
+      isAllowed = await this.redis.client.eval(COUNT, keys.length, ...keys, id, WAIT_MS, ...limits);
     } catch (error) {
       this.#logger.warn({ err: error }, "Could not count an attempt to log in");
       throw new ProblemException("service_unavailable");
@@ -113,7 +108,12 @@ export class PasswordAttempts {
 
   async #takeBack({ id, emailKey, addressKey }: Attempt): Promise<void> {
     const { client } = this.redis;
-    await this.#change(() => Promise.all([client.zrem(emailKey, id), client.zrem(addressKey, id)]));
+    await this.#change(() =>
+      Promise.all([
+        emailKey === null ? null : client.zrem(emailKey, id),
+        client.zrem(addressKey, id),
+      ]),
+    );
   }
 
   /** An attempt that stays by mistake is on the safe side, and ends after 15 minutes. */

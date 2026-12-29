@@ -105,10 +105,15 @@ function refuse(
   return route.fulfill({ status, contentType: "application/problem+json", json: problem });
 }
 
+function startOf(start: User | "setup_needed" | "logged_out"): MeResponse {
+  if (start === "setup_needed") return { state: start, needs_vie_password: false };
+  return start === "logged_out" ? { state: start } : loggedIn(start);
+}
+
 /** Fakes Core. Change `me` during a test to end the session. What the pages sent is in `sent`. */
 async function fakeCore(page: Page, start: User | "setup_needed" | "logged_out") {
   const core = {
-    me: (typeof start === "string" ? { state: start } : loggedIn(start)) as MeResponse,
+    me: startOf(start),
     people: [ADMIN, BEN, CARLA],
     password: PASSWORD,
     sent: [] as { to: string; body: unknown }[],
@@ -270,6 +275,21 @@ test("starts with the account of the admin, whatever page a person opens", async
       body: { name: "Dora", email: "dora@example.com", password: PASSWORD },
     },
   ]);
+});
+
+test("asks for the VIE password at the first start of a VIE on the internet", async ({ page }) => {
+  const core = await fakeCore(page, "setup_needed");
+  core.me = { state: "setup_needed", needs_vie_password: true };
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+  await field(page, "VIE password").fill("the password of this VIE");
+  await field(page, "Name").fill("Dora");
+  await field(page, "Email address").fill("dora@example.com");
+  await field(page, "Password").fill(PASSWORD);
+  await expectGoodPage(page);
+  await button(page, "Make the account").click();
+  await expect(account(page, { ...ADMIN, name: "Dora" })).toBeVisible();
+  expect(core.sent[0]?.body).toMatchObject({ vie_password: "the password of this VIE" });
 });
 
 test("logs in with only the keyboard, and goes back to the page", async ({ page }) => {

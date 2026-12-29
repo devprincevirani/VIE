@@ -4,7 +4,7 @@ VIE turns photos into structured data that other software can use.
 
 A company sends a photo and says what it wants to know. VIE asks one or more AI models, checks the answer, and returns it in one standard format. People can correct the results, and those corrections show how accurate VIE really is.
 
-> **Status:** M2, the first analysis, is done. You can upload a photo and see what the AI found, on your own computer. You can also make templates, which say what to look for and which JSON you get back. Everyone logs in with their own account, and sees only their own photos. VIE answers only on the computer where it runs. Only the test version on Render can be opened online, and asks for one more password first.
+> **Status:** M2, the first analysis, is done. You can upload a photo and see what the AI found, on your own computer. You can also make templates, which say what to look for and which JSON you get back. Everyone logs in with their own account, and sees only their own photos. VIE answers only on the computer where it runs. Only the test version on Render can be opened online.
 
 ## Example
 

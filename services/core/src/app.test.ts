@@ -392,6 +392,15 @@ describe("settings", () => {
     expect(coreSettingsSchema.safeParse(settings).success).toBe(true);
   });
 
+  it("refuse a public address without a password for the first start", () => {
+    const parse = (more: Record<string, string>) =>
+      coreSettingsSchema.safeParse({ ...valid, CORE_PUBLIC_HOST: "vie.example", ...more });
+    for (const more of [{}, { CORE_SETUP_PASSWORD: "too short" }]) {
+      expect(parse(more).error?.issues.map(({ path }) => path)).toEqual([["CORE_SETUP_PASSWORD"]]);
+    }
+    expect(parse({ CORE_SETUP_PASSWORD: "x".repeat(16) }).success).toBe(true);
+  });
+
   it.each(["CORE_DATABASE_URL", "REDIS_URL"] as const)(
     "name %s when its password has a raw %%, without showing it",
     (name) => {
@@ -482,6 +491,13 @@ describe("documentation", () => {
     expect(page.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await page.text()).toContain("VIE API");
     expect(await (await fetch(`${url}/api/docs-json`)).text()).not.toContain("/health/");
+  });
+
+  it("is not on the internet", async () => {
+    const { url } = await start({ CORE_PUBLIC_HOST: "vie.example" });
+    for (const path of ["/api/docs", "/api/docs/", "/api/docs-json"]) {
+      expect((await fetch(url + path)).status).toBe(404);
+    }
   });
 });
 

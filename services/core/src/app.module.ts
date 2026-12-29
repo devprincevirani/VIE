@@ -34,6 +34,7 @@ export class AppModule {
           organizationId: options.organizationId ?? TEST_ORGANIZATION_ID,
           isPublic: options.CORE_PUBLIC_HOST !== undefined,
           isBehindCloudflare: options.CORE_PUBLIC_HOST?.endsWith(".onrender.com") ?? false,
+          setupPassword: options.CORE_SETUP_PASSWORD,
           prefix: options.prefix ?? "vie",
         }),
         StatusModule,

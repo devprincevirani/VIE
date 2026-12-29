@@ -904,7 +904,7 @@ A row in `model_deployments` is one saved AI (5.3). `encrypted_key` is empty whe
 - `POST` requests that create or charge for something accept an `Idempotency-Key` header, so a repeat within 24 hours does not run twice. Added in M5, together with API keys.
 - Errors follow the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) format, with a stable `code`, a clear message and the request ID.
 - `429` answers say when to try again.
-- The documentation is generated from the same contracts the code uses, at `/api/docs`.
+- The documentation is generated from the same contracts the code uses, at `/api/docs`. A VIE with a public address does not show it.
 
 ## 13.2 Endpoints
 
@@ -1192,9 +1192,10 @@ Every module has the shape in [Code structure](docs/architecture/CODE-STRUCTURE.
 | `IMAGE_STORAGE_DIR` | Folder for photos, only for `disk` |
 | `INTERNAL_AUTH_SECRET`, `IMAGE_LINK_SECRET` | Random values that sign internal calls and file links |
 | `LOCAL_AI_URL` | The server of the two local AIs. Without it, VIE has no local AI |
-| `CORE_PUBLIC_HOST` | The name of a VIE that people open through the internet, only behind `VIE_PASSWORD` |
+| `CORE_PUBLIC_HOST` | The name of a VIE that people open through the internet |
+| `CORE_SETUP_PASSWORD` | What a person must know to make the account of the admin. Needed with `CORE_PUBLIC_HOST` |
 | `TIME_LIMIT_FACTOR` | From 1 to 10. How much longer the services wait for each other on a slow processor. Normally 1 |
-| `VIE_PASSWORD` | The password that the web app then asks for, before the login |
+| `VIE_PASSWORD` | Only on Render: becomes `CORE_SETUP_PASSWORD` |
 | `OLLAMA_URL` | Ollama on this computer |
 | `AI_KEYS_SECRET` | Random value that encrypts the saved keys of AI platforms. Only for the AI service. Never change it, because the saved keys could not be opened. |
 
@@ -1249,7 +1250,7 @@ Each milestone ends with something a person can see and test. Do not start the n
 - An AI can be added and chosen without a code change or a restart, and its key cannot be read in the database, an answer or a log.
 - VIE starts from the shared file on an empty computer, and the file holds no keys, settings or photos.
 
-VIE accepts connections only from the computer it runs on, and has one organization. M2 had no login. It came later, as the first part of [M4](#m4-accounts). The one exception is a free [test version on Render](docs/deployment/RENDER.md), for showing VIE with test photos. It asks for one password before the login, has no local AI, and keeps its photos in PostgreSQL. It does not replace M7.
+VIE accepts connections only from the computer it runs on, and has one organization. M2 had no login. It came later, as the first part of [M4](#m4-accounts). The one exception is a free [test version on Render](docs/deployment/RENDER.md), for showing VIE with test photos. It asks for one more password when the account of the admin is made, has no local AI, and keeps its photos in PostgreSQL. It does not replace M7.
 
 ## New interface, between M2 and M3
 

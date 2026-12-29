@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ANNA, BEN } from "./fake-accounts";
 import { addressFor, decide, safePath } from "./where-to-go";
 
+const SETUP_NEEDED = { state: "setup_needed", needs_vie_password: false } as const;
+
 describe("the address after the login", () => {
   it.each([
     "/",
@@ -56,9 +58,9 @@ describe("what a person gets", () => {
     ["waits until Core says who it is", null, "/", undefined, "wait"],
     ["waits on the login too", null, "/login", undefined, "wait"],
     ["shows the status at once", null, "/status", "without_login", "page"],
-    ["makes the first account", { state: "setup_needed" }, "/", undefined, "go_to_setup"],
-    ["has no login yet", { state: "setup_needed" }, "/login", undefined, "go_to_setup"],
-    ["shows the setup", { state: "setup_needed" }, "/setup", undefined, "page"],
+    ["makes the first account", SETUP_NEEDED, "/", undefined, "go_to_setup"],
+    ["has no login yet", SETUP_NEEDED, "/login", undefined, "go_to_setup"],
+    ["shows the setup", SETUP_NEEDED, "/setup", undefined, "page"],
     ["asks for the login", { state: "logged_out" }, "/analyses", undefined, "go_to_login"],
     ["shows the login", { state: "logged_out" }, "/login", undefined, "page"],
     ["ends the setup", { state: "logged_out" }, "/setup", undefined, "go_to_login"],

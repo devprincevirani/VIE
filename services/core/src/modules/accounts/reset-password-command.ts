@@ -2,7 +2,7 @@ import { Logger } from "@nestjs/common";
 import { loadSettingsOrExit } from "@vie/service-kit";
 import { Database, RedisConnection } from "../../infrastructure/index.js";
 import { TEST_ORGANIZATION_ID } from "../../request-context.js";
-import { coreSettingsSchema } from "../../settings.js";
+import { coreSettingFields } from "../../settings.js";
 import { PasswordAttempts } from "./password-attempts.js";
 import { Passwords } from "./passwords.js";
 import { resetPassword } from "./reset-password.js";
@@ -11,9 +11,7 @@ import { Stopped, Terminal } from "./terminal.js";
 
 // "pnpm --filter @vie/core reset-password" starts this file. In Docker, node can start it directly.
 const settings = loadSettingsOrExit(
-  coreSettingsSchema
-    .pick({ CORE_DATABASE_URL: true, REDIS_URL: true })
-    .partial({ REDIS_URL: true }),
+  coreSettingFields.pick({ CORE_DATABASE_URL: true, REDIS_URL: true }).partial({ REDIS_URL: true }),
 );
 // This talks to a person, in plain words.
 Logger.overrideLogger(false);

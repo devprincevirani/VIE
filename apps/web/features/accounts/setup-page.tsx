@@ -8,12 +8,21 @@ import { AccountForm, NEW_PASSWORD_HINT } from "./account-form";
 
 /** The first start of VIE. PageGate leaves this page as soon as there is an account. */
 export function SetupPage() {
-  const { enter, askAgain } = useAccount();
+  const { me, enter, askAgain } = useAccount();
+  const needsViePassword = me?.state === "setup_needed" && me.needs_vie_password;
   return (
     <Card className="max-w-lg p-5 sm:p-7">
       <AccountForm
         label="Make the admin account"
         fields={{
+          ...(needsViePassword && {
+            vie_password: {
+              label: "VIE password",
+              type: "password",
+              autoComplete: "off",
+              hint: "VIE asks for it only this once, so no stranger can become the admin. On render.com it is VIE_PASSWORD, under Environment.",
+            },
+          }),
           name: { label: "Name", autoComplete: "name" },
           email: { label: "Email address", type: "email", autoComplete: "username" },
           password: {

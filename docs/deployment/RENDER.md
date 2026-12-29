@@ -17,7 +17,8 @@ There is no local AI. Photos go to the online AIs that you add, such as Gemini o
 ## Rules
 
 - **Only test photos.** No customers, no people, no addresses, no documents. Free AI plans may use what they get.
-- **Two doors.** First the browser asks for `VIE_PASSWORD`, which is the same for everyone. Then VIE asks each person to log in with their own account. Give both only to people you trust, because everyone uses your AI limits.
+- **Everyone can open the login page, and only people with an account come in.** Give an account only to people you trust, because everyone uses your AI limits.
+- **`VIE_PASSWORD` is only for the first start.** Whoever makes the account of the admin must know it, so no stranger can be faster than you. After that, VIE never asks for it again.
 - **An admin sees all photos and results.** A user sees only their own.
 
 ## Go live
@@ -30,10 +31,10 @@ You need a GitHub account that can open this project, and a free account on [ren
 4. Look at the list: one web service, one Key Value and one database, all on the plan **Free**. Then click **Deploy Blueprint**.
 5. Wait until the service `noxvie` says **Live**. The first time takes about 10 to 15 minutes.
 6. Open the service `noxvie`, then **Environment**. Copy the value of `VIE_PASSWORD`.
-7. Open the address at the top of the service, such as `noxvie.onrender.com`. Type any user name and the password.
-8. VIE shows **Make the admin account**. Do this right away, because until then everyone with `VIE_PASSWORD` can do it. Use another password than `VIE_PASSWORD`.
+7. Open the address at the top of the service, such as `noxvie.onrender.com`. VIE shows **Make the admin account**.
+8. Paste the value into **VIE password**. Then type your name, your email address and a password of your own. Use another one than `VIE_PASSWORD`.
 9. Open **AI models**, click **Add AI** and add Gemini or Groq with your key.
-10. Open **Users** and add the other people. VIE sends no email, so give each person the address, `VIE_PASSWORD` and their own password yourself.
+10. Open **Users** and add the other people. VIE sends no email, so give each person the address and their password yourself.
 
 Then add a test photo. **Status** in VIE must say that everything is working.
 
@@ -42,9 +43,8 @@ Then add a test photo. **Status** in VIE must say that everything is working.
 | You want to | Do this |
 |---|---|
 | Put a new version live | Open the service `noxvie`, then **Manual Deploy** and **Deploy latest commit**. A change on GitHub never goes live by itself |
-| Change the password that the browser asks for | Change `VIE_PASSWORD` under **Environment**. It needs 16 characters or more. The accounts stay as they are |
 | Give someone a new password | In VIE, open **Users** and press **New password** next to the person |
-| Stop someone from using VIE | In VIE, open **Users** and press **Block**. Change `VIE_PASSWORD` too |
+| Stop someone from using VIE | In VIE, open **Users** and press **Block** |
 | Change the address | Render never changes the address of a service that exists. Change its `name` in `render.yaml`, and Render makes a new service beside the old one. Add your AI keys again, then delete the old service |
 | Keep VIE awake and faster | Change the plan of the service. On December 28, 2026, the smallest paid one cost $7 a month |
 | Keep the data after 30 days | Change the plan of the database. On December 28, 2026, the smallest paid one cost $6 a month |
@@ -55,7 +55,7 @@ Never change `VIE_SECRET`. The saved AI keys cannot be opened without it.
 
 VIE changes its database by itself at the first start of the new version. Nothing is deleted.
 
-- The first page is now **Make the admin account**. Open VIE as soon as the service says **Live**, and make it.
+- The browser does not ask for a password anymore. The first page is now **Make the admin account**, and asks for `VIE_PASSWORD` once.
 - The photos and results that are already there belong to nobody, so only an admin sees them. Templates and AI models stay, and work for everyone.
 
 ## If the only admin forgets the password
@@ -91,7 +91,8 @@ To begin again with an empty one, delete `vie-database`, open the Blueprint and 
 | What you see | What to do |
 |---|---|
 | A page of Render that says VIE is starting | Wait up to 2 minutes. VIE was asleep |
-| The password window of the browser comes back | Copy `VIE_PASSWORD` again from **Environment**, without spaces |
+| "This is not the VIE password" | Copy `VIE_PASSWORD` again from **Environment**, without spaces. After 10 wrong tries, wait 15 minutes |
+| The browser still asks for a user name and a password | This is the version before the login. Put the new one live, as above |
 | VIE says that the email address or the password is wrong | This is your own account, not `VIE_PASSWORD`. Ask an admin for a new password |
 | VIE does not start | Open the service `noxvie`, then **Logs**, and look for the last error |
 | All free services are stopped | The 750 hours or 5 GB of this month are used up. They start again next month |

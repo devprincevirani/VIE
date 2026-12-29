@@ -29,8 +29,9 @@ import { Users } from "./users.js";
 const prefix = `test-accounts-${randomUUID()}`;
 const PASSWORD = "a made-up password 1";
 const NEW_PASSWORD = "a made-up password 2";
+const VIE_PASSWORD = "the made-up password of a whole VIE";
 /** Every password, session value and hash of these tests, to look for in the log and in answers. */
-const secrets = new Set<string>([PASSWORD, NEW_PASSWORD]);
+const secrets = new Set<string>([PASSWORD, NEW_PASSWORD, VIE_PASSWORD]);
 
 const database = new Database(testSettings.CORE_TEST_DATABASE_URL);
 // Owns the tables, so it can add organizations.
@@ -129,7 +130,7 @@ describe("the first start", () => {
 
   it("makes one admin, who is logged in at once", async () => {
     const core = await newVie();
-    expect(await me(core, null)).toEqual({ state: "setup_needed" });
+    expect(await me(core, null)).toEqual({ state: "setup_needed", needs_vie_password: false });
     const request = own();
     const answer = await send(core, "POST", "/auth/setup", { body: request });
     expect(answer.status).toBe(201);
@@ -150,8 +151,38 @@ describe("the first start", () => {
 
   it("also works before anything else made the organization", async () => {
     const core = await newVie({ organizationId: randomUUID() });
-    expect(await me(core, null)).toEqual({ state: "setup_needed" });
+    expect(await me(core, null)).toEqual({ state: "setup_needed", needs_vie_password: false });
     expect((await send(core, "POST", "/auth/setup", { body: own() })).status).toBe(201);
+  });
+
+  it("needs the VIE password when there is one, so no stranger becomes the admin", async () => {
+    const options = {
+      CORE_PUBLIC_HOST: "vie-test.onrender.com",
+      CORE_SETUP_PASSWORD: VIE_PASSWORD,
+    };
+    const core = await newVie(options);
+    expect(await me(core, null)).toEqual({ state: "setup_needed", needs_vie_password: true });
+    const from = (address: string) => ({ headers: { "cf-connecting-ip": address } });
+    const setUp = (vie_password: string | undefined, address: string) =>
+      send(core, "POST", "/auth/setup", { body: { ...own(), vie_password }, ...from(address) });
+
+    const wrong = [undefined, "", PASSWORD, `${VIE_PASSWORD} `, VIE_PASSWORD.toUpperCase()];
+    for (const given of [...wrong, ...wrong]) {
+      const answer = await setUp(given, "203.0.113.1");
+      expect(problemOf(answer)).toMatchObject({
+        status: 400,
+        errors: [{ path: "vie_password", message: "This is not the VIE password." }],
+      });
+      expect(answer.cookie).toBeNull();
+    }
+    // This stranger has to wait now, also with the right one. The owner somewhere else does not.
+    expect((await setUp(VIE_PASSWORD, "203.0.113.1")).status).toBe(429);
+    expect(await me(core, null)).toMatchObject({ state: "setup_needed" });
+    expect((await setUp(VIE_PASSWORD, "203.0.113.2")).status).toBe(201);
+
+    // From now on it opens nothing, and nobody is asked for it.
+    expect(await me(core, null)).toEqual({ state: "logged_out" });
+    expect((await setUp(VIE_PASSWORD, "203.0.113.2")).status).toBe(409);
   });
 
   it("makes only one admin when several people try at the same moment", async () => {

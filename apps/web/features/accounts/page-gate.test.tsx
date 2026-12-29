@@ -100,7 +100,7 @@ describe("opening a page", () => {
   });
 
   it("goes to the setup at the first start", async () => {
-    core.me = { state: "setup_needed" };
+    core.me = { state: "setup_needed", needs_vie_password: false };
     await open("/templates");
     expect(address()).toBe("/setup");
   });

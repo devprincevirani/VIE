@@ -5,6 +5,8 @@ export interface AccountsOptions {
   isPublic: boolean;
   /** True when every request came through Cloudflare, as on Render. See internet-address.ts. */
   isBehindCloudflare: boolean;
+  /** What a person must know to make the account of the admin. Always there when VIE is public. */
+  setupPassword: string | undefined;
   /** Start of every key in Redis. */
   prefix: string;
 }

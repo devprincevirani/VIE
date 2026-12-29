@@ -28,7 +28,8 @@ export async function createApp(options: AppOptions): Promise<NestExpressApplica
   app.useGlobalPipes(createValidationPipe());
   // Together they guard every address, in this order.
   app.useGlobalGuards(new KnownAddressGuard(options.CORE_PUBLIC_HOST), app.get(SignInGuard));
-  setUpDocs(app);
+  // On the internet, only people who are logged in may learn something from Core.
+  if (options.CORE_PUBLIC_HOST === undefined) setUpDocs(app);
   return app;
 }
 

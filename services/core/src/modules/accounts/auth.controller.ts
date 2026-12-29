@@ -55,7 +55,8 @@ export class AuthController {
   @Header("Cache-Control", "no-store")
   @ApiOperation({
     summary: "Make the first account",
-    description: "Works only while VIE has no accounts. This person is an admin, and is logged in.",
+    description:
+      "Works only while VIE has no accounts. This person is an admin, and is logged in. A VIE on the internet also asks for its own password.",
   })
   @ApiCreatedResponse({
     description: "The admin, and a cookie for the login.",
@@ -63,9 +64,10 @@ export class AuthController {
   })
   async setUp(
     @Body({ schema: setupRequestSchema }) body: SetupRequest,
+    @Req() request: IncomingMessage,
     @Res({ passthrough: true }) response: ServerResponse,
   ): Promise<User> {
-    const { user, token } = await this.accounts.setUp(body);
+    const { user, token } = await this.accounts.setUp(body, this.#browserOf(request));
     this.cookie.write(response, token);
     return user;
   }
