@@ -105,12 +105,7 @@ export function ObjectDetails({
           <h2 className="flex items-center gap-2.5 text-lead leading-tight font-bold wrap-anywhere lg:text-title">
             {current && chosen.length === 1 && (
               <>
-                <span
-                  className="min-w-7 shrink-0 rounded-code px-1.5 text-center text-base text-[#000] tabular-nums"
-                  style={{ backgroundColor: current.color }}
-                >
-                  {current.number}
-                </span>{" "}
+                <ObjectNumber item={current} />{" "}
               </>
             )}
             <span className="min-w-0">
@@ -262,7 +257,20 @@ export function CheckHint({ className = "" }: { className?: string }) {
   );
 }
 
-function Attributes({
+/** In the color of its marks on the photo. */
+export function ObjectNumber({ item: { number, color } }: { item: NumberedObject }) {
+  return (
+    <span
+      className="min-w-7 shrink-0 rounded-code px-1.5 text-center text-base text-[#000] tabular-nums"
+      style={{ backgroundColor: color }}
+    >
+      {number}
+    </span>
+  );
+}
+
+/** Every value of one object with its name. */
+export function Attributes({
   item: { object },
   objects,
 }: {

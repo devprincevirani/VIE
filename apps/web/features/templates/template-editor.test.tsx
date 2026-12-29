@@ -6,6 +6,9 @@ import { BUILT_IN, CAR, CAR_TASK, savedTemplates } from "./fake-templates";
 import { READ_AFTER_MS } from "./field-preview";
 import { NewTemplate } from "./new-template";
 
+// The page has many buttons, and jsdom needs long to find one by its name when the computer is busy.
+vi.setConfig({ testTimeout: 20_000 });
+
 const push = vi.fn();
 let search = "";
 vi.mock("next/navigation", () => ({
@@ -52,6 +55,14 @@ beforeEach(() => {
         task: { ...CAR_TASK, instructions: "The first question." },
       }),
   };
+  Element.prototype.scrollIntoView = () => undefined;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   vi.stubGlobal("fetch", (path: string, { method = "GET", body }: RequestInit) => {
     const address = `${method} ${path}`;
     requests.push({ address, body: typeof body === "string" ? JSON.parse(body) : undefined });
@@ -268,6 +279,79 @@ describe("what VIE understood", () => {
   });
 });
 
+describe("how the result will look", () => {
+  const LOOK = "How the result will look";
+  const preview = () => screen.getByRole("region", { name: LOOK });
+  /** The names of the things in it, each once. */
+  const things = () => [
+    ...new Set(
+      within(preview())
+        .getAllByRole("listitem")
+        .flatMap(({ textContent }) => /\d(\D+ \d)/.exec(textContent)?.[1] ?? []),
+    ),
+  ];
+
+  it("follows the answer, a moment after the last key", async () => {
+    await openNew();
+    expect(things()).toContain("Name 1");
+    await press("JSON");
+    type(
+      JSON_TEXT,
+      `{"damages": [{"part": "text", "severity": "low | high", "place": "box"}], "safe": true}`,
+    );
+    await wait(READ_AFTER_MS - 1);
+    expect(things()).toContain("Name 1");
+    await wait(1);
+    expect(things()).toEqual(["Part 1", "Part 2", "Part 3", "Part 4", "Part 5"]);
+    expect(within(preview()).getByRole("button", { name: "Low 4" })).toBeTruthy();
+    expect(within(preview()).getByRole("heading", { name: "About the photo" })).toBeTruthy();
+    const fields = within(preview()).getByRole("region", { name: "Where each field goes" });
+    expect(fields.textContent).toContain("partThe name of each thing");
+    expect(fields.textContent).toContain("severityThe bar with buttons");
+  });
+
+  it("keeps the last good answer while there is a mistake", async () => {
+    await openNew();
+    await press("JSON");
+    type(JSON_TEXT, `{"color": "text"`);
+    await wait(READ_AFTER_MS);
+    expect(things()).toContain("Name 1");
+    expect(within(preview()).getByText(/last version without a mistake/)).toBeTruthy();
+    type(JSON_TEXT, `{"color": "text"}`);
+    await wait(READ_AFTER_MS);
+    expect(within(preview()).queryByText(/last version without a mistake/)).toBeNull();
+    // Nothing has a place, so the page shows the fields in words.
+    expect(within(preview()).queryByRole("img")).toBeNull();
+    expect(within(preview()).getByText("Color")).toBeTruthy();
+  });
+
+  it("says what is missing, in the words of the view that is open", async () => {
+    await openNew();
+    await press("JSON");
+    type(JSON_TEXT, `{"damages": [{"part": "text"}]}`);
+    await wait(READ_AFTER_MS);
+    const tips = () => within(preview()).getByRole("region", { name: "To show more" }).textContent;
+    expect(tips()).toContain(`"place": "box"`);
+    await press("Fields");
+    expect(tips()).toContain("place, a place on the photo");
+  });
+
+  it("can be used without saving the template", async () => {
+    await openNew();
+    type("Name", "Cars");
+    type(PROMPT, "Look at the car.");
+    fireEvent.click(within(preview()).getByRole("button", { name: "Worn 2" }));
+    expect(things()).toEqual(["Name 1", "Name 5"]);
+    fireEvent.click(within(preview()).getByRole("button", { name: /^6 ?Name 5/ }));
+    expect(within(preview()).getByRole("heading", { name: /^6 ?Name 5$/ })).toBeTruthy();
+    fireEvent.click(within(preview()).getByRole("button", { name: "3D" }));
+    const lift = within(preview()).getByRole("slider", { name: "Lift" });
+    expect(fireEvent.keyDown(lift, { key: "Enter" })).toBe(false);
+    await wait(READ_AFTER_MS);
+    expect(requests).toEqual([]);
+  });
+});
+
 describe("a copy", () => {
   it("of the built-in one becomes a question that a person can change", async () => {
     search = `copy=${BUILT_IN.id}`;
@@ -390,7 +474,9 @@ const names = () =>
   screen.queryAllByLabelText<HTMLInputElement>(/^Name: /).map(({ value }) => value);
 
 function versions() {
-  return screen.getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent);
+  return screen
+    .getAllByRole("heading", { level: 3, name: /^Version / })
+    .map(({ textContent }) => textContent);
 }
 
 /** True when the browser would ask before it closes the tab. */

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { Icon } from "../../ui/icon";
 import { pointing } from "./annotated-photo";
 import { fieldInWords, nameInWords, type NumberedObject, readable } from "./describe-analysis";
-import { arrangeGroups, isNumber } from "./filter-objects";
+import { arrangeGroups, valueOnCard } from "./filter-objects";
 import { cutPicture, type Photo } from "./object-picture";
 import { type Check, type Checks, nameOf } from "./use-checks";
 import { ValueInWords } from "./value-in-words";
@@ -22,6 +22,8 @@ interface ObjectCardsProps {
   onPoint: (number: number | null) => void;
   /** null when there is no photo to show an object on. The cards are then only for reading. */
   onSelect: ((numbers: readonly number[]) => void) | null;
+  /** The page moves to the card of what a person chose somewhere else. */
+  follows?: boolean;
 }
 
 /** The width of a picture divided by its height. */
@@ -41,8 +43,8 @@ const FEW: Record<number, string> = {
  * A picture of every object. Two or more with the same name are a group, and its title chooses all of
  * them. Everything that is there only once comes after the groups.
  */
-export function ObjectCards({ objects, ...props }: ObjectCardsProps) {
-  const list = useChosenCard(props.selected);
+export function ObjectCards({ objects, follows = true, ...props }: ObjectCardsProps) {
+  const list = useChosenCard(props.selected, follows);
   const { groups, singles } = arrangeGroups(objects, props.checks);
   return (
     // A tablet has space for two groups next to each other.
@@ -82,7 +84,7 @@ const TITLE = "flex min-h-11 items-center justify-between gap-3 font-semibold wr
 function Group({
   group,
   ...props
-}: Omit<ObjectCardsProps, "objects"> & {
+}: Omit<ObjectCardsProps, "objects" | "follows"> & {
   group: NumberedObject[];
 }) {
   const [first] = group;
@@ -141,7 +143,7 @@ function ObjectCard({
   pointed,
   onPoint,
   onSelect,
-}: Omit<ObjectCardsProps, "objects"> & { item: NumberedObject; shape: number }) {
+}: Omit<ObjectCardsProps, "objects" | "follows"> & { item: NumberedObject; shape: number }) {
   const { number, color, object } = item;
   const check = checks.get(object.id);
   const name = nameOf(object, checks);
@@ -233,8 +235,7 @@ function Values({
       </span>
     ));
   }
-  const words = all.filter(([, value]) => !isNumber(value));
-  const [shown] = words.toSorted(([a], [b]) => Number(b === main) - Number(a === main));
+  const shown = valueOnCard(attributes, main);
   if (!shown) return null;
   return (
     <span className="line-clamp-2 text-small">
@@ -257,13 +258,13 @@ function Verdict({ check: { verdict } }: { check: Check }) {
 }
 
 /** What a person chooses on the photo, or with the arrows, also comes into view here. */
-function useChosenCard(selected: readonly number[]) {
+function useChosenCard(selected: readonly number[], follows: boolean) {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (selected.length === 0) return;
+    if (!follows || selected.length === 0) return;
     const card = list.current?.querySelector(`[data-row="${selected[0]}"]`);
     const isStill = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     card?.scrollIntoView({ block: "nearest", behavior: isStill ? "auto" : "smooth" });
-  }, [selected]);
+  }, [selected, follows]);
   return list;
 }

@@ -59,6 +59,8 @@ interface AnnotatedPhotoProps {
   /** What a person said about the objects. */
   checks: Checks;
   onSelect: (numbers: readonly number[]) => void;
+  /** What the picture is, for screen readers. */
+  alt?: string;
 }
 
 /**
@@ -76,6 +78,7 @@ export function AnnotatedPhoto({
   isShown,
   checks,
   onSelect,
+  alt = "The analyzed photo",
 }: AnnotatedPhotoProps) {
   const [chosenView, chooseView] = usePhotoView();
   const [lift, setLift] = useState(1);
@@ -152,6 +155,7 @@ export function AnnotatedPhoto({
             onPoint={onPoint}
             checks={checks}
             onSelect={onSelect}
+            alt={alt}
             onBroken={() => {
               setIsBroken(true);
             }}
@@ -209,6 +213,7 @@ interface SceneProps extends Omit<AnnotatedPhotoProps, "image" | "isWaiting" | "
   canChoose: (item: NumberedObject) => boolean;
   nameIn: (item: NumberedObject) => string;
   sizes: Sizes;
+  alt: string;
   onBroken: () => void;
 }
 
@@ -228,6 +233,7 @@ function Scene({
   onPoint,
   checks,
   onSelect,
+  alt,
   onBroken,
 }: SceneProps) {
   const isChosen = ({ number }: NumberedObject) => selected.includes(number);
@@ -258,7 +264,7 @@ function Scene({
         {/* eslint-disable-next-line @next/next/no-img-element -- The Image service already made this copy, and its link expires. */}
         <img
           src={address}
-          alt="The analyzed photo"
+          alt={alt}
           draggable={false}
           className={`size-full transition-[filter] duration-500 ${is3d && objects.length > 0 ? (raised ? "brightness-85 grayscale-70" : "brightness-60 grayscale-90") : ""}`}
           onError={onBroken}

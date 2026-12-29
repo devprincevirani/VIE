@@ -26,6 +26,7 @@ import { ExampleHelp } from "./example-help";
 import { FieldEditor } from "./field-editor";
 import { FieldPreview } from "./field-preview";
 import { writeExample } from "./read-structure";
+import { ResultPreview } from "./result-preview";
 
 const PROMPT_EXAMPLE =
   "Example: Look at the car in this photo. List every damaged part, how bad the damage is, and where it is.";
@@ -218,6 +219,8 @@ export function TemplateEditor({ start, id, onSaved, onUnsaved }: TemplateEditor
       </Card>
 
       <AnswerCard answer={answer} read={read} error={errors.answer} onChange={changeAnswer} />
+
+      <ResultPreview shape={read.shape} view={answer.view} />
 
       <div>
         <div role="alert">

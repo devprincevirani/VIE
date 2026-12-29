@@ -64,6 +64,15 @@ export function findMainFilters(objects: AnalysisObject[]): ReturnType<typeof fi
   return main.length > 1 ? main : [];
 }
 
+/** The value on a card: the one of the bar, or the first one in words. A number alone says too little. */
+export function valueOnCard(
+  attributes: AnalysisObject["attributes"],
+  main: string | undefined,
+): [name: string, value: string] | undefined {
+  const words = Object.entries(attributes).filter(([, value]) => !isNumber(value));
+  return words.find(([name]) => name === main) ?? words[0];
+}
+
 /** Objects with the same name together. A group is where its first object is. */
 export const groupByName = (objects: NumberedObject[], checks: Checks): NumberedObject[][] => [
   ...Map.groupBy(objects, ({ object }) => sameNameKey(nameOf(object, checks))).values(),

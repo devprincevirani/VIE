@@ -58,7 +58,7 @@ export interface NumberedObject {
  * Objects with the same name stand together in the list, and get numbers in that order. The names go
  * by the alphabet. In an answer that a person designed, they keep the order of the answer.
  */
-export function numberObjects(analysis: Analysis): NumberedObject[] {
+export function numberObjects(analysis: Pick<Analysis, "data" | "images">): NumberedObject[] {
   const objects =
     analysis.data === null
       ? analysis.images

@@ -107,6 +107,19 @@ const TASK: CreateRecognitionProfileRequest["task"] = {
     ],
   },
 };
+/** The things have no name of their own, so there is also a tip. */
+const EVERY_KIND = `{
+  "summary": "one sentence",
+  "numberOfThingsThatAreVisibleInThisPhoto": 3,
+  "things": [{
+    "paint": { "color": "hex code", "finish": "matt | gloss" },
+    "isDamaged": "yes/no",
+    "confidence": "number: from 0 to 1",
+    "materials": ["text"],
+    "place": "box"
+  }],
+  "spots": ["box"]
+}`;
 /** The comma after the first field is missing. */
 const BROKEN = `{
   "color": "text"
@@ -267,6 +280,43 @@ test("makes a template from a pasted example, and tries it on a photo", async ({
   expect(core.sent).toEqual([{ name: "My cars", description: "", task: TASK }]);
 });
 
+test("shows how the result will look, with the keyboard and without saving", async ({ page }) => {
+  const core = await fakeCore(page);
+  await page.goto("/templates/new");
+  await page.getByLabel("Name", { exact: true }).fill("My cars");
+  await page.getByLabel("What should the AI do?").fill(TASK.instructions);
+  await openView(page, "JSON");
+  await exampleField(page).fill(EXAMPLE);
+
+  const look = page.getByRole("region", { name: "How the result will look" });
+  await expect(look.getByRole("button", { name: /^1 ?Part 1/ })).toBeVisible();
+  await expect(look.getByRole("img", { name: "A drawing in place of a photo" })).toBeVisible();
+  await expect(look.locator("[data-box]")).toHaveCount(6);
+  const fields = look.getByRole("region", { name: "Where each field goes" });
+  await expect(fields).toContainText("The marks on the photo");
+  await expect(look.getByRole("region", { name: "To show more" })).toHaveCount(0);
+
+  // The buttons work as on the page of a result.
+  await look.getByRole("button", { name: "High 2" }).press("Enter");
+  await expect(look.getByRole("button", { name: /Part \d/ })).toHaveCount(2);
+  await look.getByRole("button", { name: /^5 ?Part 4/ }).press("Enter");
+  const title = look.getByRole("heading", { name: /^5 ?Part 4$/ });
+  await expect(title).toBeInViewport();
+  await look.getByRole("button", { name: "Clear the filter" }).press("Enter");
+  await look.getByRole("button", { name: "3D" }).press("Enter");
+  await expect(look.getByRole("group", { name: /^Photo in 3D/ })).toBeVisible();
+
+  // A mistake does not take the example away.
+  await exampleField(page).fill(BROKEN);
+  await expect(look).toContainText("This is the last version without a mistake.");
+  await expect(look.locator("[data-box]")).toHaveCount(6);
+  await exampleField(page).fill('{ "shop": "text", "total": "number" }');
+  await expect(look.locator("[data-box]")).toHaveCount(0);
+  await expect(look).toContainText('"place": "box"');
+  await expectAddress(page, "/templates/new");
+  expect(core.sent).toEqual([]);
+});
+
 test("makes a template from fields, with only the keyboard", async ({ page }) => {
   const core = await fakeCore(page);
   await page.goto("/templates/new");
@@ -357,6 +407,19 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Add field to objects" }).click();
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByText("A field needs a name.")).toBeVisible();
+      await expectGoodAtEverySize(page);
+    });
+
+    test("a new template with every kind of field in the example of its result", async ({
+      page,
+    }) => {
+      await fakeCore(page);
+      await page.goto("/templates/new");
+      await openView(page, "JSON");
+      await exampleField(page).fill(EVERY_KIND);
+      const look = page.getByRole("region", { name: "How the result will look" });
+      await expect(look.getByRole("region", { name: "To show more" })).toBeVisible();
+      await expect(look.getByRole("button", { name: /^7 ?Spots/ })).toBeVisible();
       await expectGoodAtEverySize(page);
     });
 

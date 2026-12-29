@@ -45,6 +45,14 @@ People ask four things here, and each has its own place: what is in my photo, wh
 - Fields about the whole photo, such as the kind of room, are not in the list. They are in "About the photo", next to the picture, and a short first one is also under the title. Nothing is left out, and `Data` has the JSON exactly as other software gets it.
 - An answer without any place, such as a receipt, has no list of objects. It shows its fields in words, next to the plain photo.
 
+**The page of a template shows such a result before there is a photo,** so a person sees what their fields will look like while they write them.
+
+- It is made of the same parts as the real page: `readAnswer`, `AnnotatedPhoto`, `ResultSummary`, `ObjectCards` and `Attributes`. Do not draw them again for it. What looks wrong there is also wrong in a result.
+- `features/templates/sample-result.ts` makes up the values, and `sample-picture.ts` draws forms in place of a photo. Both know nothing about the subject of the template, so a thing is "Name 1" and not "Sofa". The page says that the values are made up.
+- "Where each field goes" is not a second list of rules. `where-fields-go.ts` gives the functions of the result page an answer in which every field has its own value, and looks where each value is afterwards.
+- "To show more" is only there when something is missing, such as a place for each thing. It says which field to add, in the words of the view that is open: `Fields` or `JSON`.
+- Right, Wrong and Rename are not in it, because there is nothing to check yet.
+
 ## History
 
 - One card stands for one photo on one day, also when several AIs or templates looked at it. The card shows each result, and names the template unless it is Renovation.
