@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { Button } from "../../ui/button";
 import { INPUT } from "../../ui/form-field";
-import { type NumberedObject, readable } from "./describe-analysis";
+import { type NumberedObject, readable, sameNameKey } from "./describe-analysis";
 import { groupByName } from "./filter-objects";
 import { type Check, type Checks, nameOf, toLabel } from "./use-checks";
 
@@ -55,16 +55,18 @@ export function CheckBar({
     onSelect(group.map(({ number }) => number));
   };
   const answer = (check: Check) => {
+    const isName = ({ object }: NumberedObject) =>
+      check.label !== undefined && sameNameKey(check.label) === sameNameKey(object.label);
     const isSame = asked.every(({ object }) => {
       const before = checks.get(object.id);
       return before?.verdict === check.verdict && before.label === check.label;
     });
     setRenaming(null);
-    for (const { object } of asked) {
+    for (const item of asked) {
       // A second press takes the answer back, and so does the name that the AI used.
-      onCheck(object.id, isSame || check.label === object.label ? null : check);
+      onCheck(item.object.id, isSame || isName(item) ? null : check);
     }
-    if (!isSame && asked.some(({ object }) => check.label !== object.label)) goOn();
+    if (!isSame && asked.some((item) => !isName(item))) goOn();
   };
 
   const allAre = (test: (check: Check | undefined) => boolean) =>

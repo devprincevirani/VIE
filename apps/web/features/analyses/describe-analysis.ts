@@ -1,5 +1,6 @@
 import type { Analysis, AnalysisObject, Image } from "@vie/contracts";
 import { MARK_COLORS, pickColors } from "./pick-colors";
+import { readAnswer } from "./read-answer";
 
 /**
  * "ceiling_light" and "ceilingLight" become "Ceiling light". Words with spaces are readable already. A
@@ -18,6 +19,21 @@ const splitCamelCase = (name: string): string =>
     .map((word) => (/^\p{Lu}\p{Ll}/u.test(word) ? word.toLowerCase() : word))
     .join(" ");
 
+/** A value of an attribute. All of them are text, also the ones that mean yes or no. */
+export function valueInWords(value: string): string {
+  if (value === "true") return "Yes";
+  if (value === "false") return "No";
+  const words = readable(value);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** A field inside another one, such as "paint.main_color", becomes "Paint, main color". */
+export const fieldInWords = (name: string): string =>
+  name
+    .split(".")
+    .map((part, index) => (index === 0 ? readable(part) : readable(part).toLowerCase()))
+    .join(", ");
+
 export interface NumberedObject {
   /** Shown on the photo and in the list, to connect the two. */
   number: number;
@@ -27,15 +43,18 @@ export interface NumberedObject {
 }
 
 /**
- * Objects with the same name stand together in the list, and get numbers in that order. In an
- * answer that a person designed, the numbers follow the answer instead.
+ * Objects with the same name stand together in the list, and get numbers in that order. The names go
+ * by the alphabet. In an answer that a person designed, they keep the order of the answer.
  */
 export function numberObjects(analysis: Analysis): NumberedObject[] {
-  const found = analysis.images.flatMap(({ objects }) => objects);
   const objects =
     analysis.data === null
-      ? found.toSorted((a, b) => a.label.localeCompare(b.label) || a.box.x - b.box.x)
-      : found;
+      ? analysis.images
+          .flatMap((image) => image.objects)
+          .toSorted((a, b) => a.label.localeCompare(b.label) || a.box.x - b.box.x)
+      : [
+          ...Map.groupBy(readAnswer(analysis).objects, ({ label }) => sameNameKey(label)).values(),
+        ].flat();
   const colors = pickColors(objects.map(({ box }) => box));
   return objects.map((object, index) => ({
     number: index + 1,
@@ -43,6 +62,9 @@ export function numberObjects(analysis: Analysis): NumberedObject[] {
     object,
   }));
 }
+
+/** "Coffee table" and "coffee_table" are one name. */
+export const sameNameKey = (name: string): string => readable(name).toLowerCase();
 
 export interface Heading {
   title: string;
@@ -71,14 +93,14 @@ export function describeAnalysis(analysis: Analysis, image: Image | null): Headi
             : `${analysis.ai_name} usually needs a few seconds.`,
       };
     case "completed": {
-      if (analysis.data !== null) {
+      const count = analysis.images.reduce((sum, { objects }) => sum + objects.length, 0);
+      if (analysis.data !== null && count === 0) {
         return {
           tone: "ok",
           title: "The answer is ready",
           detail: "AI can be wrong. Check the answer before you rely on it.",
         };
       }
-      const count = analysis.images.reduce((sum, { objects }) => sum + objects.length, 0);
       if (count === 0) {
         return {
           tone: "idle",

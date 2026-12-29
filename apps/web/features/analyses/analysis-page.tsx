@@ -11,6 +11,7 @@ import { isBuiltIn } from "../ai-models/describe-ai";
 import { useAiModels, useRepeat } from "../ai-models/use-ai-models";
 import { AnnotatedPhoto } from "./annotated-photo";
 import { AnswerPanel } from "./answer-panel";
+import { AnswerView } from "./answer-view";
 import { createAnalysis } from "./create-analysis";
 import { DeletePhoto } from "./delete-photo";
 import {
@@ -22,9 +23,9 @@ import {
   secondsBetween,
 } from "./describe-analysis";
 import { type AttributeFilter, matches } from "./filter-objects";
-import { findPlaces } from "./find-places";
 import { type AnalysisView, followAnalysis } from "./follow-analysis";
 import { ObjectPanel } from "./object-panel";
+import { readAnswer } from "./read-answer";
 import { useChecks } from "./use-checks";
 import { WaitingSteps } from "./waiting-steps";
 
@@ -56,9 +57,11 @@ export function AnalysisPage({ id }: { id: string }) {
   const isWaiting = analysis !== null && !isFinished(analysis);
   const photo = image?.status === "ready" ? image : null;
   const data = analysis?.data ?? null;
+  /** The list has only what has a place on the photo. */
+  const aboutPhoto = analysis && hasObjects ? readAnswer(analysis).rest : null;
   const hasPanel = hasObjects || isWaiting || data !== null;
 
-  /** The photo and an answer show one object as chosen. Only the list of objects has groups. */
+  /** The photo shows one object with its name. A group only shows its boxes. */
   const chosen = selected.length === 1 ? (selected[0] ?? null) : null;
   const choose = (number: number | null) => {
     setSelected(number === null ? [] : [number]);
@@ -132,19 +135,15 @@ export function AnalysisPage({ id }: { id: string }) {
               </div>
             )}
             {isWaiting && <WaitingSteps analysis={analysis} isPhotoReady={photo !== null} />}
-            {analysis && data !== null && (
+            {data !== null && !hasObjects && (
               <AnswerPanel
                 data={data}
-                objects={objects}
-                places={findPlaces(analysis, objects)}
-                selected={chosen}
-                onSelect={photoDeleted ? null : choose}
                 fileName={`vie-${id}`}
                 // As high as the photo next to it, and never lower than a few lines.
                 className={photoDeleted ? "" : "lg:h-0 lg:min-h-[max(100%,24rem)]"}
               />
             )}
-            {hasObjects && data === null && (
+            {analysis && hasObjects && (
               <ObjectPanel
                 objects={objects}
                 photo={
@@ -160,11 +159,20 @@ export function AnalysisPage({ id }: { id: string }) {
                 onFilter={showOnly}
                 fileName={`vie-${id}`}
                 analysisId={id}
-                // As high as the photo next to it. A longer list scrolls by itself.
-                className={photoDeleted ? "" : "lg:h-0 lg:min-h-full"}
+                answer={data}
+                // As high as the photo next to it, and never lower than a few lines.
+                className={photoDeleted ? "" : "lg:h-0 lg:min-h-[max(100%,28rem)]"}
               />
             )}
           </div>
+          {aboutPhoto && (
+            <section aria-labelledby="about" className="max-w-prose space-y-2 pt-5">
+              <h2 id="about" className="text-title font-bold">
+                About the photo
+              </h2>
+              <AnswerView data={aboutPhoto} />
+            </section>
+          )}
           {analysis && !isWaiting && (
             <div className="pt-5">
               <Facts facts={factsOf(analysis)} />

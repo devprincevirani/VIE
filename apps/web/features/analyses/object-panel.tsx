@@ -1,9 +1,10 @@
+import type { AnswerData } from "@vie/contracts";
 import { useState } from "react";
 import { Card } from "../../ui/card";
 import { Choice } from "../../ui/choice";
 import { CheckBar } from "./check-bar";
-import { type NumberedObject, readable } from "./describe-analysis";
-import { type AttributeFilter, findFilters, matches } from "./filter-objects";
+import { fieldInWords, type NumberedObject, valueInWords } from "./describe-analysis";
+import { type AttributeFilter, findUsefulFilters, matches } from "./filter-objects";
 import { ObjectData } from "./object-data";
 import { ObjectList } from "./object-list";
 import type { Photo } from "./object-picture";
@@ -29,6 +30,8 @@ interface ObjectPanelProps {
   onFilter: (filter: AttributeFilter | null) => void;
   fileName: string;
   analysisId: string;
+  /** The answer to a template. null for Renovation, which only finds objects. */
+  answer: AnswerData | null;
   className?: string;
 }
 
@@ -44,6 +47,7 @@ export function ObjectPanel({
   onFilter,
   fileName,
   analysisId,
+  answer,
   className = "",
 }: ObjectPanelProps) {
   const [part, setPart] = useState<(typeof PARTS)[number][0]>("objects");
@@ -91,6 +95,7 @@ export function ObjectPanel({
             checks={checks}
             fileName={fileName}
             analysisId={analysisId}
+            answerJson={answer && JSON.stringify(answer, null, 2)}
           />
         )}
       </Card>
@@ -103,7 +108,7 @@ function Filters({
   filter,
   onFilter,
 }: Pick<ObjectPanelProps, "objects" | "filter" | "onFilter">) {
-  const filters = findFilters(objects.map(({ object }) => object));
+  const filters = findUsefulFilters(objects.map(({ object }) => object));
   if (filters.length === 0) return null;
   // With one attribute its name says nothing new. With more, "Good" alone is not clear.
   const isClear = new Set(filters.map(({ name }) => name)).size === 1;
@@ -125,8 +130,8 @@ function Filters({
             onFilter({ name, value });
           }}
         >
-          <span className={isClear ? "sr-only" : "font-normal"}>{readable(name)}: </span>
-          {readable(value)} {count}
+          <span className={isClear ? "sr-only" : "font-normal"}>{fieldInWords(name)}: </span>
+          {valueInWords(value)} {count}
         </FilterButton>
       ))}
     </div>

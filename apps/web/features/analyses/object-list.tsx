@@ -1,5 +1,5 @@
 import { Icon } from "../../ui/icon";
-import { type NumberedObject, readable } from "./describe-analysis";
+import { fieldInWords, type NumberedObject, readable, valueInWords } from "./describe-analysis";
 import { groupByName } from "./filter-objects";
 import { ObjectPicture, type Photo } from "./object-picture";
 import { type Checks, nameOf } from "./use-checks";
@@ -17,10 +17,13 @@ interface ObjectListProps {
 
 /** Two or more objects with the same name are a group. Its title chooses all of them. */
 export function ObjectList({ objects, ...props }: ObjectListProps) {
+  // One attribute is clear without its name, such as "Good". With more, nobody knows which is which.
+  const hasNames =
+    new Set(objects.flatMap(({ object }) => Object.keys(object.attributes))).size > 1;
   return (
     <div className="divide-y divide-line">
       {groupByName(objects, props.checks).map((group) => (
-        <Group key={group[0]?.number} group={group} {...props} />
+        <Group key={group[0]?.number} group={group} hasNames={hasNames} {...props} />
       ))}
     </div>
   );
@@ -32,7 +35,8 @@ function Group({
   checks,
   selected,
   onSelect,
-}: Omit<ObjectListProps, "objects"> & { group: NumberedObject[] }) {
+  hasNames,
+}: Omit<ObjectListProps, "objects"> & { group: NumberedObject[]; hasNames: boolean }) {
   const [first] = group;
   if (!first) return null;
   const isGroup = group.length > 1;
@@ -57,11 +61,11 @@ function Group({
                 }}
                 className={`${ROW} ${PRESSABLE}`}
               >
-                <Row item={item} photo={photo} checks={checks} />
+                <Row item={item} photo={photo} checks={checks} hasNames={hasNames} />
               </button>
             ) : (
               <div className={ROW}>
-                <Row item={item} photo={photo} checks={checks} />
+                <Row item={item} photo={photo} checks={checks} hasNames={hasNames} />
               </div>
             )}
           </li>
@@ -73,7 +77,9 @@ function Group({
 
   const title = (
     <>
-      <span className="min-w-0 wrap-anywhere">{readable(nameOf(first.object, checks))}</span>{" "}
+      <span className="inline-block min-w-0 wrap-anywhere first-letter:uppercase">
+        {readable(nameOf(first.object, checks))}
+      </span>{" "}
       <span className="font-normal tabular-nums">{group.length}</span>
     </>
   );
@@ -128,7 +134,12 @@ function Row({
   item: { number, color, object },
   photo,
   checks,
-}: Pick<ObjectListProps, "photo" | "checks"> & { item: NumberedObject }) {
+  hasNames,
+}: Pick<ObjectListProps, "photo" | "checks"> & {
+  item: NumberedObject;
+  /** Shows the name of each attribute, also to people who see the page. */
+  hasNames: boolean;
+}) {
   const check = checks.get(object.id);
   const name = nameOf(object, checks);
   const isWrong = check?.verdict === "wrong";
@@ -144,7 +155,7 @@ function Row({
       </span>
       <span className="min-w-0 flex-1 wrap-anywhere">
         <span
-          className={`block leading-snug font-semibold ${isWrong && check.label === undefined ? "line-through" : ""}`}
+          className={`block leading-snug font-semibold first-letter:uppercase ${isWrong && check.label === undefined ? "line-through" : ""}`}
         >
           {readable(name)}
         </span>
@@ -154,8 +165,8 @@ function Row({
         <span className="flex flex-wrap gap-x-3 text-small">
           {Object.entries(object.attributes).map(([name, value]) => (
             <span key={name}>
-              <span className="sr-only">{readable(name)}: </span>
-              {readable(value)}
+              <span className={hasNames ? "" : "sr-only"}>{fieldInWords(name)}: </span>
+              <span className={hasNames ? "font-semibold" : ""}>{valueInWords(value)}</span>
             </span>
           ))}
         </span>

@@ -287,52 +287,67 @@ describe("an answer to a person's own template", () => {
     );
   const words = () => screen.getByRole("region", { name: "Answer in words" });
   const values = () =>
-    [...words().querySelectorAll("dl > div")].map(
+    [...document.querySelectorAll("section dl > div")].map(
       (row) => `${row.querySelector("dt")?.textContent}: ${row.querySelector("dd")?.textContent}`,
     );
-  const chosen = () =>
-    [...words().querySelectorAll("[data-chosen]")].map(({ textContent }) => textContent);
 
   beforeEach(() => {
     answers.analysis = () => Response.json(answer());
   });
 
-  it("is readable, in the order that the person designed", async () => {
+  it("shows its objects like every other result, and the rest under the photo", async () => {
     await open();
-    expect(title()).toBe("The answer is ready");
+    expect(title()).toBe("2 objects found");
+    // In the order of the answer, not by the alphabet.
+    expect(listed()).toEqual(["1HoodSeverity: High", "2DoorSeverity: Low"]);
     expect(values()).toEqual([
       "Vehicle type: SUV",
       "License plate: Not visible",
       "Can it drive: Yes",
-      "Part: hood",
-      "Severity: high",
-      "Place: 1 Show on photo",
-      "Part: door",
-      "Severity: low",
-      "Place: 2 Show on photo",
       "Warnings: None",
       "Main color: red",
       "Layers: 2",
       "Is new: No",
     ]);
-    expect(listed()).toHaveLength(2);
-    const titles = screen.getAllByRole("heading", { level: 3 });
-    expect(titles.map(({ textContent }) => textContent)).toEqual(["Damages", "Paint"]);
+    const about = within(screen.getByRole("region", { name: "About the photo" }));
+    expect(about.getByRole("heading", { level: 3 }).textContent).toBe("Paint");
+    expect(about.queryByText(/Hood|Door/i)).toBeNull();
+    expect(screen.queryByText(/Show on photo/)).toBeNull();
   });
 
-  it("connects a place in the answer with its box on the photo, both ways", async () => {
+  it("has groups, filters and checks, like every other result", async () => {
+    const place = (x: number) => ({ x, y: 0.1, width: 0.2, height: 0.3 });
+    const parts = [
+      { name: "coffee table", color: "red", condition: "worn", place: place(0.1) },
+      { name: "lamp", color: "blue", condition: "good", place: place(0.3) },
+      { name: "Coffee table", color: "green", condition: "worn", place: place(0.5) },
+    ];
+    answers.analysis = () =>
+      Response.json(
+        answer(
+          { data: { parts } },
+          parts.map(({ name, place: { x } }) => object(name, x)),
+        ),
+      );
     await open();
-    expect(chosen()).toEqual([]);
-    press("1 Show on photo");
-    expect(chosen()).toEqual(["ParthoodSeverityhighPlace1 Show on photo"]);
+    // With two attributes, each has its name. The same names stand together.
+    expect(listed()).toEqual([
+      "1coffee tableColor: RedCondition: Worn",
+      "2Coffee tableColor: GreenCondition: Worn",
+      "3LampColor: BlueCondition: Good",
+    ]);
+    // Every color is there only once, so a button for each would not help.
+    const filters = within(screen.getByRole("group", { name: "Show only" })).getAllByRole("button");
+    expect(filters.map(({ textContent }) => textContent)).toEqual([
+      "All 3",
+      "Condition: Good 1",
+      "Condition: Worn 2",
+    ]);
+    press("coffee table 2 Select all");
     const faded = boxes().filter((box) => box.classList.contains("opacity-25"));
-    expect(faded.map((box) => box.dataset["box"])).toEqual(["2"]);
-
-    const onPhoto = boxes().find((box) => box.dataset["box"] === "2");
-    if (onPhoto) fireEvent.click(onPhoto);
-    expect(chosen()).toEqual(["PartdoorSeveritylowPlace2 Show on photo"]);
-    press("2 Show on photo");
-    expect(chosen()).toEqual([]);
+    expect(faded.map((box) => box.dataset["box"])).toEqual(["3"]);
+    press("Right");
+    expect(screen.getByText("2 of 3 checked")).toBeTruthy();
   });
 
   it("shows and saves exactly the JSON that the person designed", async () => {
@@ -354,6 +369,7 @@ describe("an answer to a person's own template", () => {
       saved.push({ name: this.download, content });
     });
     await open();
+    press("Data");
     press("JSON");
     const text = screen.getByRole("region", { name: "Answer as JSON" }).textContent;
     // As text, because the order counts too.
@@ -386,12 +402,13 @@ describe("an answer to a person's own template", () => {
     expect(words().textContent).toBe("None");
   });
 
-  it("stays readable after the photo was deleted, without buttons to a photo", async () => {
+  it("stays readable after the photo was deleted, without anything to choose", async () => {
     answers.image = () => problem(404, "not_found", "There is no photo with this ID.");
     await open();
     expect(screen.getByText(/^The photo was deleted/).textContent).toContain("still here");
-    expect(values()).toContain("Place: Number 1");
-    expect(screen.queryByRole("button", { name: /Show on photo/ })).toBeNull();
+    expect(listed()).toEqual(["1HoodSeverity: High", "2DoorSeverity: Low"]);
+    expect(values()).toContain("Vehicle type: SUV");
+    expect(screen.queryByRole("button", { name: /Hood/ })).toBeNull();
   });
 
   it("is still there after the photo was deleted, also without any place", async () => {
@@ -519,11 +536,10 @@ describe("checking the result", () => {
     };
     press("Door 2 Select all");
     rename("Window");
-    // By the alphabet, the windows now come after the sink.
     expect(listed()).toEqual([
-      "3SinkCondition: Worn",
       "1WindowThe AI said DoorCondition: WornWrong",
       "2WindowThe AI said DoorCondition: GoodWrong",
+      "3SinkCondition: Worn",
     ]);
     expect(progress()).toBe("3 Sink2 of 3 checked");
 
