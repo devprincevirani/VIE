@@ -2,7 +2,8 @@
 # How to use it: docs/deployment/RENDER.md
 services:
   - type: web
-    name: vie
+    # Render makes the address from this name: noxvie.onrender.com. The product is still called VIE.
+    name: noxvie
     runtime: docker
     plan: free
     region: singapore
