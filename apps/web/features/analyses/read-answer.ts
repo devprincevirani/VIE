@@ -17,6 +17,8 @@ const GONE = Symbol("gone");
 const MAX_NAME = 100;
 /** Says that the box belongs to the things next to it, and not what is in the box. */
 const PLACE_WORDS = /^(place|box|position|location|area|region|where)$/i;
+/** The same for a list of boxes. A list with another name, such as "cracks", says what is in them. */
+const PLACES_WORDS = /(^|[_ ])(places|boxes|bboxes|positions|locations|areas|regions)$/i;
 /** Fields that give a thing its name, also when they come after its place. */
 const NAME_WORDS = /(^|[_ ])(name|label|title|part|type|kind|object|item|product)$/i;
 
@@ -31,6 +33,9 @@ export function readAnswer({ data, images }: Pick<Analysis, "data" | "images">):
   const objects: AnalysisObject[] = [];
 
   const hasPlace = (value: unknown) => found.some(({ box }) => isSameBox(box, value));
+  /** Two equal armchairs can be one entry, with a box for each of them. */
+  const isListOfPlaces = (field: string, value: unknown) =>
+    PLACES_WORDS.test(field) && Array.isArray(value) && value.length > 0 && value.every(hasPlace);
   const hasPlaceInside = (value: unknown): boolean =>
     hasPlace(value) ||
     (Array.isArray(value)
@@ -57,7 +62,9 @@ export function readAnswer({ data, images }: Pick<Analysis, "data" | "images">):
     if (!isGroup(value)) return value;
 
     const isRoot = value === data;
-    const boxes = Object.keys(value).filter((field) => hasPlace(value[field]));
+    const boxes = Object.keys(value).filter(
+      (field) => hasPlace(value[field]) || isListOfPlaces(field, value[field]),
+    );
     const others = Object.entries(value).filter(([, inner]) => !hasPlaceInside(inner));
     const rest: [string, unknown][] = [];
     for (const [field, inner] of Object.entries(value)) {
@@ -66,7 +73,9 @@ export function readAnswer({ data, images }: Pick<Analysis, "data" | "images">):
         const ownName = isRoot || boxes.length > 1 ? field : name;
         // Fields next to the whole answer are about the photo, not about this one thing.
         const facts = isRoot ? [] : others.filter(([other]) => other !== title);
-        add(inner, title === null ? ownName : String(value[title]).trim(), attributesOf(facts));
+        const label = title === null ? ownName : String(value[title]).trim();
+        for (const box of Array.isArray(inner) ? inner : [inner])
+          add(box, label, attributesOf(facts));
       } else {
         // The short fields next to a place are already with their object.
         const isWithObject = boxes.length > 0 && !isRoot && !hasPlaceInside(inner);

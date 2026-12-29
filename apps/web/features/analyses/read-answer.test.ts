@@ -31,6 +31,35 @@ it("names the things in a list with their first text", () => {
   });
 });
 
+it("gives every place of one entry the name and the facts of that entry", () => {
+  const data = {
+    room_type: "living room",
+    objects: [
+      { name: "console table", places: [box(0.1), box(0.5)], total_quantity: 2, width_cm: 110 },
+      { name: "sofa", places: [box(0.7)], total_quantity: 1, width_cm: 220 },
+    ],
+  };
+  expect(read(data, [0.1, 0.5, 0.7])).toEqual({
+    objects: [
+      ["console table", 0.1, { total_quantity: "2", width_cm: "110" }],
+      ["console table", 0.5, { total_quantity: "2", width_cm: "110" }],
+      ["sofa", 0.7, { total_quantity: "1", width_cm: "220" }],
+    ],
+    rest: { room_type: "living room" },
+  });
+});
+
+it("keeps the name of a list that says what is in its boxes", () => {
+  const data = { walls: [{ name: "left wall", color: "blue", cracks: [box(0.1), box(0.5)] }] };
+  expect(read(data, [0.1, 0.5])).toEqual({
+    objects: [
+      ["cracks", 0.1, {}],
+      ["cracks", 0.5, {}],
+    ],
+    rest: { walls: [{ name: "left wall", color: "blue" }] },
+  });
+});
+
 it("names a group with its field, so walls are not called plaster", () => {
   const data = {
     room_type: "kitchen",
