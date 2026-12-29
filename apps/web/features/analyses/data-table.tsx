@@ -1,11 +1,14 @@
-import { fieldInWords, type NumberedObject, readable, valueInWords } from "./describe-analysis";
+import { fieldInWords, nameInWords, type NumberedObject, readable } from "./describe-analysis";
+import { findColorAttributes } from "./colors-in-words";
 import type { Check, Checks } from "./use-checks";
+import { ValueInWords } from "./value-in-words";
 
 const CELL = "px-2.5 py-2 align-top first:pl-4 last:pr-4";
 
 /** The objects in rows, for people. A column for every attribute that any object has. */
 export function DataTable({ objects, checks }: { objects: NumberedObject[]; checks: Checks }) {
   const attributes = [...new Set(objects.flatMap(({ object }) => Object.keys(object.attributes)))];
+  const aboutColors = findColorAttributes(objects.map(({ object }) => object));
   const hasChecks = objects.some(({ object }) => checks.has(object.id));
   const columns = [
     "No.",
@@ -29,7 +32,7 @@ export function DataTable({ objects, checks }: { objects: NumberedObject[]; chec
                 // An attribute can also be called "name".
                 key={index}
                 scope="col"
-                className={`${CELL} sticky top-0 bg-card font-normal text-ink-soft shadow-[0_1px_0_var(--color-line)]`}
+                className={`${CELL} sticky top-0 bg-card font-normal whitespace-nowrap text-ink-soft shadow-[0_1px_0_var(--color-line)]`}
               >
                 {name}
               </th>
@@ -41,11 +44,14 @@ export function DataTable({ objects, checks }: { objects: NumberedObject[]; chec
             <tr key={object.id} className="border-t border-line first:border-t-0">
               <td className={`${CELL} tabular-nums`}>{number}</td>
               <th scope="row" className={`${CELL} font-semibold`}>
-                {readable(object.label)}
+                {nameInWords(object.label)}
               </th>
               {attributes.map((name) => (
                 <td key={name} className={CELL}>
-                  {valueInWords(object.attributes[name] ?? "")}
+                  <ValueInWords
+                    value={object.attributes[name] ?? ""}
+                    isColor={aboutColors.has(name)}
+                  />
                 </td>
               ))}
               {hasChecks && <td className={CELL}>{describeCheck(checks.get(object.id))}</td>}

@@ -23,6 +23,8 @@ interface StageProps {
   pad?: string;
   /** More controls, next to the buttons that turn the scene. */
   tools?: React.ReactNode;
+  /** They lie on the scene. Without this, they have their own line below it. */
+  toolsOnTop?: boolean;
   /** False for a picture that is only there to look at. It then follows the mouse a little. */
   canTurn?: boolean;
   /** True for an object that a person can turn all the way around. It turns on a little when let go. */
@@ -73,6 +75,7 @@ export function Stage({
   pivot = 0,
   pad = "1.5rem",
   tools,
+  toolsOnTop = false,
   canTurn = true,
   canSpin = false,
   bare = false,
@@ -213,7 +216,9 @@ export function Stage({
         </div>
       </div>
       {(tools !== undefined || (is3d && canTurn)) && (
-        <div className="relative z-1 flex flex-wrap items-center justify-between gap-2 px-3 pt-1 pb-3">
+        <div
+          className={`z-1 flex flex-wrap items-center justify-between gap-2 ${toolsOnTop ? "absolute bottom-0 left-0 p-2 sm:p-3" : "relative px-3 pt-1 pb-3"}`}
+        >
           {tools}
           {is3d && canTurn && (
             <div className="ml-auto flex flex-wrap rounded-[0.625rem] bg-card p-0.75">

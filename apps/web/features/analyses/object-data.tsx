@@ -1,5 +1,6 @@
 import type { AnalysisObject } from "@vie/contracts";
 import { useState } from "react";
+import { Card } from "../../ui/card";
 import { Choice } from "../../ui/choice";
 import { CopyAndSave, SaveCsv, SaveJson } from "./copy-and-save";
 import { DataTable } from "./data-table";
@@ -24,19 +25,19 @@ interface ObjectDataProps {
   answerJson: string | null;
 }
 
-/** The objects for a person, for a file, and for other software. */
+/** The objects for a person, for a file, and for other software. It needs the width of the page. */
 export function ObjectData({ objects, checks, fileName, analysisId, answerJson }: ObjectDataProps) {
   const [form, setForm] = useState<(typeof FORMS)[number][0]>("table");
   const saveCsv = <SaveCsv objects={objects} checks={checks} fileName={fileName} />;
   return (
-    <>
-      <div className="border-b border-line px-3.5 py-3">
-        <Choice wide label="Data as" options={FORMS} value={form} onChange={setForm} />
+    <Card className="flex flex-col overflow-clip">
+      <div className="border-b border-line p-3.5">
+        <Choice label="Data as" options={FORMS} value={form} onChange={setForm} />
       </div>
       {form === "table" && (
         <>
           <DataTable objects={objects} checks={checks} />
-          <div className="flex border-t border-line p-3">{saveCsv}</div>
+          <div className="flex flex-wrap border-t border-line p-3 sm:*:flex-none">{saveCsv}</div>
         </>
       )}
       {form === "json" && (
@@ -62,6 +63,6 @@ export function ObjectData({ objects, checks, fileName, analysisId, answerJson }
           hasChecks={objects.some(({ object }) => checks.has(object.id))}
         />
       )}
-    </>
+    </Card>
   );
 }

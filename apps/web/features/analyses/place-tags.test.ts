@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { placeTags } from "./place-tags";
+import { placeNames, placeTags } from "./place-tags";
 
 const PHONE = { width: 280, height: 187 };
 const TAG = { width: 25, height: 20 };
@@ -36,4 +36,43 @@ it("puts a number inside a big box, and beside a small one", () => {
   expect(inBig).toEqual({ x: 28, y: 18.7 });
   // It ends exactly where the small box begins, so the object stays visible.
   expect(atSmall).toEqual({ x: 140, y: 93.5 - TAG.height });
+});
+
+it("puts a name next to its number only where nothing else is", () => {
+  const photo = { width: 700, height: 460 };
+  const box = (x: number, y: number) => ({ x, y, width: 0.1, height: 0.1 });
+  // The first two are so close together that only one of them has space for a name.
+  const boxes = [box(0.1, 0.5), box(0.115, 0.5), box(0.7, 0.2)];
+  const buttons = [{ x: 0, y: 400, width: 200, height: 60 }];
+  const numbers = placeTags(
+    boxes,
+    photo,
+    boxes.map(() => TAG),
+    buttons,
+  ).map((place) => ({ ...TAG, ...place }));
+  const size = { width: 120, height: TAG.height };
+  const names = placeNames(
+    boxes,
+    photo,
+    numbers,
+    boxes.map(() => size),
+    buttons,
+  );
+  expect(names[2]).not.toBeNull();
+  const covers = (a: (typeof buttons)[0], b: (typeof buttons)[0]) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  names.forEach((name, index) => {
+    if (!name) return;
+    const area = { ...size, ...name };
+    expect(area.x).toBeGreaterThanOrEqual(0);
+    expect(area.x + area.width).toBeLessThanOrEqual(photo.width);
+    const others = [
+      ...buttons,
+      ...boxes.flatMap((_, other) => {
+        const place = names[other];
+        return other === index ? [] : place ? [{ ...size, ...place }] : [numbers[other] ?? area];
+      }),
+    ];
+    expect(others.filter((other) => covers(area, other))).toEqual([]);
+  });
 });

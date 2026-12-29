@@ -4,12 +4,15 @@ import { Card } from "../../ui/card";
 import { Choice } from "../../ui/choice";
 import { AnswerView } from "./answer-view";
 import { CopyAndSave, SaveJson } from "./copy-and-save";
-import { STAYS_IN_VIEW } from "./use-chosen-row";
 
 const PARTS = [
   ["answer", "Answer"],
   ["json", "JSON"],
 ] as const;
+
+/** Keeps what gets the focus out from under the photo and the menu, which stay in view on a phone. */
+const STAYS_IN_VIEW =
+  "max-lg:**:scroll-mb-20 max-lg:[@media(min-height:36rem)]:**:scroll-mt-[calc(min(50svh,20rem)+4rem)] lg:**:scroll-mt-12";
 
 /** The answer to a template without any place on the photo, such as a receipt. */
 export function AnswerPanel({

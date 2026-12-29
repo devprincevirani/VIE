@@ -4,9 +4,12 @@ import { useState } from "react";
 import { Button, ButtonLink, TEXT_LINK } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Choice } from "../../ui/choice";
+import { Dropdown } from "../../ui/dropdown";
 import { FormField, INPUT } from "../../ui/form-field";
+import { Meter } from "../../ui/meter";
 import { Badge, Band, Notice, type Tone } from "../../ui/notice";
 import { EmptyState, Facts, Loading } from "../../ui/page";
+import { ShareBar } from "../../ui/share-bar";
 import { Stage, type StageMode } from "../../ui/stage";
 
 const TONES: Tone[] = ["idle", "ok", "warn", "bad", "signal"];
@@ -124,6 +127,8 @@ export function PartExamples() {
           </FormField>
         </Card>
       </Example>
+      <DropdownExample />
+      <ShareExample />
       <StageExample />
     </div>
   );
@@ -134,6 +139,69 @@ const LAYERS = [
   { name: "B", height: 0.6, place: "left-[40%] top-[30%] h-[50%] w-[40%]" },
   { name: "C", height: 1, place: "left-[52%] top-[42%] h-[24%] w-[18%]" },
 ];
+
+function DropdownExample() {
+  const [color, setColor] = useState<string | null>(null);
+  const option = (name: string, value: string | null) => ({
+    key: name,
+    name,
+    isOn: color === value,
+    onChoose: () => {
+      setColor(value);
+    },
+  });
+  return (
+    <Example name="Dropdown" use="Opens a list of choices, when buttons would fill the page.">
+      <Card className="p-5">
+        <Dropdown
+          icon="filter"
+          isOn={color !== null}
+          groups={[
+            { title: null, options: [option("All", null)] },
+            { title: "Color", options: [option("Red", "Red"), option("Blue", "Blue")] },
+          ]}
+        >
+          {color ?? "Filter"}
+        </Dropdown>
+      </Card>
+    </Example>
+  );
+}
+
+const KINDS = [
+  { name: "Good", count: 14 },
+  { name: "Worn", count: 5 },
+  { name: "Damaged", count: 1 },
+];
+
+function ShareExample() {
+  const [chosen, setChosen] = useState<string | null>(null);
+  return (
+    <Example
+      name="Share bar and Meter"
+      use="How many there are of each kind, with a button for each. The meter is for one number, such as what is done."
+    >
+      <Card className="grid gap-5 p-5">
+        <ShareBar
+          label="Show only one condition"
+          parts={KINDS.map(({ name, count }) => ({
+            key: name,
+            name,
+            count,
+            isOn: chosen === name,
+            onPress: () => {
+              setChosen(chosen === name ? null : name);
+            },
+          }))}
+        />
+        <div>
+          <Meter share={0.6} className="max-w-96" />
+          <p className="pt-1.5 text-small text-ink-soft">12 of 20 checked</p>
+        </div>
+      </Card>
+    </Example>
+  );
+}
 
 function StageExample() {
   const [mode, setMode] = useState<StageMode>("3d");

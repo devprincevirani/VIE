@@ -1,12 +1,17 @@
 import { useState, useSyncExternalStore } from "react";
-import type { StageMode } from "../../ui/stage";
+
+/** The objects marked on the photo, the photo alone, or the objects lifted off it. */
+export type PhotoView = "objects" | "photo" | "3d";
 
 const KEY = "vie-photo-view";
 
-/** Flat, where every object is in its place, until a person chooses 3D. The choice stays. */
-export function usePhotoView(): [view: StageMode, choose: (view: StageMode) => void] {
-  const atStart = useSyncExternalStore(neverChanges, readView, () => "flat" as const);
-  const [chosen, setChosen] = useState<StageMode | null>(null);
+/**
+ * Objects in their place, until a person chooses 3D. That choice stays. "Photo" does not, because the
+ * next result would then open without anything that the AI found.
+ */
+export function usePhotoView(): [view: PhotoView, choose: (view: PhotoView) => void] {
+  const atStart = useSyncExternalStore(neverChanges, readView, () => "objects" as const);
+  const [chosen, setChosen] = useState<PhotoView | null>(null);
   return [
     chosen ?? atStart,
     (view) => {
@@ -18,18 +23,18 @@ export function usePhotoView(): [view: StageMode, choose: (view: StageMode) => v
 
 const neverChanges = () => () => undefined;
 
-function readView(): StageMode {
+function readView(): PhotoView {
   try {
-    return localStorage.getItem(KEY) === "3d" ? "3d" : "flat";
+    return localStorage.getItem(KEY) === "3d" ? "3d" : "objects";
   } catch {
     // Some browsers block the storage. The choice then lasts until the page is closed.
-    return "flat";
+    return "objects";
   }
 }
 
-function saveView(view: StageMode) {
+function saveView(view: PhotoView) {
   try {
-    localStorage.setItem(KEY, view);
+    localStorage.setItem(KEY, view === "3d" ? "3d" : "flat");
   } catch {
     // The same as above.
   }

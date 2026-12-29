@@ -3,24 +3,31 @@ import { useCallback, useState } from "react";
 import { Choice } from "../../ui/choice";
 import { Icon } from "../../ui/icon";
 import { Notice } from "../../ui/notice";
-import { Stage, type StageMode } from "../../ui/stage";
-import { type NumberedObject, readable } from "./describe-analysis";
-import { placeTags, type Size } from "./place-tags";
+import { Stage } from "../../ui/stage";
+import { nameInWords, type NumberedObject } from "./describe-analysis";
+import { type Area, placeNames, placeTags, type Size } from "./place-tags";
 import { type Label, placeTagsIn3d } from "./place-tags-in-3d";
 import { type Checks, isNotThere, nameOf } from "./use-checks";
 import { usePhotoView } from "./use-photo-view";
 import { fitScale } from "./view-in-3d";
 
 const VIEWS = [
-  ["flat", "Flat"],
+  ["objects", "Objects"],
+  ["photo", "Photo"],
   ["3d", "3D"],
 ] as const;
 
-/** In rem, so a tag grows with the text. */
-const TAG_HEIGHT = 1;
-const tagWidth = (number: number): number => 0.3 + 0.45 * String(number).length;
-/** A chosen object also shows its name, so its tag is larger. */
-const CHOSEN_TAG_HEIGHT = 1.25;
+/** In rem, so a label grows with the text. */
+const TAG = { height: 1, text: 0.75 };
+/** On a large flat photo there is space for names. */
+const NAMED_TAG = { height: 1.2, text: 0.8125 };
+/** Of an object that a person chose. */
+const CHOSEN_TAG = { height: 1.4, text: 0.9375 };
+const numberWidth = (number: number): number => 0.35 + 0.45 * String(number).length;
+/** Left and right of a name together. */
+const NAME_PAD = 0.75;
+/** On a smaller photo, in rem, names would cover too much. Then only the numbers are there. */
+const NAMES_FROM = 34;
 
 /** How the photo is turned and lifted at the start. The places of the numbers depend on it. */
 const TURN = { x: 14, y: -32 };
@@ -42,23 +49,30 @@ interface AnnotatedPhotoProps {
   objects: NumberedObject[];
   /** The AI looks at the photo now. */
   isWaiting: boolean;
-  selected: number | null;
-  /** The others are only there faintly. */
+  /** One object, or a whole group. */
+  selected: readonly number[];
+  /** The one that a mouse points at, here or in the list. */
+  pointed: number | null;
+  onPoint: (number: number | null) => void;
+  /** The filter hides the others. */
   isShown: (item: NumberedObject) => boolean;
   /** What a person said about the objects. */
   checks: Checks;
-  onSelect: (number: number | null) => void;
+  onSelect: (numbers: readonly number[]) => void;
 }
 
 /**
- * The photo with its boxes, flat or in 3D. For screen readers it is one picture, because the list
- * next to it says the same in words.
+ * The photo with a mark and a name for every object, flat or in 3D. What a person chooses stays
+ * bright, and the rest goes dark. For screen readers it is one picture, because the list next to it
+ * says the same in words.
  */
 export function AnnotatedPhoto({
   image,
   objects,
   isWaiting,
   selected,
+  pointed,
+  onPoint,
   isShown,
   checks,
   onSelect,
@@ -76,27 +90,42 @@ export function AnnotatedPhoto({
 
   const hasObjects = objects.length > 0;
   // Without objects there is nothing to lift.
-  const view = isWaiting ? "3d" : hasObjects ? chosenView : "flat";
+  const view = isWaiting ? "3d" : hasObjects ? chosenView : "photo";
   const is3d = view === "3d";
+  const isVisible = (item: NumberedObject) =>
+    selected.length > 0
+      ? selected.includes(item.number)
+      : view === "3d" || (view === "objects" && isShown(item));
   const heights = findHeights(objects, lift);
-  const { scale, labels } = arrange(objects, heights, sizes, view, selected);
+  const nameIn = ({ object }: NumberedObject) => nameInWords(nameOf(object, checks));
+  const { scale, labels } = is3d
+    ? arrangeIn3d(objects, heights, sizes)
+    : { scale: SCALE, labels: arrange(objects.filter(isVisible), sizes, selected.length, nameIn) };
   return (
-    <>
+    <div style={css({ "--photo-ratio": ratio })}>
       <Stage
         ratio={ratio}
-        mode={view}
+        mode={is3d ? "3d" : "flat"}
         label="Photo in 3D. The arrow keys turn it."
         start={TURN}
         scale={scale}
         shift={isWaiting ? "0cqw" : `${SHIFT.cqw}cqw`}
         depth={`${DEPTH.rem}rem`}
-        pad="clamp(0.625rem, 3cqw, 1.5rem)"
+        pad={is3d || !hasObjects ? "clamp(0.625rem, 3cqw, 1.5rem)" : "0px"}
         canTurn={!isWaiting}
-        className="h-80 max-lg:[@media(min-height:36rem)]:h-[min(50svh,20rem)] lg:h-[min(39rem,calc(100svh-9.5rem))] lg:min-h-96"
+        className={hasObjects && !is3d ? FRAME : hasObjects ? FRAME_IN_3D : FRAME_ALONE}
+        toolsOnTop={!is3d}
         tools={
           hasObjects ? (
             <>
-              <Choice label="View" options={VIEWS} value={view} onChange={chooseView} />
+              {/* The same element in every view, so it keeps the focus. */}
+              <div
+                data-over-photo
+                // A small photo needs its space for what a person chose.
+                className={selected.length > 0 && !is3d ? "max-sm:not-focus-within:hidden" : ""}
+              >
+                <Choice label="View" options={VIEWS} value={view} onChange={chooseView} />
+              </div>
               {is3d && <Lift value={lift} onChange={setLift} />}
             </>
           ) : undefined
@@ -114,8 +143,13 @@ export function AnnotatedPhoto({
             labels={labels}
             measurePhoto={measurePhoto}
             is3d={is3d}
+            isVisible={isVisible}
+            canChoose={(item) => view !== "photo" && isShown(item)}
+            nameIn={nameIn}
+            sizes={sizes}
             selected={selected}
-            isShown={isShown}
+            pointed={pointed}
+            onPoint={onPoint}
             checks={checks}
             onSelect={onSelect}
             onBroken={() => {
@@ -130,9 +164,18 @@ export function AnnotatedPhoto({
           The height only keeps the objects apart. It is not a real distance.
         </p>
       )}
-    </>
+    </div>
   );
 }
+
+/** The photo fills it. A tall photo has space at its sides instead of taking the whole screen. */
+const FRAME =
+  "aspect-(--photo-ratio) max-h-[max(42svh,14rem)] w-full lg:max-h-[max(100svh-16rem,20rem)]";
+const FRAME_IN_3D =
+  "h-80 max-lg:[@media(min-height:36rem)]:h-[min(50svh,20rem)] lg:h-[min(32rem,calc(100svh-21rem))] lg:min-h-80";
+/** Without a list of objects next to it. */
+const FRAME_ALONE =
+  "h-80 max-lg:[@media(min-height:36rem)]:h-[min(50svh,20rem)] lg:h-[min(39rem,calc(100svh-9.5rem))] lg:min-h-96";
 
 function Lift({ value, onChange }: { value: number; onChange: (value: number) => void }) {
   return (
@@ -154,13 +197,18 @@ function Lift({ value, onChange }: { value: number; onChange: (value: number) =>
   );
 }
 
-interface SceneProps extends Omit<AnnotatedPhotoProps, "image" | "isWaiting"> {
+interface SceneProps extends Omit<AnnotatedPhotoProps, "image" | "isWaiting" | "isShown"> {
   address: string;
   /** From 0 to 1, by number. */
   heights: ReadonlyMap<number, number>;
-  labels: Label[];
+  labels: Labels;
   measurePhoto: React.RefCallback<HTMLDivElement>;
   is3d: boolean;
+  isVisible: (item: NumberedObject) => boolean;
+  /** On the photo. */
+  canChoose: (item: NumberedObject) => boolean;
+  nameIn: (item: NumberedObject) => string;
+  sizes: Sizes;
   onBroken: () => void;
 }
 
@@ -171,32 +219,40 @@ function Scene({
   labels,
   measurePhoto,
   is3d,
+  isVisible,
+  canChoose,
+  nameIn,
+  sizes,
   selected,
-  isShown,
+  pointed,
+  onPoint,
   checks,
   onSelect,
   onBroken,
 }: SceneProps) {
-  const isFaint = (item: NumberedObject) =>
-    selected === null ? !isShown(item) : selected !== item.number;
-  const strength = (item: NumberedObject) => (isFaint(item) ? "opacity-25" : "opacity-100");
-  const toggle = (item: NumberedObject) => {
-    onSelect(selected === item.number ? null : item.number);
-  };
-
+  const isChosen = ({ number }: NumberedObject) => selected.includes(number);
   const heightOf = ({ number }: NumberedObject) => heights.get(number) ?? 0;
   const fromLow = objects.toSorted((a, b) => heightOf(a) - heightOf(b));
-  const chosen = objects.find(({ number }) => number === selected);
+  const chosen = selected.length === 1 ? objects.find(isChosen) : undefined;
   /** Comes out of the photo. */
   const raised = is3d ? chosen : undefined;
+  /** In 3D a filter does not hide the others, because their place would be empty. */
+  const isFaint = (item: NumberedObject) =>
+    !isVisible(item) || !(isChosen(item) || canChoose(item));
+  const mouse = (item: NumberedObject) => ({
+    onClick: () => {
+      onSelect(selected.length === 1 && isChosen(item) ? [] : [item.number]);
+    },
+    ...pointing(item.number, onPoint),
+  });
 
   return (
     <>
       <div
         ref={measurePhoto}
-        className="stage-layer inset-0 overflow-hidden rounded-code bg-idle-band shadow-lift"
+        className={`stage-layer inset-0 overflow-hidden bg-idle-band ${is3d ? "rounded-code shadow-lift" : ""}`}
         onClick={() => {
-          onSelect(null);
+          onSelect([]);
         }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- The Image service already made this copy, and its link expires. */}
@@ -207,63 +263,86 @@ function Scene({
           className={`size-full transition-[filter] duration-500 ${is3d && objects.length > 0 ? (raised ? "brightness-85 grayscale-70" : "brightness-60 grayscale-90") : ""}`}
           onError={onBroken}
         />
-        {is3d &&
+        {is3d ? (
           objects.map((item) => (
             <div
               key={item.number}
               className={`absolute bg-[#000]/45 shadow-[0_0_1rem_0.5rem_rgb(0_0_0/0.45)] transition-opacity duration-500 ${isFaint(item) || raised ? "opacity-0" : ""}`}
               style={placeOf(item)}
             />
-          ))}
-      </div>
-      {fromLow.map((item) => {
-        const { number } = item;
-        return (
+          ))
+        ) : (
           <div
-            key={number}
-            data-box={number}
-            onClick={() => {
-              toggle(item);
-            }}
+            className={`absolute inset-0 bg-[#060a0c]/68 transition-opacity duration-250 ${selected.length > 0 ? "" : "opacity-0"}`}
+          />
+        )}
+      </div>
+      {fromLow.map((item) =>
+        is3d ? (
+          <div
+            key={item.number}
+            data-box={item.number}
+            data-faint={isFaint(item) || undefined}
+            {...mouse(item)}
             className={`stage-layer cursor-pointer border-2 bg-origin-border bg-no-repeat starting:transform-[translateZ(0)] ${
-              selected === number
+              isChosen(item)
                 ? "shadow-[0_0_0_1.5px_#fff,0_0_0_2.5px_#000]"
                 : "shadow-[0_0_0_1px_rgb(0_0_0/0.55)]"
-            } ${isNotThere(item.object.id, checks) ? "border-dashed" : ""} ${strength(item)}`}
+            } ${isNotThere(item.object.id, checks) ? "border-dashed" : ""} ${isFaint(item) ? "opacity-25" : ""}`}
             style={{
               borderColor: item.color,
               ...placeOf(item),
-              ...(is3d && cutOut(address, item)),
+              ...cutOut(address, item),
               ...css({
                 "--height": heightOf(item),
                 "--raise": raised === item ? `${RAISE}rem` : "0rem",
               }),
             }}
           />
-        );
-      })}
+        ) : (
+          <div
+            key={item.number}
+            data-box={item.number}
+            data-faint={isFaint(item) || undefined}
+            data-whole={isChosen(item) || pointed === item.number || undefined}
+            {...mouse(item)}
+            className={`stage-layer corner-marks rounded-control bg-no-repeat ${
+              canChoose(item) || isChosen(item) ? "cursor-pointer" : "pointer-events-none"
+            } ${isNotThere(item.object.id, checks) ? "before:border-dashed" : ""} ${
+              isFaint(item) && pointed !== item.number ? "opacity-0" : ""
+            }`}
+            // What is chosen shows its own part of the photo, above the dark one.
+            style={{
+              color: item.color,
+              ...placeOf(item),
+              ...(isChosen(item) && cutOut(address, item)),
+            }}
+          />
+        ),
+      )}
       {raised && <Threads item={raised} height={heightOf(raised)} />}
       {/* The numbers come after all boxes, so no line goes through them. */}
-      {objects.map((item, index) => {
-        const { number } = item;
-        const label = labels[index];
-        const tagHeight = chosen === item ? CHOSEN_TAG_HEIGHT : TAG_HEIGHT;
+      {objects.map((item) => {
+        const { number, color } = item;
+        const isPointed = !is3d && pointed === number;
+        const placed = labels.get(number);
+        const label = isPointed && !placed?.hasName ? labelAlone(item, sizes, nameIn) : placed;
+        if (!label && !is3d) return null;
+        const hasName = is3d ? chosen === item : label?.hasName === true;
+        const tag = chosen === item ? CHOSEN_TAG : (label?.tag ?? TAG);
         return (
           <span
             key={number}
             aria-hidden="true"
             data-tag={number}
-            onClick={() => {
-              toggle(item);
-            }}
-            className={`stage-label max-w-[45cqw] cursor-pointer truncate text-center font-bold whitespace-nowrap text-[#000] tabular-nums outline outline-[#000]/55 ${
-              chosen === item ? "px-1.5 text-small" : "text-[0.75rem]"
-            } ${selected === number ? "z-1" : ""} ${strength(item)}`}
+            {...mouse(item)}
+            className={`stage-label flex max-w-[45cqw] cursor-pointer overflow-hidden rounded-[0.25rem] bg-[#090e10]/82 font-semibold whitespace-nowrap text-[#fff] tabular-nums ${
+              isChosen(item) || isPointed ? "z-1" : ""
+            } ${is3d && isFaint(item) ? "pointer-events-none opacity-0" : ""}`}
             style={{
-              backgroundColor: item.color,
-              minWidth: `${tagWidth(number)}rem`,
-              height: `${tagHeight}rem`,
-              lineHeight: `${tagHeight}rem`,
+              height: `${tag.height}rem`,
+              lineHeight: `${tag.height}rem`,
+              fontSize: `${tag.text}rem`,
               ...css({
                 "--height": heightOf(item),
                 "--raise": raised === item ? `${RAISE}rem` : "0rem",
@@ -276,14 +355,35 @@ function Scene({
               }),
             }}
           >
-            {number}
-            {chosen === item && ` ${readable(nameOf(item.object, checks))}`}
+            <span
+              data-mark
+              className="shrink-0 text-center font-bold text-[#000]"
+              style={{ backgroundColor: color, minWidth: `${numberWidth(number)}rem` }}
+            >
+              {number}
+            </span>
+            {hasName && (
+              <>
+                {" "}
+                <span className="truncate px-1.5">{nameIn(item)}</span>
+              </>
+            )}
           </span>
         );
       })}
     </>
   );
 }
+
+/** Only for a mouse. A finger has nothing to point with before it chooses. */
+export const pointing = (number: number, onPoint: (number: number | null) => void) => ({
+  onPointerEnter: ({ pointerType }: React.PointerEvent) => {
+    if (pointerType === "mouse") onPoint(number);
+  },
+  onPointerLeave: ({ pointerType }: React.PointerEvent) => {
+    if (pointerType === "mouse") onPoint(null);
+  },
+});
 
 const placeOf = ({ object: { box } }: NumberedObject) => ({
   left: percent(box.x),
@@ -330,7 +430,17 @@ interface Sizes {
   /** How far the eye is from the screen. */
   eye: number;
   rem: number;
+  font: string;
+  /** The buttons that lie on the photo. */
+  buttons: Area[];
 }
+
+interface PlacedLabel extends Label {
+  hasName: boolean;
+  tag: typeof TAG;
+}
+/** By the number of the object. */
+type Labels = ReadonlyMap<number, PlacedLabel>;
 
 /** Small boxes lift highest, so a big box never covers them. */
 function findHeights(objects: NumberedObject[], lift: number): ReadonlyMap<number, number> {
@@ -344,29 +454,100 @@ function findHeights(objects: NumberedObject[], lift: number): ReadonlyMap<numbe
   );
 }
 
-/** How large the scene is, and where the numbers go. */
+/** Every number gets a place first. Then names come next to them, as long as there is space. */
 function arrange(
+  items: NumberedObject[],
+  sizes: Sizes,
+  chosen: number,
+  nameIn: (item: NumberedObject) => string,
+): Labels {
+  const { photo, rem, buttons } = sizes;
+  if (photo.width === 0) return new Map();
+  const [first] = items;
+  // One chosen object always has its name.
+  if (chosen === 1 && first) {
+    return new Map([[first.number, labelAlone(first, sizes, nameIn, CHOSEN_TAG)]]);
+  }
+  const isWide = photo.width >= NAMES_FROM * rem;
+  const tag = isWide ? NAMED_TAG : TAG;
+  const boxes = items.map(({ object }) => object.box);
+  const numbers = items.map(({ number }) => ({
+    width: numberWidth(number) * rem,
+    height: tag.height * rem,
+  }));
+  const places = placeTags(boxes, photo, numbers, buttons);
+  const names =
+    isWide || chosen > 0
+      ? placeNames(
+          boxes,
+          photo,
+          places.map((place, index) => ({ width: 0, height: 0, ...numbers[index], ...place })),
+          items.map((item) => namedSize(item, sizes, nameIn, tag)),
+          buttons,
+        )
+      : [];
+  return new Map(
+    items.map(({ number }, index) => {
+      const name = names[index];
+      const { x, y } = name ?? places[index] ?? { x: 0, y: 0 };
+      return [number, { ...shareOf({ x, y }, photo), hasName: name != null, tag }];
+    }),
+  );
+}
+
+/** With its name, as if there were no other objects. */
+function labelAlone(
+  item: NumberedObject,
+  sizes: Sizes,
+  nameIn: (item: NumberedObject) => string,
+  tag = NAMED_TAG,
+): PlacedLabel {
+  const { photo, buttons } = sizes;
+  const size = namedSize(item, sizes, nameIn, tag);
+  const [place] = placeTags([item.object.box], photo, [size], buttons);
+  return { ...shareOf(place ?? { x: 0, y: 0 }, photo), hasName: true, tag };
+}
+
+const shareOf = ({ x, y }: { x: number; y: number }, photo: Size): Label => ({
+  x: photo.width === 0 ? 0 : x / photo.width,
+  y: photo.height === 0 ? 0 : y / photo.height,
+  fromRight: false,
+  size: 1,
+});
+
+/** In pixels, of a number with its name. */
+function namedSize(
+  item: NumberedObject,
+  { photo, rem, font }: Sizes,
+  nameIn: (item: NumberedObject) => string,
+  tag: typeof TAG,
+): Size {
+  const text = widthOf(nameIn(item), `600 ${tag.text * rem}px ${font}`);
+  const width = (numberWidth(item.number) * (tag.text / TAG.text) + NAME_PAD) * rem + text;
+  // As wide as the CSS lets it be.
+  return { width: Math.min(width, photo.width * 0.45), height: tag.height * rem };
+}
+
+let ruler: CanvasRenderingContext2D | null = null;
+
+function widthOf(text: string, font: string): number {
+  ruler ??= document.createElement("canvas").getContext("2d");
+  if (!ruler) return Infinity;
+  ruler.font = font;
+  return ruler.measureText(text).width;
+}
+
+/** How large the scene is, and where the numbers go. */
+function arrangeIn3d(
   objects: NumberedObject[],
   heights: ReadonlyMap<number, number>,
   { photo, stage, eye, rem }: Sizes,
-  view: StageMode,
-  selected: number | null,
-): { scale: number; labels: Label[] } {
-  if (photo.width === 0) return { scale: SCALE, labels: [] };
+): { scale: number; labels: Labels } {
+  if (photo.width === 0) return { scale: SCALE, labels: new Map() };
   const tags = objects.map(({ number }) => ({
-    width: tagWidth(number) * rem,
-    height: TAG_HEIGHT * rem,
+    width: numberWidth(number) * rem,
+    height: TAG.height * rem,
   }));
-  if (view === "flat") {
-    const boxes = objects.map(({ object }) => object.box);
-    const labels = placeTags(boxes, photo, tags).map(({ x, y }, index) => {
-      // The chosen one also shows its name. On the right side of the photo it grows to the left.
-      const fromRight = objects[index]?.number === selected && x > photo.width * 0.6;
-      const width = fromRight ? (tags[index]?.width ?? 0) : 0;
-      return { x: (x + width) / photo.width, y: y / photo.height, fromRight, size: 1 };
-    });
-    return { scale: SCALE, labels };
-  }
   const depth = Math.min(DEPTH.rem * rem, (DEPTH.cqw / 100) * stage.width);
   const pieces = objects.map(({ number, object: { box } }) => ({
     box,
@@ -388,7 +569,16 @@ function arrange(
     ),
   );
   const scale = fitScale(corners, stage, EDGE * rem, largest);
-  return { scale, labels: placeTagsIn3d(pieces, photo, stage, tags, { ...largest, scale }) };
+  const labels = placeTagsIn3d(pieces, photo, stage, tags, { ...largest, scale });
+  return {
+    scale,
+    labels: new Map(
+      labels.map((label, index) => [
+        objects[index]?.number ?? 0,
+        { ...label, hasName: false, tag: TAG },
+      ]),
+    ),
+  };
 }
 
 /** The sizes on this screen, in pixels, of the element that gets the first value as its ref. */
@@ -398,6 +588,8 @@ function useSizes(): [React.RefCallback<HTMLDivElement>, Sizes] {
     stage: { width: 0, height: 0 },
     eye: 0,
     rem: 16,
+    font: "sans-serif",
+    buttons: [],
   });
   const measurePhoto = useCallback((element: HTMLDivElement | null) => {
     const stage = element?.closest(".stage");
@@ -408,6 +600,8 @@ function useSizes(): [React.RefCallback<HTMLDivElement>, Sizes] {
         stage: { width: stage.clientWidth, height: stage.clientHeight },
         eye: parseFloat(getComputedStyle(stage).perspective),
         rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+        font: getComputedStyle(element).fontFamily,
+        buttons: findButtons(element, stage),
       });
     };
     measure();
@@ -419,4 +613,21 @@ function useSizes(): [React.RefCallback<HTMLDivElement>, Sizes] {
     };
   }, []);
   return [measurePhoto, sizes];
+}
+
+/** What lies on the photo, in pixels from its top left. */
+function findButtons(photo: HTMLElement, stage: Element): Area[] {
+  const buttons = stage.parentElement?.parentElement?.querySelector("[data-over-photo]");
+  const area = buttons?.getBoundingClientRect();
+  if (!area) return [];
+  // From the stage, because the photo itself still moves when a person leaves 3D.
+  const { left, top, width, height } = stage.getBoundingClientRect();
+  return [
+    {
+      x: area.left - left - (width - photo.offsetWidth) / 2,
+      y: area.top - top - (height - photo.offsetHeight) / 2,
+      width: area.width,
+      height: area.height,
+    },
+  ];
 }

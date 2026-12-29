@@ -1,11 +1,14 @@
 import type { AnswerData } from "@vie/contracts";
 import { readable } from "./describe-analysis";
 import { type Group, isGroup } from "./read-answer";
+import { ValueInWords } from "./value-in-words";
 
 interface ValueProps {
   value: unknown;
   /** Of the titles inside. */
   level: number;
+  /** The name of its field says that it is a color. */
+  isColor?: boolean;
 }
 
 /** An answer of any shape in readable words, in the order that the person designed. */
@@ -13,16 +16,26 @@ export function AnswerView({ data, level = 3 }: { data: AnswerData; level?: numb
   return <Value value={data} level={level} />;
 }
 
-function Value({ value, level }: ValueProps) {
+function Value({ value, level, isColor = false }: ValueProps) {
   if (Array.isArray(value)) {
-    return value.length > 0 ? <Items items={value} level={level} /> : <Quiet>None</Quiet>;
+    return value.length > 0 ? (
+      <Items items={value} level={level} isColor={isColor} />
+    ) : (
+      <Quiet>None</Quiet>
+    );
   }
   if (isGroup(value)) return <Fields group={value} level={level} />;
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "number") return String(value);
   if (typeof value !== "string") return <Quiet>Not visible</Quiet>;
   if (value.trim() === "") return <Quiet>Empty</Quiet>;
-  return <span className="whitespace-pre-line">{value}</span>;
+  return (
+    <span className="whitespace-pre-line">
+      <ValueInWords value={value} isColor={isColor}>
+        {value}
+      </ValueInWords>
+    </span>
+  );
 }
 
 function Fields({ group, level }: { group: Group; level: number }) {
@@ -36,7 +49,7 @@ function Fields({ group, level }: { group: Group; level: number }) {
             <div key={name} className="space-y-1.5">
               <Title className="font-semibold wrap-anywhere">{readable(name)}</Title>
               <div className={Array.isArray(value) ? "" : "border-l border-line pl-3"}>
-                <Value value={value} level={level + 1} />
+                <Value value={value} level={level + 1} isColor={isAboutColor(name)} />
               </div>
             </div>
           ))
@@ -46,7 +59,7 @@ function Fields({ group, level }: { group: Group; level: number }) {
               <div key={name} className="flex flex-wrap gap-x-2">
                 <dt className="wrap-anywhere text-ink-soft">{readable(name)}</dt>
                 <dd className="font-semibold wrap-anywhere">
-                  <Value value={value} level={level} />
+                  <Value value={value} level={level} isColor={isAboutColor(name)} />
                 </dd>
               </div>
             ))}
@@ -58,7 +71,7 @@ function Fields({ group, level }: { group: Group; level: number }) {
 }
 
 /** Without numbers, because those would look like the numbers on the photo. */
-function Items({ items, level }: { items: unknown[]; level: number }) {
+function Items({ items, level, isColor }: { items: unknown[]; level: number; isColor: boolean }) {
   return (
     <ul role="list" className="space-y-1">
       {items.map((item, index) => (
@@ -66,7 +79,7 @@ function Items({ items, level }: { items: unknown[]; level: number }) {
           key={index}
           className="relative py-1 pl-4 wrap-anywhere before:absolute before:top-[calc(0.0625rem+0.5lh)] before:left-0.5 before:size-1.5 before:rounded-full before:bg-ink-soft"
         >
-          <Value value={item} level={level} />
+          <Value value={item} level={level} isColor={isColor} />
         </li>
       ))}
     </ul>
@@ -76,6 +89,8 @@ function Items({ items, level }: { items: unknown[]; level: number }) {
 function Quiet({ children }: { children: string }) {
   return <span className="font-normal text-ink-soft">{children}</span>;
 }
+
+const isAboutColor = (name: string): boolean => /colou?r/i.test(name);
 
 type Field = [name: string, value: unknown];
 

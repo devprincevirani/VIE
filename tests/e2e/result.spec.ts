@@ -100,7 +100,7 @@ async function expectGoodPage(page: Page) {
 }
 
 /** The places are exact when nothing moves any more. */
-async function chooseView(page: Page, name: "Flat" | "3D") {
+async function chooseView(page: Page, name: "Objects" | "3D") {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const button = page.getByRole("button", { name, exact: true });
   await button.click();
@@ -116,7 +116,7 @@ const turnOf = (page: Page) =>
       ["--turn-x", "--turn-y"].map((name) => parseFloat(scene.style.getPropertyValue(name))),
     );
 
-/** Numbers of which a corner is under something else. */
+/** Numbers and names of which a corner is under something else. */
 const coveredTags = (page: Page, inset: number) =>
   page.locator("[data-tag]").evaluateAll(
     (elements, edge) =>
@@ -129,7 +129,9 @@ const coveredTags = (page: Page, inset: number) =>
             [x + edge, y + height - edge],
             [x + width - edge, y + height - edge],
           ] as const;
-          return corners.some(([left, top]) => document.elementFromPoint(left, top) !== element);
+          return corners.some(
+            ([left, top]) => !element.contains(document.elementFromPoint(left, top)),
+          );
         })
         .map(({ textContent }) => textContent),
     inset,
@@ -145,7 +147,7 @@ const isOnTop = (button: Locator) =>
 test("draws each box in the right place on the photo", async ({ page }) => {
   await answerWith(page, completed);
   await page.goto(`/analyses/${ID}`);
-  await chooseView(page, "Flat");
+  await chooseView(page, "Objects");
   await expect(page.getByRole("heading", { name: "3 objects found" })).toBeVisible();
 
   const photo = await page.getByRole("img", { name: "The analyzed photo" }).boundingBox();
@@ -163,15 +165,15 @@ test("draws each box in the right place on the photo", async ({ page }) => {
 test("gives every object one color, on its box, its number and in the list", async ({ page }) => {
   await answerWith(page, completed);
   await page.goto(`/analyses/${ID}`);
-  const colorOf = (selector: string, name: "borderTopColor" | "backgroundColor") =>
+  const colorOf = (selector: string, name: "color" | "backgroundColor") =>
     page
       .locator(selector)
       .evaluate((element, property) => getComputedStyle(element)[property], name);
   await expect(page.locator("[data-box]")).toHaveCount(3);
   const colors = await Promise.all(
     [1, 2, 3].map(async (number) => {
-      const box = await colorOf(`[data-box="${number}"]`, "borderTopColor");
-      expect(await colorOf(`[data-tag="${number}"]`, "backgroundColor")).toBe(box);
+      const box = await colorOf(`[data-box="${number}"]`, "color");
+      expect(await colorOf(`[data-tag="${number}"] [data-mark]`, "backgroundColor")).toBe(box);
       expect(await colorOf(`[data-row="${number}"] [data-mark]`, "backgroundColor")).toBe(box);
       return box;
     }),
@@ -187,7 +189,47 @@ test("chooses an object with the keyboard", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(outlet).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator('[data-box="1"]')).toHaveCSS("opacity", "1");
-  await expect(page.locator('[data-box="2"]')).toHaveCSS("opacity", "0.25");
+  await expect(page.locator('[data-box="2"]')).toHaveCSS("opacity", "0");
+  await expect(page.locator("[data-tag]")).toHaveText(["1 Electrical outlet"]);
+
+  // All its values are in the details, and closing them does not lose the keyboard.
+  const details = page.getByRole("group", { name: "Check the result" });
+  await expect(details).toContainText("Condition");
+  await details.getByRole("button", { name: "Close the details" }).click();
+  await expect(outlet).toHaveAttribute("aria-pressed", "false");
+  await expect(details.getByRole("button", { name: "Check the objects" })).toBeFocused();
+});
+
+test("has the names on the photo only where they cover nothing", async ({ page, isMobile }) => {
+  const close = Array.from({ length: 12 }, (_, index) =>
+    found(`chair_${index + 10}`, 0.4 + (index % 4) * 0.03, 0.4 + (index % 3) * 0.05, 0.04, 0.06),
+  );
+  await answerWith(page, withObjects([...close, found("window", 0.05, 0.1, 0.1, 0.2)]));
+  await page.goto(`/analyses/${ID}`);
+  await expect(page.locator("[data-tag]")).toHaveCount(13);
+  // A phone has no space for names. The list and the chosen object say them.
+  await expect(page.locator('[data-tag="13"]')).toHaveText(isMobile ? "13" : "13 Window");
+  await expect.poll(() => coveredTags(page, 2)).toEqual([]);
+
+  await page.getByRole("button", { name: "Photo", exact: true }).click();
+  await expect(page.locator("[data-tag]")).toHaveCount(0);
+  await page.locator('[data-row="13"]').click();
+  await expect(page.locator("[data-tag]")).toHaveText(["13 Window"]);
+});
+
+test("marks an object on the photo and in the list when a mouse points at it", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "A finger cannot point.");
+  await answerWith(page, completed);
+  await page.goto(`/analyses/${ID}`);
+  const isWhole = (number: number) => page.locator(`[data-box="${number}"][data-whole]`);
+  await page.locator('[data-row="3"]').hover();
+  await expect(isWhole(3)).toHaveCount(1);
+  await page.locator('[data-box="1"]').hover();
+  await expect(isWhole(3)).toHaveCount(0);
+  await expect(isWhole(1)).toHaveCount(1);
 });
 
 test("keeps the number of every object readable on a very small screen", async ({ page }) => {
@@ -223,11 +265,15 @@ test("keeps the photo in view while an object is chosen in a long list", async (
 test("opens flat, and remembers the choice", async ({ page }) => {
   await answerWith(page, completed);
   await page.goto(`/analyses/${ID}`);
-  const [first, second] = ["Flat", "3D"] as const;
+  const [first, second] = ["Objects", "3D"] as const;
   await expect(page.getByRole("button", { name: first, exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
+  await chooseView(page, second);
+  await expect(page.getByRole("button", { name: second, exact: true })).toBeFocused();
+  await chooseView(page, first);
+  await expect(page.getByRole("button", { name: first, exact: true })).toBeFocused();
   await chooseView(page, second);
   await page.reload();
   await expect(page.getByRole("button", { name: second, exact: true })).toHaveAttribute(
@@ -267,8 +313,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect.poll(() => heightOf(14)).toBeGreaterThan(window);
     await expectGoodPage(page);
 
-    await chooseView(page, "Flat");
-    await expect.poll(() => heightOf(1)).toBe(0);
+    await chooseView(page, "Objects");
+    await expect(page.locator('[data-tag="14"]')).toHaveText("14 Window");
+    await expect(page.locator('[data-box="1"]')).toHaveCSS("opacity", "0");
   });
 }
 
@@ -379,32 +426,63 @@ test("chooses a whole group with its title, and goes on to the next group", asyn
   const bar = page.getByRole("group", { name: "Check the result" });
   const right = bar.getByRole("button", { name: "Right" });
   await page.getByRole("button", { name: "Cabinet 2 Select all" }).click();
-  for (const [number, opacity] of ["1", "1", "0.25", "0.25", "0.25"].entries()) {
+  for (const [number, opacity] of ["1", "1", "0", "0", "0"].entries()) {
     await expect(page.locator(`[data-box="${number + 1}"]`)).toHaveCSS("opacity", opacity);
   }
   await expectGoodPage(page);
   await right.click();
-  await expect(bar).toContainText("3 Door");
-  await right.click();
+  // The order of the page: first the groups, then what is there only once.
   await expect(bar).toContainText("Window, all 2");
+  await right.click();
+  await expect(bar).toContainText("3 Door");
   await right.click();
   await expect(bar).toContainText("5 of 5 checked");
   await expectGoodPage(page);
 });
 
 test("shows only the objects with one attribute value", async ({ page }) => {
-  const damaged = { ...found("window", 0.1, 0.1, 0.2, 0.2), attributes: { condition: "damaged" } };
-  await answerWith(page, withObjects([damaged, found("floor", 0, 0.8, 1, 0.2)]));
+  const like = (object: ReturnType<typeof found>, condition: string, width: string) => ({
+    ...object,
+    attributes: { condition, width },
+  });
+  await answerWith(
+    page,
+    withObjects([
+      like(found("floor", 0, 0.8, 1, 0.2), "good", "400"),
+      like(found("lamp", 0.7, 0.1, 0.1, 0.2), "good", "40"),
+      like(found("window", 0.1, 0.1, 0.2, 0.2), "damaged", "40"),
+    ]),
+  );
   await page.goto(`/analyses/${ID}`);
-  await page.getByRole("button", { name: "Damaged 1" }).click();
-  await expect(page.getByRole("button", { name: /Window/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Floor/ })).toBeHidden();
-  await expect(page.locator('[data-box="1"]')).toHaveCSS("opacity", "0.25");
-  await expect(page.locator('[data-box="2"]')).toHaveCSS("opacity", "1");
-  await expectGoodPage(page);
+  const card = (name: RegExp) => page.getByRole("list").getByRole("button", { name });
 
-  await page.getByRole("button", { name: "All 2" }).click();
-  await expect(page.getByRole("button", { name: /Floor/ })).toBeVisible();
+  // The bar shows the most important attribute at once.
+  const bar = page.getByRole("group", { name: "Show only one condition" });
+  await expect(bar.getByRole("button")).toHaveText(["Good 2", "Damaged 1"]);
+  await bar.getByRole("button", { name: "Damaged 1" }).click();
+  await expect(card(/Window/)).toBeVisible();
+  await expect(card(/Floor/)).toBeHidden();
+  await expect(page.locator('[data-box="1"]')).toHaveCSS("opacity", "0");
+  await expect(page.locator('[data-box="3"]')).toHaveCSS("opacity", "1");
+  await expectGoodPage(page);
+  await page.getByRole("button", { name: "Clear the filter" }).click();
+  await expect(card(/Floor/)).toBeVisible();
+
+  // Everything else is in a menu that closes itself.
+  const choice = page.getByRole("button", { name: "40 2", exact: true });
+  await expect(choice).toBeHidden();
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await expect(choice).toBeInViewport({ ratio: 1 });
+  await expectGoodPage(page);
+  await page.keyboard.press("Escape");
+  await expect(choice).toBeHidden();
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await choice.click();
+  await expect(choice).toBeHidden();
+  await expect(page.getByRole("button", { name: "Filter, Width: 40" })).toBeFocused();
+  await expect(card(/Floor/)).toBeHidden();
+  await expect(card(/Lamp/)).toBeVisible();
+  await expectGoodPage(page);
 });
 
 test("gives the objects as JSON and as a CSV file", async ({ page }) => {
@@ -438,7 +516,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page.getByRole("heading", { name: "2 objects found" })).toBeVisible();
     await expect(page.getByText("Vehicle damage, version 2")).toBeVisible();
 
-    // What is about the whole photo is under it. The objects look like in every other result.
+    // What is about the whole photo has its own place. The objects look like in every other result.
     const about = page.getByRole("region", { name: "About the photo" });
     for (const words of ["Vehicle typeCar", "Is drivableNo", "PlateNot visible", "NotesNone"]) {
       await expect(about).toContainText(words);
@@ -449,7 +527,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(door).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('[data-tag="1"]')).toHaveText("1 Door");
     await expect(page.locator('[data-box="1"]')).toHaveCSS("opacity", "1");
-    await expect(page.locator('[data-box="2"]')).toHaveCSS("opacity", "0.25");
+    await expect(page.locator('[data-box="2"]')).toHaveCSS("opacity", "0");
     await expectGoodPage(page);
     await page.setViewportSize({ width: 320, height: 640 });
     await expectGoodPage(page);

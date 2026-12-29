@@ -95,7 +95,8 @@ beforeEach(() => {
     create: () => Response.json(analysis({ id: IMAGE_ID }), { status: 202 }),
     delete: () => new Response(null, { status: 204 }),
   };
-  // jsdom has no layout and no dialogs.
+  // jsdom has no layout, no scrolling and no dialogs.
+  Element.prototype.scrollIntoView = () => undefined;
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -148,10 +149,19 @@ async function open() {
 const title = () => screen.getByRole("heading", { level: 1 }).textContent;
 const listed = () => screen.getAllByRole("listitem").map(({ textContent }) => textContent);
 const light = () => document.querySelector(".stage-light") !== null;
+/** jsdom cannot open the menu of the filter. The browser tests do that. */
+const choose = (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name, hidden: true }));
+};
 const press = (name: string | RegExp) => {
   fireEvent.click(screen.getByRole("button", { name }));
 };
 const boxes = () => [...document.querySelectorAll<HTMLElement>("[data-box]")];
+/** The numbers of the marks that nobody sees now. */
+const faded = () =>
+  boxes()
+    .filter((box) => "faint" in box.dataset)
+    .map((box) => box.dataset["box"]);
 
 describe("a finished analysis", () => {
   it("lists every object, with the same number as its box on the photo", async () => {
@@ -164,32 +174,37 @@ describe("a finished analysis", () => {
     await open();
 
     expect(title()).toBe("3 objects found");
-    expect(listed()).toEqual(["1Ceiling lightCondition: Good", "2Window", "3Window"]);
+    // The windows are a group, so they come first.
+    expect(listed()).toEqual(["2Window", "3Window", "1Ceiling lightCondition: Good"]);
     // The windows are numbered from left to right.
     const left = boxes().map((box) => `${box.dataset["box"]}: ${box.style.left}`);
     expect(left.toSorted()).toEqual(["1: 40%", "2: 10%", "3: 60%"]);
     expect(screen.getByRole("img").getAttribute("src")).toBe("/files/copies/kitchen/display.jpg");
   });
 
-  it("shows only the chosen box, and all of them again after a second press", async () => {
+  it("shows only the chosen object, and all of them again after a second press", async () => {
     answers.analysis = () =>
       Response.json(analysis({}, [object("door", 0.1), object("sink", 0.5)]));
     await open();
-    const faded = () => boxes().filter((box) => box.classList.contains("opacity-25")).length;
     const sink = screen.getByRole("button", { name: /Sink/ });
 
     fireEvent.click(sink);
     expect(sink.getAttribute("aria-pressed")).toBe("true");
-    expect(faded()).toBe(1);
+    expect(faded()).toEqual(["1"]);
     fireEvent.click(sink);
-    expect(faded()).toBe(0);
+    expect(faded()).toEqual([]);
   });
 
   it("says which AI looked at the photo and how long it took", async () => {
     await open();
     expect(screen.getByText("Local AI – Fast")).toBeTruthy();
-    expect(screen.getByText("LFM3-VL-2B-Q4")).toBeTruthy();
     expect(screen.getByText("1 min 5 s")).toBeTruthy();
+    // Most people do not need the exact model, so it is with the data.
+    expect(screen.queryByText("LFM3-VL-2B-Q4")).toBeNull();
+    press("Data");
+    expect(screen.getByText("LFM3-VL-2B-Q4")).toBeTruthy();
+    press("Result");
+    expect(listed()).toEqual(["1Sink"]);
     // It comes with VIE, so there is no version to know about.
     expect(screen.getByText("Renovation")).toBeTruthy();
   });
@@ -216,21 +231,70 @@ describe("the list and the data", () => {
 
   it("shows only the objects with one attribute value, in the list and on the photo", async () => {
     await open();
-    press("All 3");
+    // The bar has everything that a person can choose, so there is no menu.
+    expect(screen.queryByRole("button", { name: "Filter" })).toBeNull();
     press(/Sink/);
-    press(/Condition:\s*Worn 2/);
+    press("Worn 2");
+    expect(screen.getByRole("button", { name: "Worn 2" }).ariaPressed).toBe("true");
     expect(listed()).toEqual(["1DoorCondition: Worn", "3WallCondition: Worn"]);
-    const faded = boxes().filter((box) => box.classList.contains("opacity-25"));
-    expect(faded.map((box) => box.dataset["box"])).toEqual(["2"]);
+    expect(faded()).toEqual(["2"]);
 
-    press("All 3");
+    press("Clear the filter");
     expect(listed()).toHaveLength(3);
+    // The most common value comes first.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Worn 2" }));
+    expect(screen.queryByRole("button", { name: "Clear the filter" })).toBeNull();
+    press("Damaged 1");
+    press("Damaged 1");
+    expect(listed()).toHaveLength(3);
+  });
+
+  it("shows real colors when the values are colors, and blue when they are not", async () => {
+    const paints = () =>
+      [...document.querySelectorAll<HTMLElement>("[aria-label^='Show only one'] button")].map(
+        (button) => button.querySelector("span")?.style.background,
+      );
+    await open();
+    expect(paints()).toEqual(["", ""]);
+
+    cleanup();
+    const colors = ["brown", "brown", "white"].map((color, index) =>
+      object(`part_${index}`, 0.1 * index, { color, condition: "good" }),
+    );
+    answers.analysis = () => Response.json(analysis({}, colors));
+    await open();
+    expect(paints()).toEqual(["rgb(128, 83, 47)", "rgb(255, 255, 255)"]);
+    // The details of one object have the same square, and only next to its color.
+    press("Check the objects");
+    const squares = screen
+      .getAllByRole("definition")
+      .map((value) => value.querySelector<HTMLElement>("[aria-hidden]")?.style.background);
+    expect(squares).toEqual(["rgb(128, 83, 47)", undefined]);
+  });
+
+  it("has a menu for the other attributes, when there are any", async () => {
+    const size = (width: string, condition: string) => ({ condition, width });
+    answers.analysis = () =>
+      Response.json(
+        analysis({}, [
+          object("door", 0.1, size("80", "worn")),
+          object("sink", 0.3, size("60", "good")),
+          object("wall", 0.5, size("80", "good")),
+        ]),
+      );
+    await open();
+    choose("80 2");
+    expect(screen.getByRole("button", { name: "Filter, Width: 80" })).toBeTruthy();
+    expect(faded()).toEqual(["2"]);
+    choose("All objects 3");
+    expect(screen.getByRole("button", { name: "Filter" })).toBeTruthy();
+    expect(faded()).toEqual([]);
   });
 
   it("has no filters when no object has an attribute", async () => {
     answers.analysis = () => Response.json(analysis({}, [object("door", 0.1)]));
     await open();
-    expect(screen.queryByRole("group", { name: "Show only" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Filter" })).toBeNull();
   });
 
   it("shows and copies the objects as other software gets them", async () => {
@@ -295,7 +359,7 @@ describe("an answer to a person's own template", () => {
     answers.analysis = () => Response.json(answer());
   });
 
-  it("shows its objects like every other result, and the rest under the photo", async () => {
+  it("shows its objects like every other result, and the rest next to the photo", async () => {
     await open();
     expect(title()).toBe("2 objects found");
     // In the order of the answer, not by the alphabet.
@@ -315,6 +379,32 @@ describe("an answer to a person's own template", () => {
     expect(screen.queryByText(/Show on photo/)).toBeNull();
   });
 
+  it("shows the color of a code everywhere that the code is", async () => {
+    const parts = [
+      { name: "lamp", color: "#37363b", place: door },
+      { name: "sofa", color: "#285981", place: hood },
+    ];
+    answers.analysis = () =>
+      Response.json(
+        answer({ data: { floor: { color: "#a88d72", finish: "oak" }, parts } }, [
+          object("lamp", 0.1),
+          object("sofa", 0.5),
+        ]),
+      );
+    await open();
+    const paintNextTo = (text: string) =>
+      screen
+        .getAllByText((_, element) => element?.textContent.trim() === text)
+        .map((element) => element.querySelector<HTMLElement>("[aria-hidden]")?.style.background)
+        .find((paint) => paint !== undefined);
+    expect(paintNextTo("#a88d72")).toBe("rgb(168, 141, 114)");
+    expect(paintNextTo("oak")).toBeUndefined();
+    press("Check the objects");
+    expect(paintNextTo("#37363b")).toBe("rgb(55, 54, 59)");
+    press("Data");
+    expect(paintNextTo("#285981")).toBe("rgb(40, 89, 129)");
+  });
+
   it("has groups, filters and checks, like every other result", async () => {
     const place = (x: number) => ({ x, y: 0.1, width: 0.2, height: 0.3 });
     const parts = [
@@ -330,24 +420,29 @@ describe("an answer to a person's own template", () => {
         ),
       );
     await open();
-    // With two attributes, each has its name. The same names stand together.
+    // A card has the attribute of the bar. The same names stand together.
     expect(listed()).toEqual([
-      "1coffee tableColor: RedCondition: Worn",
-      "2Coffee tableColor: GreenCondition: Worn",
-      "3LampColor: BlueCondition: Good",
+      "1Coffee tableCondition: Worn",
+      "2Coffee tableCondition: Worn",
+      "3LampCondition: Good",
     ]);
-    // Every color is there only once, so a button for each would not help.
-    const filters = within(screen.getByRole("group", { name: "Show only" })).getAllByRole("button");
-    expect(filters.map(({ textContent }) => textContent)).toEqual([
-      "All 3",
-      "Condition: Good 1",
-      "Condition: Worn 2",
+    // Every color is there only once, so a choice for each would not help.
+    expect(screen.queryByRole("group", { name: /Color/, hidden: true })).toBeNull();
+    const condition = within(screen.getByRole("group", { name: "Show only one condition" }));
+    const choices = condition.getAllByRole("button");
+    expect(choices.map(({ textContent }) => textContent)).toEqual(["Worn 2", "Good 1"]);
+    press("Coffee table 2 Select all");
+    expect(faded()).toEqual(["3"]);
+    // The details have all attributes of one object.
+    press(/Lamp/);
+    const details = within(screen.getByRole("group", { name: "Check the result" }));
+    expect(details.getAllByRole("term").map(({ textContent }) => textContent)).toEqual([
+      "Color",
+      "Condition",
     ]);
-    press("coffee table 2 Select all");
-    const faded = boxes().filter((box) => box.classList.contains("opacity-25"));
-    expect(faded.map((box) => box.dataset["box"])).toEqual(["3"]);
+    press("Coffee table 2 Select all");
     press("Right");
-    expect(screen.getByText("2 of 3 checked")).toBeTruthy();
+    expect(details.getByRole("status").textContent).toContain("2 of 3 checked");
   });
 
   it("shows and saves exactly the JSON that the person designed", async () => {
@@ -455,26 +550,41 @@ describe("checking the result", () => {
 
   it("goes from one object to the next, and remembers the answers", async () => {
     await open();
-    expect(progress()).toBe("Is the AI right?0 of 3 checked");
+    expect(progress()).toBe("Is the AI right? 0 of 3 checked");
     press("Check the objects");
-    expect(progress()).toBe("1 Door0 of 3 checked");
+    expect(progress()).toBe("1 Door 0 of 3 checked");
     press("Right");
-    expect(progress()).toBe("2 Door1 of 3 checked");
+    expect(progress()).toBe("2 Door 1 of 3 checked");
     press("Wrong");
-    expect(progress()).toBe("3 Sink2 of 3 checked");
+    expect(progress()).toBe("3 Sink 2 of 3 checked");
     expect(listed()[0]).toBe("1DoorCondition: WornRight");
     expect(listed()[1]).toBe("2DoorCondition: GoodWrong");
 
     cleanup();
     forgetChecks();
     await open();
-    expect(progress()).toBe("Is the AI right?2 of 3 checked");
+    expect(progress()).toBe("Is the AI right? 2 of 3 checked");
     press("Continue");
     press("Right");
-    expect(progress()).toBe("3 Sink3 of 3 checked");
+    expect(progress()).toBe("3 Sink 3 of 3 checked");
     // A second press takes it back.
     press("Right");
-    expect(progress()).toBe("3 Sink2 of 3 checked");
+    expect(progress()).toBe("3 Sink 2 of 3 checked");
+  });
+
+  it("goes to the next object and back without an answer, and closes the details", async () => {
+    await open();
+    press("Check the objects");
+    press("Next object");
+    expect(progress()).toBe("2 Door 0 of 3 checked");
+    press("Previous object");
+    press("Previous object");
+    expect(progress()).toBe("3 Sink 0 of 3 checked");
+    press("Next object");
+    expect(progress()).toBe("1 Door 0 of 3 checked");
+    press("Close the details");
+    expect(progress()).toBe("Is the AI right? 0 of 3 checked");
+    expect(faded()).toEqual([]);
   });
 
   it("gives an object a better name, and keeps the answer of the AI", async () => {
@@ -496,13 +606,9 @@ describe("checking the result", () => {
 
   it("chooses a whole group with its title, on the photo and in the list", async () => {
     await open();
-    const faded = () =>
-      boxes()
-        .filter((box) => box.classList.contains("opacity-25"))
-        .map((box) => box.dataset["box"]);
     press("Door 2 Select all");
     expect(faded()).toEqual(["3"]);
-    expect(progress()).toBe("Door, all 20 of 3 checked");
+    expect(progress()).toBe("Door, all 2 0 of 3 checked");
     const chosen = screen.getAllByRole("button", { pressed: true }).map((one) => one.textContent);
     expect(chosen).toContain("1DoorCondition: Worn");
     expect(chosen).toContain("2DoorCondition: Good");
@@ -518,13 +624,13 @@ describe("checking the result", () => {
     press(/^1\s*Door/);
     press("Wrong");
     press("Door 2 Select all");
-    expect(progress()).toBe("Door, the 1 not checked yet1 of 3 checked");
+    expect(progress()).toBe("Door, the 1 not checked yet 1 of 3 checked");
     press("Right");
     expect(listed().slice(0, 2)).toEqual([
       "1DoorCondition: WornWrong",
       "2DoorCondition: GoodRight",
     ]);
-    expect(progress()).toBe("3 Sink2 of 3 checked");
+    expect(progress()).toBe("3 Sink 2 of 3 checked");
   });
 
   it("gives a whole group a better name, and takes it back", async () => {
@@ -541,27 +647,27 @@ describe("checking the result", () => {
       "2WindowThe AI said DoorCondition: GoodWrong",
       "3SinkCondition: Worn",
     ]);
-    expect(progress()).toBe("3 Sink2 of 3 checked");
+    expect(progress()).toBe("3 Sink 2 of 3 checked");
 
     press("Window 2 Select all");
     rename("Door");
     expect(listed()[0]).toBe("1DoorCondition: Worn");
-    expect(progress()).toBe("Door, all 20 of 3 checked");
+    expect(progress()).toBe("Door, all 2 0 of 3 checked");
   });
 
   it("ignores saved text that is not from VIE", async () => {
     localStorage.setItem(`vie-checks-${ID}`, '{"a":{"verdict":"maybe"},"b":3}');
     await open();
-    expect(progress()).toBe("Is the AI right?0 of 3 checked");
+    expect(progress()).toBe("Is the AI right? 0 of 3 checked");
   });
 });
 
 describe("the view", () => {
   const view = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
 
-  it("is flat at the start, and stays the way a person chose", async () => {
+  it("has the marks on the flat photo at the start, and stays the way a person chose", async () => {
     await open();
-    expect(view("Flat")).toBe("true");
+    expect(view("Objects")).toBe("true");
     expect(screen.queryByText(/not a real distance/)).toBeNull();
     press("3D");
     expect(screen.getByText(/not a real distance/)).toBeTruthy();
@@ -569,6 +675,19 @@ describe("the view", () => {
     cleanup();
     await open();
     expect(view("3D")).toBe("true");
+  });
+
+  it("can show the photo with nothing on it, but always what a person chooses", async () => {
+    await open();
+    press("Photo");
+    expect(faded()).toEqual(["1"]);
+    press(/Sink/);
+    expect(faded()).toEqual([]);
+
+    // The next result has its marks again.
+    cleanup();
+    await open();
+    expect(view("Objects")).toBe("true");
   });
 
   it("still changes when the browser blocks the storage", async () => {

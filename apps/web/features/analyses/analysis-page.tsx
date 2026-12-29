@@ -1,6 +1,6 @@
 "use client";
 
-import { type AiModel, type Analysis } from "@vie/contracts";
+import type { AiModel, Analysis, Image } from "@vie/contracts";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../../lib/api";
@@ -11,21 +11,22 @@ import { isBuiltIn } from "../ai-models/describe-ai";
 import { useAiModels, useRepeat } from "../ai-models/use-ai-models";
 import { AnnotatedPhoto } from "./annotated-photo";
 import { AnswerPanel } from "./answer-panel";
-import { AnswerView } from "./answer-view";
 import { createAnalysis } from "./create-analysis";
 import { DeletePhoto } from "./delete-photo";
 import {
   describeAnalysis,
+  fieldInWords,
   formatSeconds,
   type Heading,
   isFinished,
   numberObjects,
   secondsBetween,
+  valueInWords,
 } from "./describe-analysis";
-import { type AttributeFilter, matches } from "./filter-objects";
 import { type AnalysisView, followAnalysis } from "./follow-analysis";
-import { ObjectPanel } from "./object-panel";
+import { ObjectData } from "./object-data";
 import { readAnswer } from "./read-answer";
+import { ResultView } from "./result-view";
 import { useChecks } from "./use-checks";
 import { WaitingSteps } from "./waiting-steps";
 
@@ -37,8 +38,7 @@ export function AnalysisPage({ id }: { id: string }) {
     problem: null,
     notFound: false,
   });
-  const [selected, setSelected] = useState<readonly number[]>([]);
-  const [filter, setFilter] = useState<AttributeFilter | null>(null);
+  const [showsData, setShowsData] = useState(false);
   const [checks, setCheck] = useChecks(id);
   const [deletedHere, setDeletedHere] = useState(false);
 
@@ -57,24 +57,9 @@ export function AnalysisPage({ id }: { id: string }) {
   const isWaiting = analysis !== null && !isFinished(analysis);
   const photo = image?.status === "ready" ? image : null;
   const data = analysis?.data ?? null;
-  /** The list has only what has a place on the photo. */
-  const aboutPhoto = analysis && hasObjects ? readAnswer(analysis).rest : null;
-  const hasPanel = hasObjects || isWaiting || data !== null;
-
-  /** The photo shows one object with its name. A group only shows its boxes. */
-  const chosen = selected.length === 1 ? (selected[0] ?? null) : null;
-  const choose = (number: number | null) => {
-    setSelected(number === null ? [] : [number]);
-  };
-
   const hidePhoto = () => {
     setDeletedHere(true);
-    setSelected([]);
     setView((before) => ({ ...before, image: null, photoDeleted: true }));
-  };
-  const showOnly = (next: AttributeFilter | null) => {
-    setFilter(next);
-    setSelected([]);
   };
   const actions = (notFound || (analysis && !isWaiting)) && (
     <>
@@ -91,20 +76,40 @@ export function AnalysisPage({ id }: { id: string }) {
 
   return (
     <>
-      {/* A phone shows the photo first, and these buttons after it. */}
-      <div className="flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-8">
-        <PageTitle
-          live
-          title={heading.title}
-          intro={heading.detail}
-          tone={isBad ? "bad" : undefined}
-        />
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
+        {/* Between a tablet and a wide screen, the title has a line for itself. */}
+        <div className={hasObjects ? "lg:max-xl:col-span-3" : "col-span-2"}>
+          <PageTitle
+            live
+            title={heading.title}
+            intro={
+              analysis && hasObjects ? (
+                <ShortFacts lead={leadOf(analysis)} facts={factsOf(analysis)} />
+              ) : (
+                heading.detail
+              )
+            }
+            tone={isBad ? "bad" : undefined}
+          />
+        </div>
+        {hasObjects && (
+          <Button
+            icon={showsData ? "photo" : "table"}
+            className="justify-self-start max-lg:self-start lg:mb-5 lg:self-end"
+            onClick={() => {
+              setShowsData(!showsData);
+            }}
+          >
+            {showsData ? "Result" : "Data"}
+          </Button>
+        )}
+        {/* A phone shows the photo first, and these buttons after it. */}
         {!isBad && actions && (
-          <div className="flex flex-wrap gap-2.5 max-lg:order-last max-lg:pt-5 lg:self-end lg:pb-5">
+          <div className="flex flex-wrap gap-2.5 max-lg:order-last max-lg:col-span-2 max-lg:pt-5 lg:self-end lg:pb-5 lg:max-xl:col-span-2 lg:max-xl:justify-end">
             {actions}
           </div>
         )}
-        <div className="min-w-0 lg:col-span-2">
+        <div className="col-span-2 min-w-0 lg:col-span-3">
           {isBad && actions && <div className="flex flex-wrap gap-2.5 pb-5">{actions}</div>}
           {problem !== null && !notFound && analysis !== null && (
             <Notice role="alert" tone="bad" className="mb-4">
@@ -114,66 +119,46 @@ export function AnalysisPage({ id }: { id: string }) {
           {photoDeleted && (
             <PhotoDeleted hasResult={hasObjects || data !== null} takeFocus={deletedHere} />
           )}
-          <div
-            className={`flex flex-col gap-4 ${hasPanel && !photoDeleted ? "lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem]" : ""}`}
-          >
-            {!photoDeleted && (photo || isWaiting) && (
-              // On a phone it stays in view, so a box is visible while its name is chosen in a long list.
-              // With very large text the list needs the whole screen.
-              <div className="bg-ground max-lg:[@media(min-height:36rem)]:sticky max-lg:[@media(min-height:36rem)]:top-0 max-lg:[@media(min-height:36rem)]:z-2">
-                <AnnotatedPhoto
-                  image={photo}
-                  objects={objects}
-                  isWaiting={isWaiting}
-                  selected={chosen}
-                  isShown={({ number, object }) =>
-                    selected.length > 1 ? selected.includes(number) : matches(object, filter)
-                  }
-                  checks={checks}
-                  onSelect={choose}
-                />
-              </div>
-            )}
-            {isWaiting && <WaitingSteps analysis={analysis} isPhotoReady={photo !== null} />}
-            {data !== null && !hasObjects && (
-              <AnswerPanel
-                data={data}
-                fileName={`vie-${id}`}
-                // As high as the photo next to it, and never lower than a few lines.
-                className={photoDeleted ? "" : "lg:h-0 lg:min-h-[max(100%,24rem)]"}
-              />
-            )}
-            {analysis && hasObjects && (
-              <ObjectPanel
+          {analysis && hasObjects ? (
+            showsData ? (
+              <ObjectData
                 objects={objects}
-                photo={
-                  photo?.display_url && photo.width && photo.height
-                    ? { address: photo.display_url, ratio: photo.width / photo.height }
-                    : null
-                }
                 checks={checks}
-                onCheck={setCheck}
-                selected={selected}
-                onSelect={photoDeleted ? null : setSelected}
-                filter={filter}
-                onFilter={showOnly}
                 fileName={`vie-${id}`}
                 analysisId={id}
-                answer={data}
-                // As high as the photo next to it, and never lower than a few lines.
-                className={photoDeleted ? "" : "lg:h-0 lg:min-h-[max(100%,28rem)]"}
+                answerJson={data && JSON.stringify(data, null, 2)}
               />
-            )}
-          </div>
-          {aboutPhoto && (
-            <section aria-labelledby="about" className="max-w-prose space-y-2 pt-5">
-              <h2 id="about" className="text-title font-bold">
-                About the photo
-              </h2>
-              <AnswerView data={aboutPhoto} />
-            </section>
+            ) : (
+              <ResultView
+                analysis={analysis}
+                objects={objects}
+                image={photo}
+                photoDeleted={photoDeleted}
+                checks={checks}
+                onCheck={setCheck}
+              />
+            )
+          ) : (
+            <div
+              className={`flex flex-col gap-4 ${(isWaiting || data !== null) && !photoDeleted ? "lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem]" : ""}`}
+            >
+              {!photoDeleted && (photo || isWaiting) && (
+                <div className="bg-ground max-lg:[@media(min-height:36rem)]:sticky max-lg:[@media(min-height:36rem)]:top-0 max-lg:[@media(min-height:36rem)]:z-2">
+                  <PlainPhoto image={photo} isWaiting={isWaiting} />
+                </div>
+              )}
+              {isWaiting && <WaitingSteps analysis={analysis} isPhotoReady={photo !== null} />}
+              {data !== null && (
+                <AnswerPanel
+                  data={data}
+                  fileName={`vie-${id}`}
+                  // As high as the photo next to it, and never lower than a few lines.
+                  className={photoDeleted ? "" : "lg:h-0 lg:min-h-[max(100%,24rem)]"}
+                />
+              )}
+            </div>
           )}
-          {analysis && !isWaiting && (
+          {analysis && !isWaiting && (!hasObjects || showsData) && (
             <div className="pt-5">
               <Facts facts={factsOf(analysis)} />
             </div>
@@ -181,6 +166,50 @@ export function AnalysisPage({ id }: { id: string }) {
         </div>
       </div>
     </>
+  );
+}
+
+/** Nothing was found on it, or not yet. */
+function PlainPhoto({ image, isWaiting }: { image: Image | null; isWaiting: boolean }) {
+  return (
+    <AnnotatedPhoto
+      image={image}
+      objects={[]}
+      isWaiting={isWaiting}
+      selected={[]}
+      pointed={null}
+      onPoint={() => undefined}
+      isShown={() => true}
+      checks={new Map()}
+      onSelect={() => undefined}
+    />
+  );
+}
+
+/** On one line under the title. A screen reader also gets the name of each. The data has all of them. */
+function ShortFacts({
+  lead,
+  facts,
+}: {
+  /** The most important one. It comes first. */
+  lead: [name: string, value: string] | null;
+  facts: [name: string, value: string][];
+}) {
+  const shown = [...(lead ? [lead] : []), ...facts.filter(([name]) => name !== "Model")];
+  return (
+    <span className="flex flex-wrap gap-x-2 max-sm:text-small">
+      {shown.map(([name, value], index) => (
+        <span key={name}>
+          <span className="sr-only">{name}: </span>
+          <span className={lead && index === 0 ? "font-semibold text-ink" : ""}>{value}</span>
+          {index < shown.length - 1 && (
+            <span aria-hidden="true" className="pl-2">
+              ·
+            </span>
+          )}
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -212,12 +241,22 @@ function PhotoDeleted({ hasResult, takeFocus }: { hasResult: boolean; takeFocus:
   );
 }
 
+/** A short text about the whole photo at the start of an answer, such as the kind of room. */
+function leadOf(analysis: Analysis): [name: string, value: string] | null {
+  const { objects, rest } = readAnswer(analysis);
+  if (objects.length === 0 || rest === null || Array.isArray(rest)) return null;
+  const [name, value] = Object.entries(rest)[0] ?? [];
+  return name !== undefined && typeof value === "string" && value !== "" && value.length <= 40
+    ? [fieldInWords(name), valueInWords(value)]
+    : null;
+}
+
 function factsOf(analysis: Analysis): [name: string, value: string][] {
   const model = analysis.executions.at(-1)?.model;
   return [
+    ["Template", describeTemplate(analysis)],
     ["AI", analysis.ai_name],
     ...(model === undefined ? [] : [["Model", model] satisfies [string, string]]),
-    ["Template", describeTemplate(analysis)],
     ...(analysis.finished_at === null
       ? []
       : [

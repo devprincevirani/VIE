@@ -23,7 +23,12 @@ const splitCamelCase = (name: string): string =>
 export function valueInWords(value: string): string {
   if (value === "true") return "Yes";
   if (value === "false") return "No";
-  const words = readable(value);
+  return nameInWords(value);
+}
+
+/** With a capital at its start. An AI writes "coffee table" and "Floor" in the same answer. */
+export function nameInWords(name: string): string {
+  const words = readable(name);
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
@@ -33,6 +38,13 @@ export const fieldInWords = (name: string): string =>
     .split(".")
     .map((part, index) => (index === 0 ? readable(part) : readable(part).toLowerCase()))
     .join(", ");
+
+/** How sure the AI is, from 0 to 1, when a person asked for that in their template. */
+export function certaintyIn(name: string, value: string): number | null {
+  const share = Number(value);
+  const isAsked = /confidence|certainty|probability/i.test(name);
+  return isAsked && value !== "" && share >= 0 && share <= 1 ? share : null;
+}
 
 export interface NumberedObject {
   /** Shown on the photo and in the list, to connect the two. */

@@ -1,20 +1,32 @@
 import { expect, it } from "vitest";
-import { cutSquare } from "./object-picture";
+import { cutPicture } from "./object-picture";
 
-it("cuts a square with the object in the middle", () => {
-  // A photo of 200 by 100. The object is 40 by 40, so the square is 48 by 48.
-  const style = cutSquare("/a.jpg", 2, { x: 0.4, y: 0.3, width: 0.2, height: 0.4 });
-  const [width, height] = String(style.backgroundSize).split(" ").map(parseFloat);
-  expect(width).toBeCloseTo((200 / 48) * 100);
-  expect(height).toBeCloseTo((100 / 48) * 100);
-  const [left, top] = String(style.backgroundPosition).split(" ").map(parseFloat);
-  // From 76 of the 152 that are left over, and from 26 of 52.
+const read = (value: unknown) => String(value).split(" ").map(parseFloat);
+
+it("cuts a picture with the object in the middle", () => {
+  // A photo of 200 by 100. The object is 40 by 40, so the square is 46 by 46.
+  const photo = { address: "/a.jpg", ratio: 2 };
+  const style = cutPicture(photo, { x: 0.4, y: 0.3, width: 0.2, height: 0.4 }, 1);
+  const [width, height] = read(style.backgroundSize);
+  expect(width).toBeCloseTo((200 / 46) * 100);
+  expect(height).toBeCloseTo((100 / 46) * 100);
+  const [left, top] = read(style.backgroundPosition);
   expect(left).toBeCloseTo(50);
   expect(top).toBeCloseTo(50);
 });
 
+it("fills a wide picture, and never shows more than the photo has", () => {
+  const photo = { address: "/a.jpg", ratio: 1.5 };
+  // As wide as the photo, but the picture is wider than it is tall.
+  const style = cutPicture(photo, { x: 0, y: 0.6, width: 1, height: 0.4 }, 3);
+  expect(read(style.backgroundSize)[0]).toBeCloseTo(100);
+  expect(read(style.backgroundSize)[1]).toBeCloseTo(200);
+  expect(style.aspectRatio).toBe(3);
+});
+
 it("stays inside the photo at its edge, and shows more around a very small object", () => {
-  const style = cutSquare("/a.jpg", 1, { x: 0, y: 0.99, width: 0.01, height: 0.01 });
+  const photo = { address: "/a.jpg", ratio: 1 };
+  const style = cutPicture(photo, { x: 0, y: 0.99, width: 0.01, height: 0.01 }, 1);
   expect(style.backgroundPosition).toBe("0% 100%");
-  expect(parseFloat(String(style.backgroundSize))).toBeCloseTo(100 / 0.14);
+  expect(parseFloat(String(style.backgroundSize))).toBeCloseTo(100 / 0.16);
 });

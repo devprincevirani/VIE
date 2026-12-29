@@ -248,6 +248,35 @@
       translateX(var(--label-from, 0%));
   }
 
+  /*
+   * The corners of an object on the photo, like the logo, in the color of the text. Whole boxes would
+   * put lines across the photo. An object that a person chose or points at gets its whole box.
+   */
+  .corner-marks {
+    filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.9));
+  }
+  .corner-marks::before {
+    --corner: min(1.05rem, 38%);
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 2.5px solid currentColor;
+    border-radius: var(--radius-control);
+    mask-image:
+      linear-gradient(#000 0 0), linear-gradient(#000 0 0), linear-gradient(#000 0 0),
+      linear-gradient(#000 0 0);
+    mask-position:
+      0 0,
+      100% 0,
+      0 100%,
+      100% 100%;
+    mask-repeat: no-repeat;
+    mask-size: var(--corner) var(--corner);
+  }
+  .corner-marks[data-whole]::before {
+    mask-image: none;
+  }
+
   /* A plane of light that stands on the scene and moves across it. */
   .stage-light {
     position: absolute;

@@ -26,20 +26,23 @@ The bar on a phone has space for five pages, and four are there now. Think about
 
 ## A result
 
-People come to this page to check what the AI found, so everything on it helps them to check.
+People ask four things here, and each has its own place: what is in my photo, what condition is it in, where is this one, and is the AI right?
 
-- **It opens flat,** on every screen size. In 3D the photo is smaller and the objects leave their place, so 3D is a button for photos where boxes cover each other.
-- **Every object in the list has a small picture,** cut out of the photo, with its number and its name. A person sees a wrong name without looking for the box.
-- **Objects with the same name are a group.** Its title, such as "Countertop 2", chooses all of them, on the photo and for Right, Wrong and Rename. An answer for a group keeps an earlier answer about one object in it.
-- **Filters** show one value of an attribute, such as "Damaged".
-- **On a phone the photo comes first,** before the buttons for the whole page.
-- **Right, Wrong and Rename** are what a person says about one object. They never change the answer of the AI, and the page shows the two apart. Until Core stores corrections (M6), they are saved only in this browser: other people and other software do not get them, and the page says so.
-- **Data has three views:** `Table` to read it, `JSON` as other software gets it, and `Use in software` with the address and an example.
+- **The photo says what is there.** Every object has marks at its corners in its own color, and its name where nothing else is. Without a free place, only its number stays. A small photo, such as on a phone, has only numbers.
+- **What a person chooses stays bright, and the rest goes dark.** This works for one object and for a group, from the photo, from the list and with the arrows.
+- **One switch on the photo:** `Objects`, `Photo` with nothing on it, and `3D`. A result opens flat, because in 3D the photo is smaller and the objects leave their place.
+- **The details are under the photo,** with every value, and Right, Wrong and Rename. The photo and the details stay in view while the list moves. On a phone the details are at the bottom, near the thumb.
+- **A bar shows one attribute of all objects,** such as "Good 19" and "Worn 3", and its buttons show only those. It takes the first attribute in words with different values, so it works for every template. It is blue, because VIE does not know which value is bad, and the rarest value has the strongest blue. Only when the values are colors, such as "Grey" and "Brown", each has its real color. All other attributes are in the Filter menu.
+- **A color has a square next to it, everywhere,** because nobody can read "#a88d72". It can be a code or a word. `features/analyses/colors-in-words.ts` finds both, and `ValueInWords` shows them.
+- **Every object in the list has a picture,** cut out of the photo, with its number, its name and the attribute of the bar. A person sees a wrong name without looking for the object.
+- **Objects with the same name are a group,** and groups come first. "Select all" chooses all of them, also for Right, Wrong and Rename. An answer for a group keeps an earlier answer about one object in it. What is there only once is under "One of each".
+- **Right, Wrong and Rename** never change the answer of the AI, and the page shows the two apart. Until Core stores corrections (M6), they are saved only in this browser: other people and other software do not get them, and the page says so.
+- **Data has the full width of the page** and three views: `Table` to read it, `JSON` as other software gets it, and `Use in software` with the address and an example. The exact AI model is there too.
 
-**A result of a [template](../VIE-MASTER-SPECIFICATION.md)** looks the same: everything with a place on the photo is an object in the list, with groups, pictures and checks. `features/analyses/read-answer.ts` finds them in an answer of any shape:
+**A result of a [template](../VIE-MASTER-SPECIFICATION.md)** looks the same: everything with a place on the photo is an object, with groups, pictures and checks. `features/analyses/read-answer.ts` finds them in an answer of any shape:
 
 - A thing in a list has the name in its first text, such as "window". A group in a field has the name of the field, so `walls` are "Walls" and not "Plaster". When the place comes first and no field is a name, the list gives the name, such as "People".
-- Fields about the whole photo, such as the kind of room, are not in the list. They are in "About the photo", under the picture. Nothing is left out, and `Data` has the JSON exactly as other software gets it.
+- Fields about the whole photo, such as the kind of room, are not in the list. They are in "About the photo", next to the picture, and a short first one is also under the title. Nothing is left out, and `Data` has the JSON exactly as other software gets it.
 - An answer without any place, such as a receipt, has no list of objects. It shows its fields in words, next to the plain photo.
 
 ## History
@@ -61,7 +64,7 @@ They are all in `apps/web/app/globals.css`, once for light and once for dark. Th
 | Text sizes, from small to large | `text-small`, `text-base`, `text-lead`, `text-title`, `text-page`, `text-verdict` |
 | Corners | `rounded-code`, `rounded-control`, `rounded-panel` |
 
-The only other colors are the marks on a photo: ten bright ones in `apps/web/features/analyses/pick-colors.ts`. Every object has one, on its box, on its number and in the list, and boxes next to each other get different ones. The marks have black text and black edges, so they are readable on every photo. A color never says something alone, because some people cannot see the difference: the number is always there too.
+The only other colors are the real ones of values such as "Brown", and the marks on a photo: ten bright ones in `apps/web/features/analyses/pick-colors.ts`. Every object has one, on its marks, on its number and in the list, and boxes next to each other get different ones. The marks have black text and black edges, so they are readable on every photo. A color never says something alone, because some people cannot see the difference: the number is always there too.
 
 **To change a color everywhere,** change its value in `globals.css`, in the light list and in the dark list. For `ground`, also change `themeColor` in `apps/web/app/layout.tsx`, the first color of the edge of the browser on a phone. Then run the browser tests, because they check the contrast.
 
@@ -79,7 +82,10 @@ They are in `apps/web/ui/`. Use them before you write your own.
 | `Facts` | Names with their values |
 | `EmptyState`, `Loading` | Nothing is there yet, or not yet loaded |
 | `FormField` | A control with its label, help and error |
-| `Choice` | A few buttons of which one is chosen |
+| `Choice` | A few buttons of which one is chosen. Not more than fit on one line. |
+| `Dropdown` | A button that opens a list of choices, with titles. For more than a `Choice` can hold. `align="right"` when it is at the right edge. |
+| `ShareBar`, `Meter` | How many there are of each kind, with a button for each, and how much of one thing is done or certain |
+| `ColorSquare` | A real color next to its name, such as "Brown" |
 | `Icon` | A small drawing next to words |
 | `Stage` | Something in 3D. See [Rules for 3D](#rules-for-3d). |
 
